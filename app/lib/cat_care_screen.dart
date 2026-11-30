@@ -6,6 +6,7 @@ import 'cat_character.dart';
 import 'cat_clothing.dart';
 import 'store.dart';
 import 'game_audio.dart';
+import 'audio_settings_panel.dart';
 import 'cat_care_art.dart';
 import 'bath_foam.dart';
 import 'house_day_cycle.dart';
@@ -17,14 +18,20 @@ enum _CareRoom { food, bath, wardrobe, bedroom }
 class CatCareScreen extends StatefulWidget {
   final GameStore store;
   final DateTime Function()? clock;
-  const CatCareScreen({super.key, required this.store, this.clock});
+  final CatKind initialCat;
+  const CatCareScreen({
+    super.key,
+    required this.store,
+    this.clock,
+    this.initialCat = CatKind.maru,
+  });
   @override
   State<CatCareScreen> createState() => _CatCareScreenState();
 }
 
 class _CatCareScreenState extends State<CatCareScreen>
     with TickerProviderStateMixin {
-  CatKind _cat = CatKind.maru;
+  late CatKind _cat = widget.initialCat;
   _CareRoom _room = _CareRoom.food;
   CatFood _food = CatFood.kibble;
   bool _busy = false;
@@ -58,10 +65,12 @@ class _CatCareScreenState extends State<CatCareScreen>
   CatOutfit _displayedWardrobeOutfit(CatKind cat) =>
       _liveTryOutfits[cat] ?? care.outfit(cat);
 
-  void _tryOnStage(CatClothing item) {
+  void _tryOnStage(CatClothing item, [CatKind? target]) {
     setState(() {
+      _cat = target ?? _cat;
       final base = _liveTryOutfits[_cat] ?? care.outfit(_cat);
-      final alreadyTrying = base.at(item.slot) == item.id && _liveTryItem?.id == item.id;
+      final alreadyTrying =
+          base.at(item.slot) == item.id && _liveTryItem?.id == item.id;
       if (alreadyTrying) {
         _liveTryOutfits.remove(_cat);
         _liveTryItem = null;
@@ -70,7 +79,7 @@ class _CatCareScreenState extends State<CatCareScreen>
         _previousOutfit = _displayedWardrobeOutfit(_cat);
         _liveTryOutfits[_cat] = base.withItem(item.slot, item.id);
         _liveTryItem = item;
-        _dress.forward(from: 0);
+        _animateDressing();
         _message = item.casinoExclusive
             ? 'Probando ${item.name} en vivo · Gira a $name para verlo desde todos los ángulos.'
             : 'Probando ${item.name} en vivo (${item.price} 🪙) · Gira a $name en la tarima.';
@@ -88,13 +97,23 @@ class _CatCareScreenState extends State<CatCareScreen>
     });
   }
 
+  void _animateDressing() {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _dress.value = 1;
+    } else {
+      _dress.forward(from: 0);
+    }
+  }
+
   void _showStage() {
     final context = _stageKey.currentContext;
     if (context != null) {
       Scrollable.ensureVisible(
         context,
         alignment: .15,
-        duration: const Duration(milliseconds: 220),
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 220),
         curve: Curves.easeOutCubic,
       );
     }
@@ -147,7 +166,7 @@ class _CatCareScreenState extends State<CatCareScreen>
       _fridgeOpen = false;
       _message = '$name: ${meal.reaction}';
     });
-    if (!await care.takeFood(meal)) {
+    if (!await care.feedFromStock(target, meal)) {
       if (mounted) {
         setState(() {
           _busy = false;
@@ -160,16 +179,17 @@ class _CatCareScreenState extends State<CatCareScreen>
     if (!mounted) return;
     GameAudio.instance.play(GameSfx.kitten);
     try {
-      await _action.forward(from: 0).orCancel;
+      if (!MediaQuery.disableAnimationsOf(context)) {
+        await _action.forward(from: 0).orCancel;
+      }
     } on TickerCanceled {
       return;
     }
-    await care.feed(target, meal);
     if (mounted) {
       setState(() {
         _busy = false;
         _message =
-            '¡Barriguita contenta! Puedes seguir jugando o vestir a $name.';
+            '¡Barriguita contenta! Saciedad de $name: ${care.needs(target).food}/100.';
       });
     }
   }
@@ -379,6 +399,8 @@ class _CatCareScreenState extends State<CatCareScreen>
                                 : (values) => setState(() {
                                     _dress.reset();
                                     _cat = values.first;
+                                    _liveTryOutfits.clear();
+                                    _liveTryItem = null;
                                     _scrub = 0;
                                     _foam.clear();
                                     _rinse = 0;
@@ -775,7 +797,7 @@ class _CatCareScreenState extends State<CatCareScreen>
   Widget _foodTray() => Column(
     children: [
       Text(
-        'Monedas: ${widget.store.coins} · En el refri: ${care.stock(_food)} ${_food.label.toLowerCase()}',
+        '${widget.store.coins} monedas · ${_food.label} en el refri: ${care.stock(_food)}',
       ),
       const SizedBox(height: 8),
       FilledButton.icon(
@@ -805,7 +827,9 @@ class _CatCareScreenState extends State<CatCareScreen>
                   children: [
                     TweenAnimationBuilder<double>(
                       tween: Tween(end: _fridgeOpen ? 1 : 0),
-                      duration: const Duration(milliseconds: 480),
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 480),
                       curve: Curves.easeInOutCubic,
                       builder: (context, opening, _) => CustomPaint(
                         size: const Size(70, 96),
@@ -848,7 +872,9 @@ class _CatCareScreenState extends State<CatCareScreen>
               ),
             ),
             AnimatedSize(
-              duration: const Duration(milliseconds: 280),
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 280),
               alignment: Alignment.topCenter,
               child: !_fridgeOpen
                   ? const SizedBox(width: double.infinity)
@@ -857,97 +883,12 @@ class _CatCareScreenState extends State<CatCareScreen>
                       child: SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             for (final food in CatFood.values)
                               Padding(
                                 padding: const EdgeInsets.only(right: 8),
-                                child: SizedBox(
-                                  width: 110,
-                                  height: 148,
-                                  child: LongPressDraggable<CatFood>(
-                                    data: food,
-                                    delay: const Duration(milliseconds: 180),
-                                    onDragStarted: _showStage,
-                                    maxSimultaneousDrags:
-                                        _busy || care.stock(food) == 0 ? 0 : 1,
-                                    feedback: Material(
-                                      color: Colors.transparent,
-                                      child: FoodIcon(food: food, size: 64),
-                                    ),
-                                    child: Material(
-                                      color: _food == food
-                                          ? const Color(0xffcce6d9)
-                                          : const Color(0xfffffcf4),
-                                      borderRadius: BorderRadius.circular(15),
-                                      child: InkWell(
-                                        key: ValueKey('food-${food.name}'),
-                                        borderRadius: BorderRadius.circular(15),
-                                        onTap: _busy
-                                            ? null
-                                            : () => setState(() {
-                                                _food = food;
-                                                _fridgeOpen = false;
-                                                _message =
-                                                    '${food.label}: ${food.reaction}';
-                                              }),
-                                        child: Padding(
-                                          padding: const EdgeInsets.all(6),
-                                          child: Column(
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.center,
-                                            children: [
-                                              FoodIcon(food: food, size: 34),
-                                              const SizedBox(height: 4),
-                                              Text(
-                                                food.label,
-                                                style: const TextStyle(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                                maxLines: 1,
-                                              ),
-                                              Text(
-                                                'Guardados: ${care.stock(food)} · +${food.nutrition}',
-                                                style: const TextStyle(
-                                                  fontSize: 9,
-                                                  color: Color(0xff708376),
-                                                ),
-                                              ),
-                                              TextButton(
-                                                key: ValueKey(
-                                                  'buy-food-${food.name}',
-                                                ),
-                                                onPressed: _busy
-                                                    ? null
-                                                    : () async {
-                                                        final bought =
-                                                            await widget.store
-                                                                .buyCatFood(
-                                                                  food,
-                                                                );
-                                                        if (mounted) {
-                                                          setState(
-                                                            () => _message =
-                                                                bought
-                                                                ? '${food.label} guardado en el refri'
-                                                                : 'Necesitas ${food.price} monedas para comprar ${food.label.toLowerCase()}',
-                                                          );
-                                                        }
-                                                      },
-                                                child: Text(
-                                                  'Comprar ${food.price} 🪙',
-                                                  style: const TextStyle(
-                                                    fontSize: 10,
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
+                                child: _foodOffer(food),
                               ),
                           ],
                         ),
@@ -965,6 +906,126 @@ class _CatCareScreenState extends State<CatCareScreen>
       ),
     ],
   );
+
+  Widget _foodOffer(CatFood food) {
+    final stock = care.stock(food);
+    final missing = food.price - widget.store.coins;
+    final selected = food == _food;
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final width = MediaQuery.textScalerOf(
+      context,
+    ).scale(140).clamp(140.0, 216.0);
+    return SizedBox(
+      width: width,
+      child: LongPressDraggable<CatFood>(
+        data: food,
+        delay: const Duration(milliseconds: 180),
+        onDragStarted: _showStage,
+        maxSimultaneousDrags: _busy || stock == 0 ? 0 : 1,
+        feedback: Material(
+          color: Colors.transparent,
+          child: FoodIcon(food: food, size: 64),
+        ),
+        child: Material(
+          color: selected ? const Color(0xffd6eadd) : const Color(0xfffffcf4),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(
+              color: selected
+                  ? const Color(0xff62856f)
+                  : const Color(0xffc3cfc1),
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              InkWell(
+                key: ValueKey('food-${food.name}'),
+                onTap: _busy || stock == 0
+                    ? null
+                    : () => setState(() {
+                        _food = food;
+                        _fridgeOpen = false;
+                        _message = '${food.label}: ${food.reaction}';
+                      }),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 10, 8, 4),
+                  child: Column(
+                    children: [
+                      FoodIcon(food: food, size: 40),
+                      Text(
+                        food.label,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 3),
+                      AnimatedSwitcher(
+                        duration: reduced
+                            ? Duration.zero
+                            : const Duration(milliseconds: 180),
+                        child: Text(
+                          'En el refri: $stock',
+                          key: ValueKey(stock),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xff354e41),
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '+${food.nutrition} de saciedad',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(6, 2, 6, 6),
+                child: Column(
+                  children: [
+                    TextButton(
+                      key: ValueKey('buy-food-${food.name}'),
+                      onPressed: _busy || missing > 0
+                          ? null
+                          : () async {
+                              final bought = await widget.store.buyCatFood(
+                                food,
+                              );
+                              if (mounted && bought) {
+                                setState(
+                                  () => _message =
+                                      '${food.label} guardado en el refri',
+                                );
+                              }
+                            },
+                      child: Text(
+                        'Comprar · ${food.price}',
+                        semanticsLabel:
+                            'Comprar ${food.label} por ${food.price} monedas',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                    if (missing > 0)
+                      Text(
+                        'Faltan $missing monedas',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xff744326),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _bathControls() => Column(
     children: [
@@ -1031,6 +1092,24 @@ class _CatCareScreenState extends State<CatCareScreen>
     ],
   );
 
+  Future<void> _equipPurchased(CatKind target, CatClothing item) async {
+    setState(() {
+      _cat = target;
+      _previousOutfit = care.outfit(target);
+      _liveTryOutfits.clear();
+      _liveTryItem = null;
+    });
+    _showStage();
+    _animateDressing();
+    await care.equip(target, item);
+    if (mounted) {
+      setState(
+        () => _message =
+            '${item.name} equipada en ${target == CatKind.lady ? 'Lady' : 'Maru'}.',
+      );
+    }
+  }
+
   Widget _wardrobe() {
     final activeTryItem = _liveTryItem;
     final visibleSlots = _wardrobeFilter == null
@@ -1071,38 +1150,31 @@ class _CatCareScreenState extends State<CatCareScreen>
                     ),
                   ],
                 ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     if (!care.ownsClothing(activeTryItem) &&
                         !activeTryItem.casinoExclusive)
                       FilledButton.tonalIcon(
-                        onPressed: () async {
-                          if (!await widget.store.buyCatClothing(
-                            activeTryItem,
-                          )) {
-                            if (mounted) {
-                              setState(
-                                () => _message =
-                                    'Necesitas ${activeTryItem.price} monedas para esta prenda.',
-                              );
-                            }
-                            return;
-                          }
-                          _previousOutfit = care.outfit(_cat);
-                          _liveTryOutfits.remove(_cat);
-                          _liveTryItem = null;
-                          _dress.forward(from: 0);
-                          await care.equip(_cat, activeTryItem);
-                          if (mounted) {
-                            setState(
-                              () => _message =
-                                  '¡${activeTryItem.name} comprada y equipada!',
-                            );
-                          }
-                        },
+                        onPressed: widget.store.coins < activeTryItem.price
+                            ? null
+                            : () async {
+                                final target = _cat;
+                                if (await widget.store.buyCatClothing(
+                                      activeTryItem,
+                                    ) &&
+                                    mounted) {
+                                  await _equipPurchased(target, activeTryItem);
+                                }
+                              },
                         icon: const Icon(Icons.shopping_bag_rounded, size: 16),
-                        label: Text('Comprar ${activeTryItem.price} 🪙'),
+                        label: Text(
+                          widget.store.coins < activeTryItem.price
+                              ? 'Faltan ${activeTryItem.price - widget.store.coins} monedas'
+                              : 'Comprar · ${activeTryItem.price} monedas',
+                        ),
                       ),
                     const SizedBox(width: 6),
                     TextButton.icon(
@@ -1205,7 +1277,7 @@ class _CatCareScreenState extends State<CatCareScreen>
                         ? item.name
                         : item.casinoExclusive
                         ? '${item.name} · Premio de Lucky Palace'
-                        : '${item.name} · ${item.price} 🪙',
+                        : '${item.name} · ${item.price} monedas',
                   ),
                   backgroundColor: care.outfit(_cat).at(slot) == item.id
                       ? const Color(0xffdcefe5)
@@ -1213,6 +1285,7 @@ class _CatCareScreenState extends State<CatCareScreen>
                       ? const Color(0xffedf7f2)
                       : Colors.white,
                   onPressed: () async {
+                    var target = _cat;
                     if (!care.ownsClothing(item)) {
                       if (item.casinoExclusive) {
                         _tryOnStage(item);
@@ -1222,19 +1295,21 @@ class _CatCareScreenState extends State<CatCareScreen>
                         );
                         return;
                       }
-                      final confirmed = await showDialog<bool>(
+                      final chosen = await showDialog<CatKind>(
                         context: context,
                         builder: (context) => _ClothingPurchaseDialog(
                           item: item,
+                          balance: widget.store.coins,
                           cat: _cat,
                           outfits: {
                             for (final cat in CatKind.values)
                               cat: care.outfit(cat),
                           },
-                          onTryOnStage: () => _tryOnStage(item),
+                          onTryOnStage: (cat) => _tryOnStage(item, cat),
                         ),
                       );
-                      if (confirmed != true) return;
+                      if (chosen == null || !mounted) return;
+                      target = chosen;
                       if (!await widget.store.buyCatClothing(item)) {
                         if (mounted) {
                           setState(
@@ -1245,18 +1320,7 @@ class _CatCareScreenState extends State<CatCareScreen>
                         return;
                       }
                     }
-                    _liveTryOutfits.remove(_cat);
-                    _liveTryItem = null;
-                    _previousOutfit = care.outfit(_cat);
-                    _showStage();
-                    _dress.forward(from: 0);
-                    await care.equip(_cat, item);
-                    if (mounted) {
-                      setState(
-                        () => _message =
-                            'El estilo de $name se guarda para todos los juegos.',
-                      );
-                    }
+                    if (mounted) await _equipPurchased(target, item);
                   },
                 ),
             ],
@@ -1270,7 +1334,7 @@ class _CatCareScreenState extends State<CatCareScreen>
             _liveTryItem = null;
             _previousOutfit = care.outfit(_cat);
             _showStage();
-            _dress.forward(from: 0);
+            _animateDressing();
             care.undress(_cat);
           },
           icon: const Icon(Icons.restart_alt_rounded),
@@ -1286,10 +1350,7 @@ class _TurntableBar extends StatelessWidget {
   final double turn;
   final ValueChanged<double> onChanged;
   static const bool darkTheme = false;
-  const _TurntableBar({
-    required this.turn,
-    required this.onChanged,
-  });
+  const _TurntableBar({required this.turn, required this.onChanged});
 
   @override
   Widget build(BuildContext context) {
@@ -1388,11 +1449,13 @@ class _ClothingPurchaseDialog extends StatefulWidget {
   final CatClothing item;
   final CatKind cat;
   final Map<CatKind, CatOutfit> outfits;
-  final VoidCallback? onTryOnStage;
+  final int balance;
+  final ValueChanged<CatKind>? onTryOnStage;
   const _ClothingPurchaseDialog({
     required this.item,
     required this.cat,
     required this.outfits,
+    required this.balance,
     this.onTryOnStage,
   });
   @override
@@ -1407,6 +1470,10 @@ class _ClothingPurchaseDialogState extends State<_ClothingPurchaseDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+    titleTextStyle: Theme.of(
+      context,
+    ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
     title: Row(
       children: [
         ClothingPreviewIcon(item: widget.item, size: 34),
@@ -1433,16 +1500,26 @@ class _ClothingPurchaseDialogState extends State<_ClothingPurchaseDialog> {
               child: Column(
                 children: [
                   Center(
-                    child: CatActor(
-                      key: const ValueKey('clothing-preview-cat'),
-                      cat: _cat,
-                      size: 160,
-                      active: true,
-                      showLabel: false,
-                      turn: _turn,
-                      outfit: widget.outfits[_cat]!.withItem(
-                        widget.item.slot,
-                        widget.item.id,
+                    child: TweenAnimationBuilder<double>(
+                      key: ValueKey(_cat),
+                      tween: Tween(begin: .93, end: 1),
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 240),
+                      curve: Curves.easeOutCubic,
+                      builder: (context, scale, child) =>
+                          Transform.scale(scale: scale, child: child),
+                      child: CatActor(
+                        key: const ValueKey('clothing-preview-cat'),
+                        cat: _cat,
+                        size: 160,
+                        active: true,
+                        showLabel: false,
+                        turn: _turn,
+                        outfit: widget.outfits[_cat]!.withItem(
+                          widget.item.slot,
+                          widget.item.id,
+                        ),
                       ),
                     ),
                   ),
@@ -1473,14 +1550,23 @@ class _ClothingPurchaseDialogState extends State<_ClothingPurchaseDialog> {
           const SizedBox(height: 12),
         ],
         Text(
-          'Comprar por ${widget.item.price} monedas. La prenda queda para Maru y Lady.',
+          '${widget.item.price} monedas · Para Maru y Lady',
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          widget.balance >= widget.item.price
+              ? 'Saldo después de comprar: ${widget.balance - widget.item.price} monedas. Se equipará en ${_cat == CatKind.maru ? 'Maru' : 'Lady'}.'
+              : 'Te faltan ${widget.item.price - widget.balance} monedas. Puedes probar la prenda.',
+          textAlign: TextAlign.center,
         ),
         if (widget.onTryOnStage != null) ...[
           const SizedBox(height: 6),
           TextButton.icon(
             onPressed: () {
-              widget.onTryOnStage!();
-              Navigator.pop(context, false);
+              widget.onTryOnStage!(_cat);
+              Navigator.pop(context);
             },
             icon: const Icon(Icons.threesixty_rounded, size: 18),
             label: const Text('Probar en la tarima principal'),
@@ -1490,7 +1576,7 @@ class _ClothingPurchaseDialogState extends State<_ClothingPurchaseDialog> {
     ),
     actions: [
       TextButton(
-        onPressed: () => Navigator.pop(context, false),
+        onPressed: () => Navigator.pop(context),
         child: const Text('Cancelar'),
       ),
       TextButton.icon(
@@ -1502,7 +1588,9 @@ class _ClothingPurchaseDialogState extends State<_ClothingPurchaseDialog> {
         label: Text(_trying ? 'Quitar prueba' : 'Probar'),
       ),
       FilledButton(
-        onPressed: () => Navigator.pop(context, true),
+        onPressed: widget.balance >= widget.item.price
+            ? () => Navigator.pop(context, _cat)
+            : null,
         child: const Text('Comprar'),
       ),
     ],

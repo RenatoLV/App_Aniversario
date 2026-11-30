@@ -112,7 +112,7 @@ class _MaruversaryWelcomeState extends State<MaruversaryWelcome>
     child: Container(
       key: const ValueKey('maruversary-welcome'),
       margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.fromLTRB(18, 8, 18, 20),
+      padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
@@ -125,7 +125,7 @@ class _MaruversaryWelcomeState extends State<MaruversaryWelcome>
       child: Column(
         children: [
           SizedBox(
-            height: 66,
+            height: 18,
             width: double.infinity,
             child: AnimatedBuilder(
               animation: _arrival,
@@ -152,13 +152,13 @@ class _MaruversaryWelcomeState extends State<MaruversaryWelcome>
               ),
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 3),
           const Text(
             '¡Feliz maruversario!',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontFamily: 'Fredoka',
-              fontSize: 29,
+              fontSize: 23,
               fontWeight: FontWeight.w600,
               color: Color(0xff813c5b),
             ),
@@ -175,7 +175,7 @@ class _MaruversaryWelcomeState extends State<MaruversaryWelcome>
             ),
           ),
           if (widget.store != null) ...[
-            const SizedBox(height: 16),
+            const SizedBox(height: 6),
             ListenableBuilder(
               listenable: widget.store!,
               builder: (context, _) => FilledButton.icon(
@@ -202,16 +202,6 @@ class _MaruversaryWelcomeState extends State<MaruversaryWelcome>
                       ? 'Regalo reclamado · 1200 monedas'
                       : 'Reclamar 1200 monedas',
                 ),
-              ),
-            ),
-            const SizedBox(height: 5),
-            const Text(
-              'Un regalito por nuestro primer año · se reclama una sola vez',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontFamily: 'Nunito',
-                fontSize: 11,
-                color: Color(0xff714b62),
               ),
             ),
           ],

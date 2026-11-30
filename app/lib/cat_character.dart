@@ -27,6 +27,7 @@ class CatActor extends StatefulWidget {
   final bool crying;
   final double packProgress;
   final VoidCallback? onPet;
+  final String? tapLabel;
   final CatOutfit? outfit;
   final double? cleanliness;
   final bool? sleeping;
@@ -49,6 +50,7 @@ class CatActor extends StatefulWidget {
     this.crying = false,
     this.packProgress = 0,
     this.onPet,
+    this.tapLabel,
     this.outfit,
     this.cleanliness,
     this.sleeping,
@@ -103,7 +105,7 @@ class _CatActorState extends State<CatActor> with TickerProviderStateMixin {
       _sleeping = false;
       _reaction = (_reaction + 1) % 3;
     });
-    _pet.forward(from: 0);
+    if (!MediaQuery.disableAnimationsOf(context)) _pet.forward(from: 0);
     _scheduleNap();
     widget.onPet?.call();
   }
@@ -116,12 +118,23 @@ class _CatActorState extends State<CatActor> with TickerProviderStateMixin {
       duration: Duration(
         milliseconds: widget.cat == CatKind.maru ? 3300 : 2900,
       ),
-    )..repeat();
+    );
     _pet = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 780),
     );
     _scheduleNap();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _idle.value = 0;
+      _pet.value = 0;
+    } else if (!_idle.isAnimating) {
+      _idle.repeat();
+    }
   }
 
   @override
@@ -161,9 +174,10 @@ class _CatActorState extends State<CatActor> with TickerProviderStateMixin {
         button: true,
         label: resting
             ? '$name descansa con la luz apagada'
-            : _sleeping
-            ? '$name está durmiendo. Tócalo para despertarlo'
-            : 'Acariciar a $name${widget.movable ? ', mantener pulsado para mover, tocar dos veces para dormir' : ''}',
+            : widget.tapLabel ??
+                  (_sleeping
+                      ? '$name está durmiendo. Tócalo para despertarlo'
+                      : 'Acariciar a $name${widget.movable ? ', mantener pulsado para mover, tocar dos veces para dormir' : ''}'),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: resting ? null : _wakeAndPet,
@@ -732,10 +746,9 @@ class _CatPainter extends CustomPainter {
 
   Path _plushTorsoSilhouette(bool sleepingPose) {
     if (sleepingPose) {
-      return Path()
-        ..addOval(
-          Rect.fromCenter(center: const Offset(50, 76), width: 65, height: 40),
-        );
+      return Path()..addOval(
+        Rect.fromCenter(center: const Offset(50, 76), width: 65, height: 40),
+      );
     }
     // Pear-shaped seated feline torso with soft shoulders and round haunches.
     return Path()
@@ -799,8 +812,7 @@ class _CatPainter extends CustomPainter {
               dig;
 
     // Smooth continuous blink factor (0.0 = open, 1.0 = closed) instead of binary snap.
-    final naturalBlinkWave =
-        (phase > .91 && phase < .985)
+    final naturalBlinkWave = (phase > .91 && phase < .985)
         ? math.sin(((phase - .91) / .075) * math.pi)
         : 0.0;
     final munchSquint = munching
@@ -809,8 +821,7 @@ class _CatPainter extends CustomPainter {
     final blinkAmount = sleeping || forcedBlink
         ? 1.0
         : math.max(naturalBlinkWave, munchSquint);
-    final happySquint =
-        !sleeping && !crying && pet > 0.06
+    final happySquint = !sleeping && !crying && pet > 0.06
         ? math.sin(pet.clamp(0.0, 1.0) * math.pi)
         : 0.0;
 
@@ -831,12 +842,7 @@ class _CatPainter extends CustomPainter {
 
     // If viewing from the front/3-4, the tail is painted behind the torso.
     if (!isBack) {
-      _paintTail(
-        canvas,
-        wave: wave,
-        isBack: false,
-        clampedTurn: clampedTurn,
-      );
+      _paintTail(canvas, wave: wave, isBack: false, clampedTurn: clampedTurn);
     }
 
     canvas.save();
@@ -1011,7 +1017,14 @@ class _CatPainter extends CustomPainter {
         // Left flank dark saddle patch peeking around the side.
         final p2 = Path()
           ..moveTo(23 + patchShift, 58)
-          ..cubicTo(36 + patchShift, 55, 38 + patchShift, 67, 31 + patchShift, 75)
+          ..cubicTo(
+            36 + patchShift,
+            55,
+            38 + patchShift,
+            67,
+            31 + patchShift,
+            75,
+          )
           ..quadraticBezierTo(21, 81, 19, 68)
           ..close();
         path(canvas, p1, ladyMask);
@@ -1088,12 +1101,7 @@ class _CatPainter extends CustomPainter {
       }
     } else {
       // Back view: tail wags prominently over the lower back!
-      _paintTail(
-        canvas,
-        wave: wave,
-        isBack: true,
-        clampedTurn: clampedTurn,
-      );
+      _paintTail(canvas, wave: wave, isBack: true, clampedTurn: clampedTurn);
     }
 
     // Soft cast shadow of the head onto the chest/collar.
@@ -1181,14 +1189,7 @@ class _CatPainter extends CustomPainter {
       }
     } else if (!maru) {
       // Back of Lady's left ear has a touch of warm peach at the base.
-      ellipse(
-        canvas,
-        35 + earShift,
-        29,
-        6,
-        5,
-        caramel.withValues(alpha: .75),
-      );
+      ellipse(canvas, 35 + earShift, 29, 6, 5, caramel.withValues(alpha: .75));
     }
     canvas.restore();
 
@@ -1580,7 +1581,11 @@ class _CatPainter extends CustomPainter {
         ..quadraticBezierTo(42.5 + faceShift, 26.5, 47.2 + faceShift, 23.5)
         ..quadraticBezierTo(50.0 + faceShift, 28.5, 48.5 + faceShift, 39.5)
         ..close();
-      path(canvas, centerPeachStreak, const Color(0xffebb985).withValues(alpha: .88));
+      path(
+        canvas,
+        centerPeachStreak,
+        const Color(0xffebb985).withValues(alpha: .88),
+      );
 
       // 4) Snowy-white flame diffusion rising from the nose bridge into the center forehead!
       final foreheadDiffusionRect = Rect.fromCenter(
@@ -1630,9 +1635,7 @@ class _CatPainter extends CustomPainter {
         50.8,
         5.8,
         3.2,
-        const Color(
-          0xffff8da6,
-        ).withValues(alpha: .13 + .25 * happySquint),
+        const Color(0xffff8da6).withValues(alpha: .13 + .25 * happySquint),
       );
     }
 
@@ -1667,14 +1670,7 @@ class _CatPainter extends CustomPainter {
         final openRatio = (1.0 - blinkAmount).clamp(0.12, 1.0);
         const eyeY = 43.4;
         // Soft, round espresso-brown eye socket for a warm, tender expression.
-        ellipse(
-          canvas,
-          x,
-          eyeY,
-          9.2,
-          9.5 * openRatio,
-          const Color(0xff2c2123),
-        );
+        ellipse(canvas, x, eyeY, 9.2, 9.5 * openRatio, const Color(0xff2c2123));
         // Luminous radial iris (warm honey-amber for Lady, bright lime-amber for Maru).
         final irisRect = Rect.fromCenter(
           center: Offset(x, eyeY),
@@ -1837,13 +1833,7 @@ class _CatPainter extends CustomPainter {
       final sadMouth = Path()
         ..moveTo(nx - 8, 65)
         ..quadraticBezierTo(nx, 57, nx + 8, 65);
-      path(
-        canvas,
-        sadMouth,
-        mouthColor,
-        style: PaintingStyle.stroke,
-        width: 2,
-      );
+      path(canvas, sadMouth, mouthColor, style: PaintingStyle.stroke, width: 2);
     } else {
       // Curved feline 'w' mouth that lifts into a wider smile when petted!
       final smileLift = happySquint * 1.4;
@@ -1872,7 +1862,9 @@ class _CatPainter extends CustomPainter {
     }
 
     // Long, graceful arched whiskers with subtle breathing/petting motion.
-    final whiskerLift = happySquint * 2.2 + (munching ? math.sin(phase * math.pi * 8) * 1.2 : 0.0);
+    final whiskerLift =
+        happySquint * 2.2 +
+        (munching ? math.sin(phase * math.pi * 8) * 1.2 : 0.0);
     if (maru) {
       for (final dy in [-4.0, 0.0, 4.0, 7.0]) {
         for (final side in [-1.0, 1.0]) {

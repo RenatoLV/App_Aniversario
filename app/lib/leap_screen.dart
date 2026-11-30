@@ -12,6 +12,7 @@ import 'leap.dart';
 import 'game_result.dart';
 import 'store.dart';
 import 'game_audio.dart';
+import 'audio_settings_panel.dart';
 
 class LeapScreen extends StatefulWidget {
   final GameStore store;

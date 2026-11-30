@@ -1,5 +1,7 @@
 'use strict';
 const {onRequest} = require('firebase-functions/v2/https');
+const {onDocumentDeleted} = require('firebase-functions/v2/firestore');
+const {getDatabaseWithUrl} = require('firebase-admin/database');
 const {initializeApp} = require('firebase-admin/app');
 const {getAuth} = require('firebase-admin/auth');
 const {getFirestore, FieldValue} = require('firebase-admin/firestore');
@@ -10,6 +12,40 @@ const db = getFirestore();
 const progress = uid => db.doc(`players/${uid}/progress/current`);
 const listing = (core, name) => ({name, variants: core.cardVariants,
   updatedAt: FieldValue.serverTimestamp()});
+
+function blocRoom(space) {
+  const project = process.env.GCLOUD_PROJECT || db.projectId;
+  return getDatabaseWithUrl(`https://${project}-default-rtdb.firebaseio.com`).ref(`blocPresenceV2/${space}`);
+}
+
+exports.blocPresence = onRequest({region: 'us-central1', cors: true, maxInstances: 3}, async (req, res) => {
+  if (req.method !== 'POST') return res.sendStatus(405);
+  const token = (req.get('Authorization') || '').match(/^Bearer (.+)$/)?.[1];
+  if (!token) return res.sendStatus(401);
+  let uid;
+  try {
+    ({uid} = await getAuth().verifyIdToken(token));
+  } catch (_) {
+    return res.sendStatus(401);
+  }
+  const space = req.body?.space;
+  if (typeof space !== 'string' || !/^[A-Za-z0-9]{20}$/.test(space)) return res.sendStatus(400);
+  const member = db.doc(`spaces/${space}/members/${uid}`);
+  const room = blocRoom(space);
+  if (!(await member.get()).exists) return res.sendStatus(403);
+  await room.child(`members/${uid}`).set(true);
+  // Recheck after granting in case the membership was removed during the write.
+  if (!(await member.get()).exists) {
+    await room.update({[`members/${uid}`]: null, [`presence/${uid}`]: null});
+    return res.sendStatus(403);
+  }
+  return res.json({ok: true});
+});
+exports.blocMemberRemoved = onDocumentDeleted({document: 'spaces/{space}/members/{uid}', retry: true}, async event => {
+  const {space, uid} = event.params;
+  if ((await db.doc(`spaces/${space}/members/${uid}`).get()).exists) return;
+  await blocRoom(space).update({[`members/${uid}`]: null, [`presence/${uid}`]: null});
+});
 
 exports.cardTrades = onRequest({region: 'us-central1', cors: true,
   maxInstances: 3, memory: '256MiB', timeoutSeconds: 30}, async (req, res) => {
@@ -25,13 +61,16 @@ exports.cardTrades = onRequest({region: 'us-central1', cors: true,
       await db.doc(`card_collections/${uid}`).set(listing(core, profile.data()?.nickname || 'Jugador'));
       return res.json({ok: true});
     }
+    if (input.action === 'unpublish') {
+      await db.doc(`card_collections/${uid}`).delete();
+      return res.json({ok: true});
+    }
     if (input.action === 'view') {
       const target = input.target;
       if (typeof target !== 'string' || !/^[\w-]{1,128}$/.test(target)) throw Error('Usuario inválido.');
       const shared = await db.doc(`card_collections/${target}`).get();
       if (!shared.exists) throw Error('Este usuario aún no comparte su colección.');
-      const {core} = unpack((await progress(target).get()).data());
-      return res.json({name: shared.data().name, variants: core.cardVariants});
+      return res.json({name: shared.data().name, variants: shared.data().variants || {}});
     }
     if (input.action === 'propose') {
       const {target, give, receive, id} = input;
@@ -52,6 +91,9 @@ exports.cardTrades = onRequest({region: 'us-central1', cors: true,
         }
         if (pending.size >= 10) throw Error('Puedes tener hasta 10 propuestas pendientes.');
         if (!visible.exists) throw Error('Este usuario no comparte su colección.');
+        if (!owns({cardVariants: visible.data().variants || {}}, receive)) {
+          throw Error('Esa variante no está en la colección compartida.');
+        }
         if (!owns(unpack(fromDoc.data()).core, give) || !owns(unpack(toDoc.data()).core, receive))
           throw Error('Una de las cartas ya no está disponible.');
         tx.create(request, {fromUid: uid, toUid: target, name: profile.data()?.nickname || 'Jugador',

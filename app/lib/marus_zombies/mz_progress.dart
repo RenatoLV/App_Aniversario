@@ -25,27 +25,28 @@ class MzProgress {
   int get coinsEarned => (_data['coinsEarned'] as int?) ?? 0;
 
   Map<String, dynamic> _coinState(
-    MzSimulation sim, {
+    MzLevel level,
+    int kills,
+    bool won, {
     bool fresh = false,
     bool finished = false,
   }) {
     fresh =
         fresh ||
-        _data['coinLevel'] !=
-            '${sim.level.mode.name}:${sim.level.seed}:${sim.level.id}';
+        _data['coinLevel'] != '${level.mode.name}:${level.seed}:${level.id}';
     final previousKills = fresh ? 0 : (_data['coinKills'] as int? ?? 0);
     final alreadyFinished = !fresh && _data['coinFinished'] == true;
-    final killGain = math.max(0, sim.kills - previousKills) * coinsPerKill;
-    final victoryGain = finished && sim.won && !alreadyFinished
-        ? (sim.level.mode == MzMode.campaign &&
-                  (stars['${sim.level.id}'] as int? ?? 0) == 0
+    final killGain = math.max(0, kills - previousKills) * coinsPerKill;
+    final victoryGain = finished && won && !alreadyFinished
+        ? (level.mode == MzMode.campaign &&
+                  (stars['${level.id}'] as int? ?? 0) == 0
               ? firstVictoryCoins
               : replayVictoryCoins)
         : 0;
     return {
       'coinsEarned': coinsEarned + killGain + victoryGain,
-      'coinLevel': '${sim.level.mode.name}:${sim.level.seed}:${sim.level.id}',
-      'coinKills': math.max(previousKills, sim.kills),
+      'coinLevel': '${level.mode.name}:${level.seed}:${level.id}',
+      'coinKills': math.max(previousKills, kills),
       'coinFinished': alreadyFinished || finished,
     };
   }
@@ -100,12 +101,66 @@ class MzProgress {
   List<int> get pendingWorlds =>
       ((_data['pendingWorlds'] as List?) ?? []).cast<int>();
   void reload() {
+    final raw = prefs.getString(key);
+    recovery = null;
     try {
-      _data = mzMap(jsonDecode(prefs.getString(key) ?? '{}'));
+      _data = mzMap(jsonDecode(raw ?? '{}'));
+      for (final name in [
+        'cookies',
+        'mints',
+        'coinsEarned',
+        'expenses',
+        'coinKills',
+        'survivalBest',
+      ]) {
+        final v = _data[name];
+        if (v != null && (v is! int || v < 0)) {
+          _data.remove(name);
+          recovery = 'Se recuperó la campaña con sus datos válidos.';
+        }
+      }
+      for (final name in ['stars', 'claims', 'run']) {
+        if (_data[name] != null && _data[name] is! Map) {
+          _data.remove(name);
+          recovery = 'Se recuperó la campaña con sus datos válidos.';
+          if (name == 'run') {
+            _data['cookies'] = cookies + (_data['expenses'] as int? ?? 0);
+            _data['expenses'] = 0;
+          }
+        }
+      }
+      final starMap = stars;
+      starMap.removeWhere((k, v) {
+        final invalid = v is! int || v < 0 || v > 3;
+        if (invalid) recovery = 'Se recuperaron las estrellas válidas.';
+        return invalid;
+      });
+      if (_data.containsKey('stars')) _data['stars'] = starMap;
+      for (final name in ['deck', 'pendingWorlds']) {
+        final value = _data[name];
+        if (value == null) continue;
+        if (value is! List) {
+          _data.remove(name);
+          recovery = 'Se recuperó la selección de campaña.';
+          continue;
+        }
+        final limit = name == 'deck'
+            ? MzCat.values.length
+            : MzWorld.values.length;
+        final valid = value
+            .whereType<int>()
+            .where((i) => i >= 0 && i < limit)
+            .toList();
+        if (valid.length != value.length) {
+          _data[name] = valid;
+          recovery = 'Se recuperó la selección de campaña.';
+        }
+      }
     } catch (_) {
       _data = {};
-      recovery = 'El guardado no se pudo leer. Se inicia una campaña nueva.';
+      recovery = 'El guardado no se pudo leer. Se conserva una copia.';
     }
+    if (raw != null && recovery != null) prefs.setString('$key.recovery', raw);
   }
 
   Future<void> _write(Map<String, dynamic> Function() update) {
@@ -146,12 +201,16 @@ class MzProgress {
       throw StateError('Galletitas insuficientes.');
     }
     final snapshot = sim.toJson();
+    final level = sim.level,
+        kills = sim.kills,
+        won = sim.won,
+        ended = sim.ended;
     return _write(() {
       if (spent > cookies) throw StateError('Galletitas insuficientes.');
       return {
         ..._data,
         'cookies': cookies - spent,
-        ..._coinState(sim, fresh: run == null && !sim.ended),
+        ..._coinState(level, kills, won, fresh: run == null && !ended),
         'run': snapshot,
         'expenses': (_data['expenses'] as int? ?? 0) + spent,
       };
@@ -232,7 +291,7 @@ class MzProgress {
     return {
       ..._data,
       'stars': nextStars,
-      ..._coinState(sim, finished: true),
+      ..._coinState(sim.level, sim.kills, sim.won, finished: true),
       'claims': claims,
       'cookies': cookies + gain,
       'mints': mints + mintGain,

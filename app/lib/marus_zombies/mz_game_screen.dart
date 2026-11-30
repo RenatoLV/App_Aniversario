@@ -57,6 +57,7 @@ class _MzGameScreenState extends State<MzGameScreen>
   bool expandedPowers = false;
   (int, int) cursor = (2, 0);
   (int, int)? preview;
+  bool _inspectCell = false;
   int? cartRow;
   bool saving = false, completed = false, leaving = false;
   String? saveError;
@@ -68,6 +69,14 @@ class _MzGameScreenState extends State<MzGameScreen>
       MediaQuery.sizeOf(context).width > MediaQuery.sizeOf(context).height;
 
   String get guidance {
+    final target = preview ?? (_inspectCell ? cursor : null);
+    final cat = dragging ?? selected;
+    if (target != null && cat != null) {
+      final reason = sim.placementProblem(cat, target.$1, target.$2);
+      final where = 'Fila ${target.$1 + 1} · casilla ${target.$2 + 1}';
+      if (reason != null) return '$where. $reason';
+      if (dragging != null) return '$where. Suelta para colocar.';
+    }
     if (sim.noticeUntil > sim.time &&
         sim.notice != 'Selecciona un gato y toca una casilla.') {
       return sim.notice.replaceAll('Dr. Cat-trófico', MzEnemy.boss.label);
@@ -323,6 +332,7 @@ class _MzGameScreenState extends State<MzGameScreen>
     if (saving || sim.paused || sim.ended) return;
     setState(() {
       selected = cat;
+      _inspectCell = false;
       tool = '';
       power = null;
       preview = null;
@@ -409,6 +419,20 @@ class _MzGameScreenState extends State<MzGameScreen>
       setState(() => preview = null);
       return;
     }
+    if (selected case final cat?
+        when sim.placementProblem(cat, row, col) != null) {
+      setState(() {
+        _inspectCell = true;
+        preview = null;
+      });
+      return;
+    }
+    _inspectCell = false;
+    if (tool == 'shovel' && sim.at(row, col) == null) {
+      sim.say('Elige un gato para retirarlo con la pala.');
+      setState(() => preview = null);
+      return;
+    }
     if (narrow && !confirm) {
       setState(() => preview = (row, col));
       return;
@@ -491,6 +515,9 @@ class _MzGameScreenState extends State<MzGameScreen>
     final box = boardKey.currentContext?.findRenderObject() as RenderBox?;
     if (box == null || saving || sim.paused || sim.ended) return;
     final cell = MzBoardGeometry(box.size).cell(box.globalToLocal(global));
+    if (cell != null) cursor = cell;
+    _inspectCell =
+        cell != null && sim.placementProblem(cat, cell.$1, cell.$2) != null;
     if (cell != null && sim.place(cat, cell.$1, cell.$2)) {
       HapticFeedback.lightImpact();
       GameAudio.instance.play(GameSfx.place);
@@ -542,6 +569,8 @@ class _MzGameScreenState extends State<MzGameScreen>
       LogicalKeyboardKey.arrowUp,
       LogicalKeyboardKey.arrowDown,
     ].contains(key)) {
+      preview = null;
+      _inspectCell = true;
       setState(
         () => cursor = (
           (cursor.$1 +
@@ -599,16 +628,22 @@ class _MzGameScreenState extends State<MzGameScreen>
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 12,
                                     ),
-                                    child: Text(
-                                      guidance,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      textAlign: TextAlign.center,
-                                      style: const TextStyle(
-                                        fontFamily: 'Nunito',
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w800,
-                                        color: Color(0xffe4efce),
+                                    child: Semantics(
+                                      liveRegion:
+                                          _inspectCell &&
+                                          selected != null &&
+                                          dragging == null,
+                                      child: Text(
+                                        guidance,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        textAlign: TextAlign.center,
+                                        style: const TextStyle(
+                                          fontFamily: 'Nunito',
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800,
+                                          color: Color(0xffe4efce),
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -761,14 +796,20 @@ class _MzGameScreenState extends State<MzGameScreen>
                         if (!wide)
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: Text(
-                              guidance,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xffd6e8bd),
+                            child: Semantics(
+                              liveRegion:
+                                  _inspectCell &&
+                                  selected != null &&
+                                  dragging == null,
+                              child: Text(
+                                guidance,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xffd6e8bd),
+                                ),
                               ),
                             ),
                           ),
@@ -986,15 +1027,16 @@ class _MzGameScreenState extends State<MzGameScreen>
           saving || sim.paused || sim.ended || dragging != null ? 0 : 1,
       dragAnchorStrategy: pointerDragAnchorStrategy,
       feedback: Transform.translate(
-        offset: const Offset(-42, -85),
+        offset: const Offset(-28, -82),
         child: Material(
           color: Colors.transparent,
-          child: Opacity(opacity: .8, child: MzCatPortrait(cat, size: 90)),
+          child: Opacity(opacity: .85, child: MzCatPortrait(cat, size: 56)),
         ),
       ),
       childWhenDragging: Opacity(opacity: .35, child: card),
       onDragStarted: () => setState(() {
         dragging = cat;
+        _inspectCell = false;
         selected = cat;
         tool = '';
         power = null;

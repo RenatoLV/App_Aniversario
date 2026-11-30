@@ -2,6 +2,7 @@ import 'package:sembast/sembast.dart';
 import '../data/lucky_database.dart';
 import '../data/lucky_models.dart';
 import '../data/local_lucky_wallet.dart';
+import '../data/lucky_prize_games.dart';
 import '../engine/lucky_engine.dart';
 import 'scratch_catalog.dart';
 import 'scratch_engine.dart';
@@ -145,6 +146,7 @@ class ScratchLocalRepository {
   }) => storage.transaction((tx) async {
     final old = await _receipt(tx, id);
     final merged = old.mask.copy()..merge(mask);
+    if (reveal && !old.revealed) await LuckyPrizeGames.recordPlay(tx);
     await luckyRecords.record('scratch.visual.$id').put(tx, {
       'version': 1,
       'mask': merged.encode(),

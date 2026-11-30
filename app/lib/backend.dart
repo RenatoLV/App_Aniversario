@@ -9,11 +9,33 @@ import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import 'firebase_options.dart';
-import 'bloc_people.dart';
+
 import 'latest_note_media.dart';
 
 class Backend {
   static bool configured = false;
+  static Uri functionUrl(String name) => Uri.https(
+    '${const String.fromEnvironment('FUNCTIONS_REGION', defaultValue: 'us-central1')}-${AppFirebaseOptions.current.projectId}.cloudfunctions.net',
+    '/$name',
+  );
+
+  static (String, String)? _publishedNickname;
+  static Map<String, dynamic> _directoryEntry(String name) => {
+    'name': name,
+    'nameKey': name.toLowerCase().trim(),
+    'lastSeen': FieldValue.serverTimestamp(),
+  };
+
+  static Future<void> publishNickname(String name) async {
+    final author = uid;
+    if (author == null || _publishedNickname == (author, name)) return;
+    await db
+        .collection('user_directory')
+        .doc(author)
+        .set(_directoryEntry(name));
+    if (uid == author) _publishedNickname = (author, name);
+  }
+
   static String? initializationError;
   static FirebaseAuth get auth => FirebaseAuth.instance;
   static FirebaseFirestore get db => FirebaseFirestore.instance;
@@ -21,6 +43,39 @@ class Backend {
   static String? space;
   static StreamSubscription<DatabaseEvent>? _presence;
   static final Map<String, String> _mediaCache = {};
+  static final Map<String, Future<String?>> _downloads = {};
+  static int _mediaGeneration = 0;
+  static int _cachedChars = 0;
+
+  static void _cacheImage(String path, String image) {
+    _cachedChars -= _mediaCache.remove(path)?.length ?? 0;
+    _mediaCache[path] = image;
+    _cachedChars += image.length;
+    while (_cachedChars > 24 * 1024 * 1024 && _mediaCache.length > 1) {
+      _cachedChars -= _mediaCache.remove(_mediaCache.keys.first)!.length;
+    }
+  }
+
+  static Future<String?> _readImage(String path) {
+    final cached = _mediaCache[path];
+    if (cached != null) return Future.value(cached);
+    final generation = _mediaGeneration;
+    return _downloads.putIfAbsent(path, () async {
+      try {
+        final bytes = await FirebaseStorage.instance
+            .ref(path)
+            .getData(6 * 1024 * 1024)
+            .timeout(const Duration(seconds: 30));
+        if (bytes == null || generation != _mediaGeneration) return null;
+        final image = base64Encode(bytes);
+        _cacheImage(path, image);
+        return image;
+      } finally {
+        if (generation == _mediaGeneration) _downloads.remove(path);
+      }
+    });
+  }
+
   static final ValueNotifier<String> presenceStatus = ValueNotifier('');
   static StreamSubscription<DatabaseEvent>? _others;
   static DatabaseReference? _connection;
@@ -50,6 +105,7 @@ class Backend {
     try {
       await Firebase.initializeApp(options: AppFirebaseOptions.current);
       configured = true;
+      initializationError = null;
     } catch (_) {
       initializationError =
           'Firebase no está disponible. Tu progreso sigue guardándose aquí.';
@@ -65,18 +121,21 @@ class Backend {
       const Duration(seconds: 8),
     )).data();
     if (data == null) return null;
-    space = data['spaceId'] as String?;
-    _nickname = data['nickname'] as String?;
+    final roomId = data['spaceId'];
+    if (roomId is! String || !RegExp(r'^[a-zA-Z0-9]{20}$').hasMatch(roomId)) {
+      return null;
+    }
+    space = roomId;
+    _nickname = data['nickname'] is String ? data['nickname'] : null;
     unawaited(
-      BlocPeople.publish(
+      publishNickname(
         _nickname ?? auth.currentUser!.displayName ?? 'Jugador',
       ).catchError((_) {}),
     );
     return {
       'user_id': uid,
       'space_id': space,
-      'nickname':
-          data['nickname'] ?? auth.currentUser!.displayName ?? 'Jugador',
+      'nickname': _nickname ?? auth.currentUser!.displayName ?? 'Jugador',
     };
   }
 
@@ -119,18 +178,23 @@ class Backend {
     }
     final room = db.collection('spaces').doc();
     await db.runTransaction((tx) async {
-      if ((await tx.get(profile)).exists) return;
+      final existing = (await tx.get(profile)).data();
+      if (existing?['spaceId'] is String &&
+          RegExp(r'^[a-zA-Z0-9]{20}$').hasMatch(existing!['spaceId'])) {
+        return;
+      }
       final name = nickname.isEmpty
           ? auth.currentUser!.displayName ?? 'Jugador'
           : nickname;
+      tx.set(db.collection('user_directory').doc(uid), _directoryEntry(name));
       tx.set(room, {'owner': uid, 'createdAt': FieldValue.serverTimestamp()});
       tx.set(room.collection('members').doc(uid), {'nickname': name});
       tx.set(profile, {
         'spaceId': room.id,
         'nickname': name,
         'email': auth.currentUser!.email,
-        'createdAt': FieldValue.serverTimestamp(),
-      });
+        'createdAt': existing?['createdAt'] ?? FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
     });
     return (await membership())!;
   }
@@ -143,6 +207,7 @@ class Backend {
     if (uid == null) throw StateError('Inicia sesión primero.');
     final batch = db.batch();
     batch.update(profile, {'nickname': name});
+    batch.set(db.collection('user_directory').doc(uid), _directoryEntry(name));
     final publicScores = await db
         .collection('game_scores')
         .where('user_id', isEqualTo: uid)
@@ -167,7 +232,7 @@ class Backend {
     }
     await batch.commit();
     _nickname = name;
-    unawaited(BlocPeople.publish(name).catchError((_) {}));
+    _publishedNickname = (uid!, name);
     if (space != null) await startPresence(space!);
   }
 
@@ -181,53 +246,71 @@ class Backend {
     if (!(await room.get()).exists) {
       throw StateError('No encontramos ese espacio.');
     }
-    await room.collection('members').doc(uid).set({
+    final batch = db.batch();
+    batch.set(room.collection('members').doc(uid), {
       'nickname': _nickname ?? auth.currentUser!.displayName ?? 'Jugador',
     });
-    await profile.update({'spaceId': code});
+    batch.update(profile, {'spaceId': code});
+    await batch.commit();
     space = code;
   }
 
   static Future<void> startPresence(String spaceId) async {
     await stopPresence();
     if (uid == null) return;
-    final root = FirebaseDatabase.instance.ref('spaces/$spaceId');
-    // RTDB keeps this write queued offline; do not block installing reconnect listeners.
-    unawaited(
-      root.child('members/$uid').set(true).catchError((_) {
-        presenceStatus.value = 'Presencia sin conexión';
-      }),
-    );
+    final author = uid!;
+    final root = FirebaseDatabase.instance.ref('blocPresenceV2/$spaceId');
     final connection = root.child('presence/$uid').push();
     _connection = connection;
     _presence = FirebaseDatabase.instance.ref('.info/connected').onValue.listen(
       (event) async {
         if (event.snapshot.value != true) return;
         try {
+          final token = await auth.currentUser?.getIdToken();
+          if (_connection != connection || uid != author) return;
+          final access = await http
+              .post(
+                functionUrl('blocPresence'),
+                headers: {
+                  'Authorization': 'Bearer $token',
+                  'Content-Type': 'application/json',
+                },
+                body: jsonEncode({'space': spaceId}),
+              )
+              .timeout(const Duration(seconds: 10));
+          if (_connection != connection || uid != author) return;
+          if (access.statusCode != 200) {
+            throw StateError('Presencia no disponible');
+          }
           await connection.onDisconnect().remove();
           await connection.set({
             'name': _nickname ?? auth.currentUser!.displayName ?? 'Jugador',
             'since': ServerValue.timestamp,
           });
+          if (_connection != connection || uid != author) {
+            await connection.remove();
+            return;
+          }
+          await _others?.cancel();
+          _others = root
+              .child('presence')
+              .onValue
+              .listen(
+                (event) {
+                  final count = event.snapshot.children
+                      .where((user) => user.children.isNotEmpty)
+                      .length;
+                  presenceStatus.value = '$count persona(s) conectada(s)';
+                },
+                onError: (_) {
+                  presenceStatus.value = 'Presencia sin conexión';
+                },
+              );
         } catch (_) {
           presenceStatus.value = 'Presencia sin conexión';
         }
       },
     );
-    _others = root
-        .child('presence')
-        .onValue
-        .listen(
-          (event) {
-            final count = event.snapshot.children
-                .where((user) => user.children.isNotEmpty)
-                .length;
-            presenceStatus.value = '$count persona(s) conectada(s)';
-          },
-          onError: (_) {
-            presenceStatus.value = 'Presencia sin conexión';
-          },
-        );
   }
 
   static Future<void> stopPresence() async {
@@ -250,7 +333,11 @@ class Backend {
     await auth.signOut();
     space = null;
     _nickname = null;
+    _publishedNickname = null;
+    _mediaGeneration++;
+    _downloads.clear();
     _mediaCache.clear();
+    _cachedChars = 0;
     if (!kIsWeb && _googleReady) await GoogleSignIn.instance.signOut();
   }
 
@@ -278,34 +365,26 @@ class Backend {
                   )
                   .toList(),
             ),
-        (rows) => Future.wait(
-          rows.map((data) async {
-            final path = data['mediaPath'] as String?;
-            String? image;
-            String? mediaError;
-        if (path != null && data['deleted'] != true) {
-              image = _mediaCache[path];
-              if (image == null) {
-                try {
-                  final bytes = await FirebaseStorage.instance
-                      .ref(path)
-                      .getData(6 * 1024 * 1024)
-                      .timeout(const Duration(seconds: 30));
-                  if (bytes != null) {
-                    image = _mediaCache[path] = base64Encode(bytes);
-                  }
-                } catch (error) {
-                  mediaError = noteErrorMessage(error);
-                }
+        (rows, isCurrent) async {
+          final result = [...rows];
+          var next = 0;
+          Future<void> hydrate() async {
+            while (isCurrent() && next < rows.length) {
+              final i = next++;
+              final row = rows[i];
+              final path = row['mediaPath'];
+              if (path is! String || row['deleted'] == true) continue;
+              try {
+                result[i] = {...row, 'imageBase64': await _readImage(path)};
+              } catch (error) {
+                result[i] = {...row, 'mediaLoadError': noteErrorMessage(error)};
               }
             }
-            return {
-              ...data,
-              'imageBase64': image,
-              'mediaLoadError': mediaError,
-            };
-          }),
-        ),
+          }
+
+          await Future.wait(List.generate(3, (_) => hydrate()));
+          return result;
+        },
       );
 
   static Future<void> putNote(
@@ -317,17 +396,16 @@ class Backend {
     if (author == null) {
       throw StateError('Inicia sesión para sincronizar el bloc.');
     }
-    final image = note['deleted'] == true
+    final fields = (note['fields'] as List?)?.whereType<String>().toSet();
+    final image =
+        note['deleted'] == true ||
+            (fields != null && !fields.contains('mediaPath'))
         ? null
         : note['imageBase64'] as String?;
     String? path = note['mediaPath'] as String?;
     if (image != null && path != null && !_mediaCache.containsKey(path)) {
       try {
-        final uploaded = await FirebaseStorage.instance
-            .ref(path)
-            .getData(6 * 1024 * 1024)
-            .timeout(const Duration(seconds: 30));
-        if (uploaded != null) _mediaCache[path] = base64Encode(uploaded);
+        await _readImage(path);
       } on FirebaseException catch (error) {
         if (error.code != 'object-not-found') rethrow;
       }
@@ -360,30 +438,37 @@ class Backend {
           throw TimeoutException('Adjunto pendiente');
         },
       );
-      _mediaCache[path] = image;
+      if (uid != author) throw StateError('La cuenta cambió durante la subida');
+      _cacheImage(path, image);
       note['mediaPath'] = path;
     }
     if (uid != author) {
       throw StateError('La cuenta cambió durante la subida');
     }
+    final changes = <String, dynamic>{
+      'body': note['text'],
+      'deleted': note['deleted'] == true,
+      'x': note['x'],
+      'y': note['y'],
+      'scale': note['scale'],
+      'mediaKind': note['mediaKind'],
+      'mediaPath': path,
+    };
+    if (fields != null) changes.removeWhere((k, _) => !fields.contains(k));
+    changes.addAll({
+      'editor': author,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
     await notesRef(spaceId)
         .doc(id)
-        .set({
-          'body': note['text'],
-          'deleted': note['deleted'] == true,
-          'x': note['x'],
-          'y': note['y'],
-          'scale': note['scale'],
-          'mediaKind': note['mediaKind'],
-          'mediaPath': path,
-          'editor': author,
-          'updatedAt': FieldValue.serverTimestamp(),
-        })
+        .set(changes, SetOptions(merge: fields != null))
         .timeout(const Duration(seconds: 20));
   }
 
   static String noteErrorMessage(Object error) {
-    debugPrint('Bloc sync: ${error.runtimeType}${error is FirebaseException ? ' (${error.plugin}/${error.code})' : ''}');
+    debugPrint(
+      'Bloc sync: ${error.runtimeType}${error is FirebaseException ? ' (${error.plugin}/${error.code})' : ''}',
+    );
     const prefix = 'Nota guardada aquí. ';
     if (error is FirebaseException) {
       final storage = error.plugin == 'firebase_storage';
@@ -417,18 +502,22 @@ class Backend {
     return '${prefix}La sincronización está pendiente y se reintentará automáticamente.';
   }
 
-  static Future<List<Map<String, dynamic>>> highscores() async {
-    if (uid == null) return [];
-    final rows = await db.collection('game_scores').get();
-    return rows.docs.map((d) => d.data()).toList();
-  }
+  static Stream<List<Map<String, dynamic>>> watchHighscores({
+    required String gameId,
+  }) => db
+      .collection('game_scores')
+      .where('game', isEqualTo: gameId)
+      .orderBy('score', descending: true)
+      .limit(50)
+      .snapshots()
+      .map((s) => s.docs.map((d) => d.data()).toList());
 
-  static Stream<List<Map<String, dynamic>>> watchHighscores({String? gameId}) =>
-      (gameId == null
-              ? db.collection('game_scores')
-              : db.collection('game_scores').where('game', isEqualTo: gameId))
-          .snapshots()
-          .map((s) => s.docs.map((d) => d.data()).toList());
+  static Future<int?> personalScore(String gameId) async {
+    if (uid == null) return null;
+    return (await db.collection('game_scores').doc('${uid}_$gameId').get())
+            .data()?['score']
+        as int?;
+  }
 
   static Future<void> submitHighscore(String game, int score) async {
     final author = uid;
@@ -441,14 +530,21 @@ class Backend {
               .doc(space)
               .collection('scores')
               .doc('${author}_$game');
-    await db.runTransaction(
+    var legacyBest = 0;
+    if (legacy != null) {
+      try {
+        legacyBest = (await legacy.get()).data()?['score'] as int? ?? 0;
+      } on FirebaseException catch (error) {
+        if (error.code != 'permission-denied') rethrow;
+      }
+    }
+    final record = await db.runTransaction(
       (tx) async {
         final current = (await tx.get(ref)).data();
-        final old = legacy == null ? null : (await tx.get(legacy)).data();
         final best = [
           score,
           current?['score'] as int? ?? 0,
-          old?['score'] as int? ?? 0,
+          legacyBest,
         ].reduce((a, b) => a > b ? a : b);
         final name = _nickname ?? auth.currentUser!.displayName ?? 'Jugador';
         final data = {
@@ -461,14 +557,25 @@ class Backend {
         if (current?['score'] != best || current?['nickname'] != name) {
           tx.set(ref, data);
         }
-        // Keep older app versions and private-space rankings compatible.
-        if (legacy != null &&
-            (old?['score'] != best || old?['nickname'] != name)) {
-          tx.set(legacy, data);
-        }
+        return data;
       },
       timeout: const Duration(seconds: 12),
       maxAttempts: 3,
     );
+    if (legacy != null) {
+      try {
+        await db.runTransaction((tx) async {
+          final old = (await tx.get(legacy)).data();
+          final best = old?['score'] as int? ?? 0;
+          if (best <= (record['score'] as int) &&
+              (best != record['score'] ||
+                  old?['nickname'] != record['nickname'])) {
+            tx.set(legacy, record);
+          }
+        });
+      } on FirebaseException catch (error) {
+        if (error.code != 'permission-denied') rethrow;
+      }
+    }
   }
 }

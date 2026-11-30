@@ -27,13 +27,15 @@ class _BrandTitleState extends State<BrandTitle> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('🎈', style: TextStyle(fontSize: 22)),
+            const CustomPaint(size: Size(16, 22), painter: _BalloonPainter()),
             const SizedBox(width: 5),
             Flexible(
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 180),
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 180),
                   child: Text(
                     'Anivermaru',
                     key: ValueKey(index),
@@ -47,10 +49,39 @@ class _BrandTitleState extends State<BrandTitle> {
               ),
             ),
             const SizedBox(width: 5),
-            const Text('🎈', style: TextStyle(fontSize: 22)),
+            const CustomPaint(size: Size(16, 22), painter: _BalloonPainter()),
           ],
         ),
       ),
     ),
   );
+}
+
+class _BalloonPainter extends CustomPainter {
+  const _BalloonPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final thread = Path()
+      ..moveTo(8, 14)
+      ..cubicTo(5, 17, 12, 18, 8, 21);
+    canvas.drawPath(
+      thread,
+      Paint()
+        ..color = const Color(0xff9e6679)
+        ..strokeWidth = 1.3
+        ..style = PaintingStyle.stroke,
+    );
+    canvas.drawOval(
+      const Rect.fromLTWH(2, 1, 12, 14),
+      Paint()..color = const Color(0xffd66883),
+    );
+    canvas.drawOval(
+      const Rect.fromLTWH(4.3, 3.4, 2.5, 4),
+      Paint()..color = const Color(0xffffd5dc),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_BalloonPainter oldDelegate) => false;
 }

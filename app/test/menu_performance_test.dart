@@ -9,7 +9,8 @@ void main() {
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
-    final store = GameStore(await SharedPreferences.getInstance());
+    final store = GameStore(await SharedPreferences.getInstance())
+      ..cards[6] = 1;
     await tester.pumpWidget(RinconApp(store: store));
     await tester.pump();
     final cards = find.byWidgetPredicate(

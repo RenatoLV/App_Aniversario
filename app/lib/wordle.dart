@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'cat_character.dart';
 import 'store.dart';
 import 'game_audio.dart';
+import 'audio_settings_panel.dart';
 import 'wordle_entry.dart';
 import 'game_result.dart';
 
@@ -219,6 +220,23 @@ String normalizeWordle(String word) => word
     .replaceAll('Ó', 'O')
     .replaceAll('Ú', 'U')
     .replaceAll('Ü', 'U');
+Future<void>? _dictionaryLoad;
+
+Future<void> _readVocabulary() async {
+  final validWord = RegExp(r'^[A-ZÑ]{5}$');
+  for (final asset in [
+    'assets/wordle_es.dic',
+    'assets/wordle_cl.dic',
+    'assets/wordle_expanded.txt',
+  ]) {
+    final raw = await rootBundle.loadString(asset);
+    for (final line in const LineSplitter().convert(raw)) {
+      final word = normalizeWordle(line.split('/').first);
+      if (validWord.hasMatch(word)) _dictionary.add(word);
+    }
+  }
+}
+
 final _dictionary = {
   ..._words,
   ..._chileanWords,
@@ -323,18 +341,9 @@ class _WordleScreenState extends State<WordleScreen>
 
   Future<void> _loadDictionary() async {
     try {
-      for (final asset in [
-        'assets/wordle_es.dic',
-        'assets/wordle_cl.dic',
-        'assets/wordle_expanded.txt',
-      ]) {
-        final raw = await rootBundle.loadString(asset);
-        for (final line in const LineSplitter().convert(raw)) {
-          final word = normalizeWordle(line.split('/').first);
-          if (RegExp(r'^[A-ZÑ]{5}$').hasMatch(word)) _dictionary.add(word);
-        }
-      }
+      await (_dictionaryLoad ??= _readVocabulary());
     } catch (_) {
+      _dictionaryLoad = null;
       _dictionaryError = 'No se pudo cargar el diccionario ampliado.';
     }
     if (!mounted) return;
@@ -359,6 +368,12 @@ class _WordleScreenState extends State<WordleScreen>
       }
     } catch (_) {
       /* A damaged save starts a fresh puzzle. */
+    }
+    for (var i = 0; i < 5; i++) {
+      if (widget.store.hasDebit('wordle.hint:$_roundId:$i') &&
+          !_hints.contains(i)) {
+        _hints.add(i);
+      }
     }
     for (final i in _hints) {
       _entry.reveal(i, _answer[i]);
@@ -502,17 +517,19 @@ class _WordleScreenState extends State<WordleScreen>
       return;
     }
     setState(() => _hintBusy = true);
-    if (paid && !await widget.store.buyWordleHint()) {
+    final index = candidates[Random().nextInt(candidates.length)];
+    if (paid && !await widget.store.buyWordleHint(_roundId, index)) {
       if (mounted) {
         setState(() {
           _hintBusy = false;
-          _message = 'Necesitas 50 monedas para comprar una pista.';
+          _message = widget.store.coins < 50
+              ? 'Necesitas 50 monedas para comprar una pista.'
+              : 'No pudimos guardar la pista. Vuelve a intentarlo.';
         });
       }
       return;
     }
     if (!mounted) return;
-    final index = candidates[Random().nextInt(candidates.length)];
     if (!paid) {
       if (_hintDay != _today) {
         _hintDay = _today;

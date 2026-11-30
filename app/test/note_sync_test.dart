@@ -116,12 +116,7 @@ void main() {
           .saveNote(note, waitForSync: false)
           .timeout(const Duration(seconds: 1));
       expect(store.pendingNoteCount, 1);
-      expect(
-        jsonDecode(
-          store.prefs.getString('rincon.v1')!,
-        )['notes'].single['imageBase64'],
-        'AQID',
-      );
+      expect(GameStore(store.prefs).notes.single.imageBase64, note.imageBase64);
       cloud.heldWrite!.complete();
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(store.pendingNoteCount, 0);

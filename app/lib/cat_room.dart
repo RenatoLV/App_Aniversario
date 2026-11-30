@@ -12,6 +12,8 @@ enum _RoomMoment { cuddle, churu, litter, thoughts, yarn, window, food, cards }
 /// A small autonomous room. All props and movements share its coordinates.
 class CatRoom extends StatefulWidget {
   final List<int> ownedCards;
+  final CatKind? hungryCat;
+  final ValueChanged<CatKind>? onFeedCat;
   final Widget Function(int)? cardBuilder;
   final VoidCallback? onOpenCare;
   final VoidCallback? onOpenPatio;
@@ -21,6 +23,8 @@ class CatRoom extends StatefulWidget {
     this.ownedCards = const [],
     this.cardBuilder,
     this.onOpenCare,
+    this.hungryCat,
+    this.onFeedCat,
     this.onOpenPatio,
     this.clock,
   });
@@ -32,6 +36,8 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
   late final AnimationController _life;
   late final AnimationController _purr;
   CatKind? _purring;
+  bool? _reducedMotion;
+  Timer? _clearPurr;
   final _random = math.Random();
   final List<_RoomMoment> _queue = [];
   Timer? _sceneTimer, _detailTimer;
@@ -70,7 +76,11 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
     for (final cat in CatKind.values) {
       _heldCards[cat] = pool[cat.index % pool.length];
     }
-    _drawCards.forward(from: 0);
+    if (_reducedMotion == true) {
+      _drawCards.value = 1;
+    } else {
+      _drawCards.forward(from: 0);
+    }
   }
 
   final _maruThoughts = const [
@@ -109,7 +119,6 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
       vsync: this,
       duration: const Duration(milliseconds: 850),
     );
-    _scheduleHop();
     _drawCards = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 2200),
@@ -125,7 +134,28 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
     _life = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 6),
-    )..repeat();
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    if (_reducedMotion == reduced) return;
+    _reducedMotion = reduced;
+    if (reduced) {
+      _sceneTimer?.cancel();
+      _detailTimer?.cancel();
+      _hopTimer?.cancel();
+      _life.value = 0;
+      _hop.value = 0;
+      _purr.value = 0;
+      _purring = null;
+      _drawCards.value = 1;
+      return;
+    }
+    _life.repeat();
+    _scheduleHop();
     _schedule();
     _detailTimer = Timer.periodic(const Duration(seconds: 6), (_) {
       if (!mounted) return;
@@ -180,6 +210,7 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
     _sceneTimer?.cancel();
     _detailTimer?.cancel();
     _life.dispose();
+    _clearPurr?.cancel();
     _purr.dispose();
     _drawCards.dispose();
     _hopTimer?.cancel();
@@ -191,7 +222,14 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
     CatCareScope.maybeOf(context)?.pet(cat);
     GameAudio.instance.play(GameSfx.kitten);
     setState(() => _purring = cat);
-    _purr.forward(from: 0);
+    _clearPurr?.cancel();
+    if (_reducedMotion == true) {
+      _clearPurr = Timer(const Duration(milliseconds: 1800), () {
+        if (mounted) setState(() => _purring = null);
+      });
+    } else {
+      _purr.forward(from: 0);
+    }
   }
 
   Widget _openable(Widget child) => GestureDetector(
@@ -226,21 +264,26 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
           final height = (width * .4 + 165).clamp(285.0, 380.0);
           // Reserve enough wall below the picture for a full-height door.
           final pictureSize = math.min(width * .24, (height - 70) * .48);
-          final litter = _moment == _RoomMoment.litter;
-          final meal = _moment == _RoomMoment.food;
-          final churu = _moment == _RoomMoment.churu;
-          final thoughts = _moment == _RoomMoment.thoughts;
-          final yarn = _moment == _RoomMoment.yarn;
-          final cards = _moment == _RoomMoment.cards;
-          final caption = switch (_moment) {
+          final hungry = widget.onFeedCat == null ? null : widget.hungryCat;
+          final moment = hungry == null ? _moment : _RoomMoment.food;
+          final maruTurn = hungry == null ? _maruTurn : hungry == CatKind.maru;
+          final hungryName = hungry == CatKind.lady ? 'Lady' : 'Maru';
+          final reduced = MediaQuery.disableAnimationsOf(context);
+          final litter = moment == _RoomMoment.litter;
+          final meal = moment == _RoomMoment.food;
+          final churu = moment == _RoomMoment.churu;
+          final thoughts = moment == _RoomMoment.thoughts;
+          final yarn = moment == _RoomMoment.yarn;
+          final cards = moment == _RoomMoment.cards;
+          final caption = switch (moment) {
             _RoomMoment.cards => '¡Mira los tesoros que encontramos!',
             _RoomMoment.cuddle => 'Maru y Lady, juntitos en casa',
             _RoomMoment.churu =>
-              _maruTurn
+              maruTurn
                   ? 'Maru saborea su churú'
                   : 'Un poquito de churú para Lady',
             _RoomMoment.litter =>
-              _maruTurn ? 'Maru acomoda la arena' : 'Lady deja todo ordenadito',
+              maruTurn ? 'Maru acomoda la arena' : 'Lady deja todo ordenadito',
             _RoomMoment.thoughts => 'Dos bigotitos, mil pensamientos',
             _RoomMoment.yarn => '¡Atrapa el ovillo, Lady!',
             _RoomMoment.window =>
@@ -248,32 +291,62 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                   ? 'Un ratito mirando las estrellas'
                   : 'Un ratito mirando las nubes',
             _RoomMoment.food =>
-              _maruTurn
+              maruTurn
                   ? 'Maru disfruta su comidita'
                   : 'Lady disfruta su comidita',
           };
           return Column(
             children: [
-              SizedBox(
-                height: 32,
-                child: Center(
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 450),
-                    child: Text(
-                      celebrating
-                          ? '¡Un año juntitos con Maru y Lady!'
-                          : caption,
-                      key: ValueKey(celebrating ? 'first-year' : caption),
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xff31594c),
+              if (widget.onOpenCare != null)
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'La casita',
+                        style: TextStyle(
+                          fontSize: 21,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xff31594c),
+                        ),
+                      ),
+                    ),
+                    FilledButton.tonalIcon(
+                      onPressed: widget.onOpenCare,
+                      icon: const Icon(Icons.pets, size: 18),
+                      label: const Text('Cuidar'),
+                    ),
+                  ],
+                ),
+              if (hungry != null)
+                TextButton.icon(
+                  key: const ValueKey('room-hungry-cat'),
+                  onPressed: () => widget.onFeedCat!(hungry),
+                  icon: const Icon(Icons.restaurant_rounded, size: 17),
+                  label: Text('$hungryName tiene hambre · Dar comida'),
+                )
+              else
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 32),
+                  child: Center(
+                    child: AnimatedSwitcher(
+                      duration: reduced
+                          ? Duration.zero
+                          : const Duration(milliseconds: 450),
+                      child: Text(
+                        celebrating
+                            ? '¡Un año juntitos con Maru y Lady!'
+                            : caption,
+                        key: ValueKey(celebrating ? 'first-year' : caption),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xff31594c),
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
               ClipRRect(
                 borderRadius: BorderRadius.circular(18),
                 child: SizedBox(
@@ -372,7 +445,7 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                                       ),
                                     ),
                                     Positioned(
-                                      bottom: 12,
+                                      top: 8,
                                       left: 0,
                                       right: 0,
                                       child: Text(
@@ -459,8 +532,8 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                             builder: (context, _) => CustomPaint(
                               painter: _FloorShadows(
                                 catSize,
-                                _moment,
-                                _maruTurn,
+                                moment,
+                                maruTurn,
                                 _life.value,
                               ),
                             ),
@@ -470,18 +543,20 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                       for (final cat in CatKind.values)
                         AnimatedPositioned(
                           key: ValueKey(cat),
-                          duration: const Duration(milliseconds: 1100),
+                          duration: reduced
+                              ? Duration.zero
+                              : const Duration(milliseconds: 1100),
                           curve: Curves.easeInOutCubic,
                           left:
                               (litter || meal) &&
-                                  (cat == CatKind.maru) == _maruTurn
+                                  (cat == CatKind.maru) == maruTurn
                               ? width / 2 - catSize * .44
                               : cat == CatKind.maru
                               ? 5
                               : width - catSize - 5,
                           bottom:
                               (litter || meal) &&
-                                  (cat == CatKind.maru) == _maruTurn
+                                  (cat == CatKind.maru) == maruTurn
                               ? 14
                               : 16 - (thoughts ? catSize * .82 : catSize) * .06,
                           child: AnimatedBuilder(
@@ -493,21 +568,23 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                               final t = _life.value;
                               final side = cat == CatKind.maru ? 1.0 : -1.0;
                               final digs =
-                                  litter && (cat == CatKind.maru) == _maruTurn;
+                                  litter && (cat == CatKind.maru) == maruTurn;
                               final eats =
-                                  churu && (cat == CatKind.maru) == _maruTurn;
+                                  churu && (cat == CatKind.maru) == maruTurn;
                               final munches =
-                                  meal && (cat == CatKind.maru) == _maruTurn;
+                                  meal &&
+                                  hungry == null &&
+                                  (cat == CatKind.maru) == maruTurn;
                               final jump = yarn && !resting
                                   ? math.sin(t * math.pi * 4).abs() * 9
                                   : 0.0;
                               final cuddle =
-                                  !resting && _moment == _RoomMoment.cuddle
+                                  !resting && moment == _RoomMoment.cuddle
                                   ? math.sin(t * math.pi) * 8 * side
                                   : 0.0;
                               final baseX =
                                   (litter || meal) &&
-                                      (cat == CatKind.maru) == _maruTurn
+                                      (cat == CatKind.maru) == maruTurn
                                   ? width / 2 - catSize * .44
                                   : cat == CatKind.maru
                                   ? 5.0
@@ -561,34 +638,45 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                                     child: Stack(
                                       clipBehavior: Clip.none,
                                       children: [
-                                        CatActor(
-                                          cat: cat,
-                                          size: digs || munches
-                                              ? catSize * .88
-                                              : thoughts
-                                              ? catSize * .82
-                                              : catSize,
-                                          action: cards
-                                              ? CatAction.collection
-                                              : digs || eats || munches || yarn
-                                              ? CatAction.blocks
-                                              : CatAction.idle,
-                                          active:
-                                              cards ||
-                                              digs ||
-                                              eats ||
-                                              munches ||
-                                              yarn,
-                                          munching: munches,
-                                          feeding: eats,
-                                          digging: digs,
-                                          focus: _moment == _RoomMoment.window
-                                              ? -.6
-                                              : side * .4,
-                                          movable: false,
-                                          showLabel: false,
-                                          showShadow: false,
-                                          onPet: () => _pet(cat),
+                                        TickerMode(
+                                          enabled: !reduced,
+                                          child: CatActor(
+                                            tapLabel: cat == hungry
+                                                ? 'Dar comida a $hungryName'
+                                                : null,
+                                            cat: cat,
+                                            size: digs || munches
+                                                ? catSize * .88
+                                                : thoughts
+                                                ? catSize * .82
+                                                : catSize,
+                                            action: cards
+                                                ? CatAction.collection
+                                                : digs ||
+                                                      eats ||
+                                                      munches ||
+                                                      yarn
+                                                ? CatAction.blocks
+                                                : CatAction.idle,
+                                            active:
+                                                cards ||
+                                                digs ||
+                                                eats ||
+                                                munches ||
+                                                yarn,
+                                            munching: munches,
+                                            feeding: eats,
+                                            digging: digs,
+                                            focus: moment == _RoomMoment.window
+                                                ? -.6
+                                                : side * .4,
+                                            movable: false,
+                                            showLabel: false,
+                                            showShadow: false,
+                                            onPet: cat == hungry
+                                                ? () => widget.onFeedCat!(cat)
+                                                : () => _pet(cat),
+                                          ),
                                         ),
                                         if (cards &&
                                             _heldCards.containsKey(cat))
@@ -818,31 +906,32 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                             ),
                           ),
                         ),
-                        Positioned(
-                          bottom: catSize * .87,
-                          left: width * .25,
-                          width: width * .5,
-                          child: IgnorePointer(
-                            child: AnimatedBuilder(
-                              animation: _life,
-                              builder: (context, _) => Transform.translate(
-                                offset: Offset(
-                                  0,
-                                  math.sin(_life.value * math.pi * 6) * 3,
-                                ),
-                                child: const Text(
-                                  'ñam ñam ñam',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: 16,
-                                    color: Color(0xff785442),
+                        if (hungry == null)
+                          Positioned(
+                            bottom: catSize * .87,
+                            left: width * .25,
+                            width: width * .5,
+                            child: IgnorePointer(
+                              child: AnimatedBuilder(
+                                animation: _life,
+                                builder: (context, _) => Transform.translate(
+                                  offset: Offset(
+                                    0,
+                                    math.sin(_life.value * math.pi * 6) * 3,
+                                  ),
+                                  child: const Text(
+                                    'ñam ñam ñam',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 16,
+                                      color: Color(0xff785442),
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
                       ],
                       if (churu)
                         Positioned(
@@ -855,7 +944,7 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                                 opacity: math.sin(_life.value * math.pi).abs(),
                                 child: Transform.translate(
                                   offset: Offset(
-                                    _maruTurn ? -width * .15 : width * .15,
+                                    maruTurn ? -width * .15 : width * .15,
                                     -_life.value * 20,
                                   ),
                                   child: const Text(
@@ -899,9 +988,9 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
               ),
               const SizedBox(height: 7),
               Text(
-                widget.onOpenCare == null
+                hungry == null
                     ? 'Tócalos para darles cariño · mantén pulsado y arrastra para moverlos'
-                    : 'Dos toques en la casita para cuidar y vestir a tus gatos',
+                    : 'Toca a $hungryName para abrir su bandeja de comida',
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 10, color: Color(0xff69776d)),
               ),

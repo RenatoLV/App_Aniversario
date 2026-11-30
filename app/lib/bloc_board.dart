@@ -133,6 +133,202 @@ class BlocBoardState extends State<BlocBoard> {
     builder: (context, _) {
       final notes = widget.store.notes.where((n) => !n.deleted).toList();
       if (selected != null && !notes.contains(selected)) selected = null;
+      final board = Expanded(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(22),
+            child: LayoutBuilder(
+              builder: (context, c) {
+                viewport = Size(c.maxWidth, c.maxHeight);
+                if (!framedNotes && notes.isNotEmpty) {
+                  framedNotes = true;
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) _fit();
+                  });
+                }
+                return Stack(
+                  children: [
+                    const Positioned.fill(
+                      child: ColoredBox(
+                        color: Color(0xfff6efdc),
+                        child: CustomPaint(
+                          painter: PawPatternPainter(
+                            spacing: 110,
+                            opacity: .17,
+                          ),
+                        ),
+                      ),
+                    ),
+                    InteractiveViewer(
+                      key: const ValueKey('bloc-viewer'),
+                      transformationController: view,
+                      constrained: false,
+                      minScale: .3,
+                      maxScale: 2.5,
+                      boundaryMargin: const EdgeInsets.all(180),
+                      clipBehavior: Clip.hardEdge,
+                      child: SizedBox(
+                        width: world.width,
+                        height: world.height,
+                        child: Stack(
+                          children: [
+                            const Positioned.fill(
+                              child: CustomPaint(painter: BlocPaperPainter()),
+                            ),
+                            if (notes.isEmpty)
+                              Positioned(
+                                left: 25,
+                                top: 28,
+                                child: Container(
+                                  width: 270,
+                                  padding: const EdgeInsets.all(22),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: .85),
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: const Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Icon(
+                                        Icons.favorite_outline,
+                                        color: Color(0xffcd7d82),
+                                        size: 32,
+                                      ),
+                                      SizedBox(height: 10),
+                                      Text(
+                                        'Aquí empiezan nuestros recuerdos',
+                                        style: TextStyle(
+                                          fontSize: 20,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      SizedBox(height: 8),
+                                      Text(
+                                        'Pega una nota, una foto o un dibujo. Pellizca para acercarte y arrastra el fondo para explorar.',
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            for (var i = 0; i < notes.length; i++)
+                              _card(notes[i], i),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      right: 10,
+                      bottom: 10,
+                      child: Material(
+                        color: const Color(0xfffffcf5),
+                        borderRadius: BorderRadius.circular(18),
+                        elevation: 2,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: 'Alejar mural',
+                              onPressed: () => _zoom(.8),
+                              icon: const Icon(Icons.remove),
+                            ),
+                            IconButton(
+                              tooltip: 'Encuadrar notas',
+                              onPressed: _fit,
+                              icon: const Icon(Icons.center_focus_strong),
+                            ),
+                            IconButton(
+                              tooltip: 'Acercar mural',
+                              onPressed: () => _zoom(1.25),
+                              icon: const Icon(Icons.add),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      if (MediaQuery.sizeOf(context).height < 500 &&
+          MediaQuery.sizeOf(context).width > 520) {
+        return Row(
+          children: [
+            SizedBox(
+              width: 72,
+              child: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    PopupMenuButton<VoidCallback>(
+                      tooltip: 'Crear en el mural',
+                      icon: const Icon(Icons.add_box_outlined),
+                      onSelected: (action) => action(),
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                          value: widget.onAdd,
+                          child: const Text('Una notita'),
+                        ),
+                        PopupMenuItem(
+                          value: widget.onDraw,
+                          child: const Text('Pintar'),
+                        ),
+                        PopupMenuItem(
+                          value: widget.onPhoto,
+                          child: const Text('Foto'),
+                        ),
+                      ],
+                    ),
+                    IconButton(
+                      tooltip: moving ? 'Explorar' : 'Mover notas',
+                      isSelected: moving,
+                      icon: const Icon(Icons.open_with),
+                      onPressed: () => setState(() => moving = !moving),
+                    ),
+                    if (selected != null)
+                      PopupMenuButton<VoidCallback>(
+                        tooltip: 'Opciones del elemento',
+                        onSelected: (action) => action(),
+                        icon: const Icon(Icons.more_horiz),
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                            value: () => widget.onEdit(selected!),
+                            child: const Text('Editar'),
+                          ),
+                          PopupMenuItem(
+                            value: () => _resize(.9),
+                            child: const Text('Reducir elemento'),
+                          ),
+                          PopupMenuItem(
+                            value: () => _resize(1.1),
+                            child: const Text('Agrandar elemento'),
+                          ),
+                          PopupMenuItem(
+                            value: _delete,
+                            child: const Text('Borrar elemento'),
+                          ),
+                          PopupMenuItem(
+                            value: () => setState(() => selected = null),
+                            child: const Text('Quitar selección'),
+                          ),
+                        ],
+                      ),
+                    IconButton(
+                      tooltip: widget.status ?? 'Compartir / unirme al bloc',
+                      icon: const Icon(Icons.people_alt_outlined),
+                      onPressed: widget.onShare,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            board,
+          ],
+        );
+      }
       return Column(
         children: [
           Padding(
@@ -201,131 +397,7 @@ class BlocBoardState extends State<BlocBoard> {
               ],
             ),
           ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(22),
-                child: LayoutBuilder(
-                  builder: (context, c) {
-                    viewport = Size(c.maxWidth, c.maxHeight);
-                    if (!framedNotes && notes.isNotEmpty) {
-                      framedNotes = true;
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (mounted) _fit();
-                      });
-                    }
-                    return Stack(
-                      children: [
-                        const Positioned.fill(
-                          child: ColoredBox(
-                            color: Color(0xfff6efdc),
-                            child: CustomPaint(
-                              painter: PawPatternPainter(
-                                spacing: 110,
-                                opacity: .17,
-                              ),
-                            ),
-                          ),
-                        ),
-                        InteractiveViewer(
-                          key: const ValueKey('bloc-viewer'),
-                          transformationController: view,
-                          constrained: false,
-                          minScale: .3,
-                          maxScale: 2.5,
-                          boundaryMargin: const EdgeInsets.all(180),
-                          clipBehavior: Clip.hardEdge,
-                          child: SizedBox(
-                            width: world.width,
-                            height: world.height,
-                            child: Stack(
-                              children: [
-                                const Positioned.fill(
-                                  child: CustomPaint(
-                                    painter: BlocPaperPainter(),
-                                  ),
-                                ),
-                                if (notes.isEmpty)
-                                  Positioned(
-                                    left: 25,
-                                    top: 28,
-                                    child: Container(
-                                      width: 270,
-                                      padding: const EdgeInsets.all(22),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white.withValues(
-                                          alpha: .85,
-                                        ),
-                                        borderRadius: BorderRadius.circular(20),
-                                      ),
-                                      child: const Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Icon(
-                                            Icons.favorite_outline,
-                                            color: Color(0xffcd7d82),
-                                            size: 32,
-                                          ),
-                                          SizedBox(height: 10),
-                                          Text(
-                                            'Aquí empiezan nuestros recuerdos',
-                                            style: TextStyle(
-                                              fontSize: 20,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                          SizedBox(height: 8),
-                                          Text(
-                                            'Pega una nota, una foto o un dibujo. Pellizca para acercarte y arrastra el fondo para explorar.',
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                for (final n in notes)
-                                  _card(n, notes.indexOf(n)),
-                              ],
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          right: 10,
-                          bottom: 10,
-                          child: Material(
-                            color: const Color(0xfffffcf5),
-                            borderRadius: BorderRadius.circular(18),
-                            elevation: 2,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  tooltip: 'Alejar mural',
-                                  onPressed: () => _zoom(.8),
-                                  icon: const Icon(Icons.remove),
-                                ),
-                                IconButton(
-                                  tooltip: 'Encuadrar notas',
-                                  onPressed: _fit,
-                                  icon: const Icon(Icons.center_focus_strong),
-                                ),
-                                IconButton(
-                                  tooltip: 'Acercar mural',
-                                  onPressed: () => _zoom(1.25),
-                                  icon: const Icon(Icons.add),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              ),
-            ),
-          ),
+          board,
           if (selected != null && !selected!.deleted)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -396,7 +468,7 @@ class BlocBoardState extends State<BlocBoard> {
     final n = selected;
     if (n == null) return;
     setState(() => n.scale = (n.scale * factor).clamp(.46, 2.4));
-    widget.store.saveNote(n, waitForSync: false);
+    widget.store.saveNote(n, waitForSync: false, fields: {'scale'});
   }
 
   Widget _card(PocketNote n, int index) {
@@ -438,7 +510,11 @@ class BlocBoardState extends State<BlocBoard> {
               }
             : null,
         onScaleEnd: moving
-            ? (d) => widget.store.saveNote(n, waitForSync: false)
+            ? (d) => widget.store.saveNote(
+                n,
+                waitForSync: false,
+                fields: {'x', 'y', 'scale'},
+              )
             : null,
         child: Container(
           width: w,

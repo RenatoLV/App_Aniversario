@@ -745,6 +745,13 @@ class CatCare extends ChangeNotifier {
     await onChanged?.call();
   }
 
+  Future<bool> feedFromStock(CatKind cat, CatFood food) async {
+    if (stock(food) <= 0) return false;
+    _stock[food] = stock(food) - 1;
+    await feed(cat, food);
+    return true;
+  }
+
   Future<void> feed(CatKind cat, CatFood food) async {
     _settle(cat);
     final p = _profiles[cat]!;

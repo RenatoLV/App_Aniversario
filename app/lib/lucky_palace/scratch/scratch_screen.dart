@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../game_audio.dart';
+import '../../audio_settings_panel.dart';
 import '../../store.dart';
 import '../lucky_prize_screen.dart';
 import '../art/lucky_cabinet_art.dart';

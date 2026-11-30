@@ -13,6 +13,24 @@ String mergeTradeReceipts(String local, String remote) {
     ..removeWhere((id, _) => receipts.containsKey(id));
   if (pending.isEmpty) return local;
   final variants = Map<String, dynamic>.from(core['cardVariants'] ?? {});
+  const names = [
+    'common',
+    'epic',
+    'legendary',
+    'uncommon',
+    'rare',
+    'mythic',
+    'celestial',
+  ];
+  if (variants.isEmpty) {
+    final legacy = Map<String, dynamic>.from(core['cards'] ?? {});
+    final rarities = Map<String, dynamic>.from(core['rarities'] ?? {});
+    for (final entry in legacy.entries) {
+      final rarity =
+          names[(rarities[entry.key] as int? ?? 0).clamp(0, names.length - 1)];
+      variants['${entry.key}:$rarity:normal'] = entry.value;
+    }
+  }
   final openers = Map<String, dynamic>.from(core['cardOpeners'] ?? {});
   final collections = Map<String, dynamic>.from(core['cardCollections'] ?? {});
   for (final receipt in pending.values) {
@@ -30,15 +48,6 @@ String mergeTradeReceipts(String local, String remote) {
     );
   }
   variants.removeWhere((_, count) => count == 0);
-  const names = [
-    'common',
-    'epic',
-    'legendary',
-    'uncommon',
-    'rare',
-    'mythic',
-    'celestial',
-  ];
   const ranks = [
     'common',
     'uncommon',

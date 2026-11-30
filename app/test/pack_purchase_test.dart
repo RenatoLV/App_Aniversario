@@ -186,7 +186,16 @@ void main() {
         if (celestial) {
           expect(store.cards.keys.every(isCelestialCard), isTrue);
         } else {
+          final drawn = <int, int>{};
           for (var i = 1; i <= 10; i++) {
+            final reveal = tester.widget<CardRevealDialog>(
+              find.byType(CardRevealDialog),
+            );
+            expect(reveal.total, i);
+            expect(
+              reveal.copies,
+              drawn.update(reveal.cardId, (v) => v + 1, ifAbsent: () => 1),
+            );
             expect(find.byKey(ValueKey('pack-reveal-$i')), findsOneWidget);
             if (i.isOdd) {
               expect(find.byType(CelestialRevealDialog), findsOneWidget);
@@ -222,4 +231,55 @@ void main() {
       },
     );
   }
+  testWidgets(
+    'Jump from the first reveal to ten results, then focus the chosen card without another debit',
+    (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final store = _MixedBatchStore(await SharedPreferences.getInstance())
+        ..coins = 5000;
+      await t.pumpWidget(RinconApp(store: store));
+      await t.tap(find.text('Sobres'));
+      await t.pump();
+      final buy = find.byKey(const ValueKey('open-ten-packs'));
+      await t.ensureVisible(buy);
+      await t.tap(buy);
+      await t.pump();
+      await t.pump(const Duration(seconds: 4));
+      await t.pump(const Duration(milliseconds: 400));
+      final skip = find.text('Ver las 10');
+      await t.ensureVisible(skip);
+      await t.tap(skip);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      expect(find.text('¡Tus 10 cartas!'), findsOneWidget);
+      final row = find
+          .descendant(
+            of: find.byType(BottomSheet),
+            matching: find.byType(ListTile),
+          )
+          .at(1);
+      await t.tap(row);
+      await t.pump();
+      await t.pump(const Duration(seconds: 3));
+      final chosen = t
+          .widget<CardRevealDialog>(find.byType(CardRevealDialog))
+          .cardId;
+      final album = find.text('Ver en el álbum').last;
+      await t.ensureVisible(album);
+      await t.tap(album);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      await t.pump(const Duration(milliseconds: 500));
+      expect(
+        t.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+        2,
+      );
+      expect(find.byKey(ValueKey('cat-card-$chosen')), findsOneWidget);
+      expect(store.coins, 4575);
+      expect(store.totalCards, 10);
+      await t.pumpWidget(const SizedBox());
+      await store.save();
+      store.dispose();
+    },
+  );
 }

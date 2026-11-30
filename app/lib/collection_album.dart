@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 class CollectionAlbum extends StatefulWidget {
   final String title;
   final bool teal;
+  final int? focusCard;
   final List<int> cardIds;
   final Set<int> ownedIds;
   final VoidCallback onClose;
@@ -13,6 +14,7 @@ class CollectionAlbum extends StatefulWidget {
     super.key,
     required this.title,
     required this.teal,
+    this.focusCard,
     required this.cardIds,
     required this.ownedIds,
     required this.onClose,
@@ -24,8 +26,9 @@ class CollectionAlbum extends StatefulWidget {
 }
 
 class _CollectionAlbumState extends State<CollectionAlbum> {
-  final _pages = PageController();
-  int _spread = 0;
+  late int _spread =
+      math.max(0, widget.cardIds.indexOf(widget.focusCard ?? -1)) ~/ 2;
+  late final _pages = PageController(initialPage: _spread, keepPage: false);
   bool _onlyOwned = false;
   List<int> get _ids => widget.cardIds
       .where((id) => !_onlyOwned || widget.ownedIds.contains(id))

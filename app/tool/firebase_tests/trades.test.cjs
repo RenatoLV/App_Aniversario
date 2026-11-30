@@ -5,9 +5,11 @@ if (!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EMULATOR_
 const requireFunctions = require('node:module').createRequire(require('node:path').resolve(__dirname,'../../functions/package.json'));
 const {initializeApp} = requireFunctions('firebase-admin/app');
 const {getFirestore} = requireFunctions('firebase-admin/firestore');
-initializeApp({projectId:'demo-anivermaru'});
+const project = process.env.GCLOUD_PROJECT || 'demo-cumplemes';
+if (!project.startsWith('demo-')) throw Error('Se requiere un proyecto demo.');
+initializeApp({projectId: project});
 const db=getFirestore();
-const endpoint='http://127.0.0.1:5001/demo-anivermaru/us-central1/cardTrades';
+const endpoint=`http://127.0.0.1:5001/${project}/us-central1/cardTrades`;
 async function user() {
   const r=await fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake`,{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({returnSecureToken:true})});
@@ -26,7 +28,7 @@ async function core(who) {
   return JSON.parse(JSON.parse((await db.doc(`players/${who.localId}/progress/current`).get()).data().payload)['rincon.v1']);
 }
 async function privateDoc(who,path,method='GET',status=200) {
-  const r=await fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/demo-anivermaru/databases/(default)/documents/${path}`,{
+  const r=await fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${project}/databases/(default)/documents/${path}`,{
     method,headers:{Authorization:'Bearer '+who.idToken,'Content-Type':'application/json'},
     ...(method==='PATCH'?{body:JSON.stringify({fields:{status:{stringValue:'accepted'}}})}:{})});
   assert.equal(r.status,status,await r.text());
@@ -56,6 +58,10 @@ async function privateDoc(who,path,method='GET',status=200) {
   assert.equal(first.coins,600);assert.equal(second.coins,600);
   await call(b,{action:'respond',id,choice:'accept'});assert.deepEqual(await core(a),first);
   const id2='b'.repeat(32);
+  const previousListing = await call(a, {action: 'view', target: b.localId});
+  assert.deepEqual(previousListing.variants, {'2:epic:gold': 1});
+  await call(a, {action: 'propose', target: b.localId, give: '2:epic:gold', receive: '1:rare:silver', id: id2}, 400);
+  await call(b, {action: 'publish'});
   await call(a,{action:'propose',target:b.localId,give:'2:epic:gold',receive:'1:rare:silver',id:id2});
   await seed(b,{});
   await call(b,{action:'respond',id:id2,choice:'accept'},400);
@@ -63,5 +69,7 @@ async function privateDoc(who,path,method='GET',status=200) {
   assert.deepEqual(await core(a),first);
   await call(a,{action:'respond',id:id2,choice:'cancel'});
   await call(b,{action:'respond',id:id2,choice:'accept'},400);
+  await call(b,{action:'unpublish'});
+  await call(a,{action:'view',target:b.localId},400);
   console.log('Trade integration passed: authenticated users, exact variants, atomic ownership, repeat acceptance, missing copy rollback and cancellation.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

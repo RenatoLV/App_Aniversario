@@ -4,6 +4,46 @@ import 'package:nuestro_rincon/cat_room.dart';
 import 'package:nuestro_rincon/cat_character.dart';
 
 void main() {
+  testWidgets(
+    'The hungry cat opens its own tray and reduced motion keeps the room still',
+    (tester) async {
+      CatKind? target;
+      Future<void> room(CatKind? hungry, bool reduced) => tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(disableAnimations: reduced),
+            child: Scaffold(
+              body: CatRoom(
+                hungryCat: hungry,
+                onFeedCat: (cat) => target = cat,
+                clock: () => DateTime(2026, 10, 3, 12),
+              ),
+            ),
+          ),
+        ),
+      );
+      await room(CatKind.lady, true);
+      final lady = find.byKey(const ValueKey(CatKind.lady));
+      expect(find.text('Lady tiene hambre · Dar comida'), findsOneWidget);
+      expect(tester.widget<AnimatedPositioned>(lady).duration, Duration.zero);
+      expect(find.bySemanticsLabel('Dar comida a Lady'), findsOneWidget);
+      await tester.tap(find.bySemanticsLabel('Dar comida a Lady'));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(target, CatKind.lady);
+      await room(null, true);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('room-hungry-cat')), findsNothing);
+      await tester.pump(const Duration(seconds: 30));
+      expect(find.text('Maru y Lady, juntitos en casa'), findsOneWidget);
+      await room(CatKind.maru, false);
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('room-hungry-cat')));
+      await tester.pump();
+      expect(target, CatKind.maru);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('Room runs all routines automatically and cats enter the tray', (
     tester,
   ) async {

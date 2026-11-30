@@ -124,12 +124,21 @@ async function main(){
     await doc(b,'game_scores/'+c.id+'_'+game);
   }
   await doc(a,'game_scores/'+a.id+'_invalid',{...score,game:'invalid'},false);
-  await realtime(a,prefix+'/members/'+a.id,true);
-  await realtime(b,prefix+'/presence',undefined,false);
-  await realtime(a,prefix+'/presence/'+a.id+'/device',{name:'A',since:1});
-  await realtime(b,prefix+'/presence/'+a.id+'/device',null,false);
-  await realtime(b,prefix+'/members/'+b.id,true);
-  await realtime(b,prefix+'/presence');
+  const presence = 'blocPresenceV2/'+room;
+  async function grant(who, status) {
+    const result = await fetch('http://127.0.0.1:5001/'+project+'/us-central1/blocPresence', {
+      method:'POST', headers:{Authorization:'Bearer '+who.token,'Content-Type':'application/json'}, body:JSON.stringify({space:room})
+    });
+    assert.equal(result.status,status);
+  }
+  await realtime(a,presence+'/members/'+a.id,true,false);
+  await grant(c,403);
+  await grant(a,200);
+  await realtime(b,presence+'/presence',undefined,false);
+  await realtime(a,presence+'/presence/'+a.id+'/device',{name:'A',since:1});
+  await realtime(b,presence+'/presence/'+a.id+'/device',null,false);
+  await grant(b,200);
+  await realtime(b,presence+'/presence');
   console.log('PASS: private progress, stale revisions, mural invitations, images, presence and impersonation.');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

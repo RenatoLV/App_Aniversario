@@ -7,6 +7,7 @@ import 'cat_character.dart';
 import 'match3.dart';
 import 'store.dart';
 import 'game_audio.dart';
+import 'audio_settings_panel.dart';
 import 'game_result.dart';
 
 const _sweetColors = [
@@ -28,6 +29,7 @@ class SweetScreen extends StatefulWidget {
 class _SweetScreenState extends State<SweetScreen>
     with SingleTickerProviderStateMixin {
   late SweetGame _game;
+  int _paidBlasts = 0;
   late SweetFrame _frame;
   late AnimationController _cats;
   bool _busy = false;
@@ -48,7 +50,10 @@ class _SweetScreenState extends State<SweetScreen>
     try {
       final raw = widget.store.prefs.getString('sweet.v1');
       if (raw != null) {
-        _game = SweetGame.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+        final saved = jsonDecode(raw) as Map<String, dynamic>;
+        _game = SweetGame.fromJson(saved);
+        final paid = saved['paidBlasts'];
+        if (paid is int) _paidBlasts = paid.clamp(0, _game.explosions);
       }
     } catch (_) {
       /* Keep the new board if a saved board is damaged. */
@@ -75,8 +80,12 @@ class _SweetScreenState extends State<SweetScreen>
 
   Future<void> _save() async {
     try {
-      for (var i = 1; i <= _game.explosions; i++) {
+      for (var i = _paidBlasts + 1; i <= _game.explosions; i++) {
         await widget.store.rewardGameCoins('sweet:${_game.id}:blast:$i', 5);
+        if (widget.store.saveError != null) {
+          throw StateError('Premio pendiente');
+        }
+        _paidBlasts = i;
       }
       if (_game.won) {
         await widget.store.rewardGameCoins('sweet:${_game.id}:win', 100);
@@ -91,7 +100,7 @@ class _SweetScreenState extends State<SweetScreen>
       }
       final ok = await widget.store.prefs.setString(
         'sweet.v1',
-        jsonEncode(_game.toJson()),
+        jsonEncode({..._game.toJson(), 'paidBlasts': _paidBlasts}),
       );
       if (!ok) throw StateError('save');
     } catch (_) {
@@ -194,6 +203,11 @@ class _SweetScreenState extends State<SweetScreen>
   Future<void> _showResult() async {
     if (_resultShown || !mounted) return;
     _resultShown = true;
+    final layers = _game.jellyLeft;
+    final cells = _game.cells.where((c) => c.jelly > 0).length;
+    final total = math.max(_game.initialJelly, layers);
+    final cleared = total - layers;
+    final progress = '$cleared de $total capas despejadas';
     final next = await showGameResult(
       context,
       game: ResultTheme.sweet,
@@ -201,9 +215,31 @@ class _SweetScreenState extends State<SweetScreen>
       title: _game.won ? '¡Dulce victoria!' : '¡Una combinación más!',
       detail: 'Candy Churu Cat · Nivel ${_game.level}',
       stat: '${_game.score} puntos',
+      objective: Column(
+        children: [
+          Text(
+            progress,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontWeight: FontWeight.w700,
+              color: Color(0xff70415b),
+            ),
+          ),
+          const SizedBox(height: 6),
+          LinearProgressIndicator(
+            value: cleared / total,
+            semanticsLabel: 'Gelatina despejada',
+            semanticsValue: progress,
+            minHeight: 8,
+            borderRadius: BorderRadius.circular(6),
+            color: const Color(0xff984273),
+            backgroundColor: const Color(0xffeedbe7),
+          ),
+        ],
+      ),
       caption: _game.won
           ? '¡Gelatinas despejadas! +100 monedas. Recuperas un poder de cada tipo para el siguiente nivel.'
-          : 'Quedan ${_game.jellyLeft} gelatinas. Tus poderes restantes se conservan al reintentar.',
+          : 'Te ${layers == 1 ? 'faltó 1 capa' : 'faltaron $layers capas'} en $cells ${cells == 1 ? 'casilla' : 'casillas'}. Tus poderes restantes se conservan al reintentar.',
       again: _game.won ? 'Siguiente nivel' : 'Reintentar',
     );
     if (!mounted) return;
@@ -284,6 +320,7 @@ class _SweetScreenState extends State<SweetScreen>
       if (yes != true || !mounted) return;
     }
     setState(() {
+      _paidBlasts = 0;
       _game = SweetGame(
         level: _game.level + (next ? 1 : 0),
         seed: DateTime.now().millisecondsSinceEpoch & 0xffffffff,
@@ -495,7 +532,13 @@ class _SweetScreenState extends State<SweetScreen>
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                         children: [
-                          Expanded(child: _stat('🍮', '$jelly', 'gelatinas')),
+                          Expanded(
+                            child: _stat(
+                              '🍮',
+                              '$jelly',
+                              jelly == 1 ? 'capa' : 'capas',
+                            ),
+                          ),
                           const SizedBox(width: 8),
                           Expanded(child: _movementStat()),
                         ],

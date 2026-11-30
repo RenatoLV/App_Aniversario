@@ -1,3 +1,4 @@
+import 'data/lucky_prize_repository.dart';
 import 'dart:math' as math;
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -17,6 +18,7 @@ import 'data/lucky_models.dart';
 import 'data/lucky_database.dart';
 import 'data/local_lucky_repository.dart';
 import '../game_audio.dart';
+import '../audio_settings_panel.dart';
 import '../store.dart';
 import 'lucky_prize_screen.dart';
 
@@ -154,6 +156,13 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
         localRepository = widget.localRepository;
       } else {
         ownedDatabase = LuckyDatabase(await openLuckyDatabase());
+        final store = widget.store;
+        if (store != null) {
+          await LuckyPrizeRepository(
+            ownedDatabase!,
+            store.casinoPrizeOwner,
+          ).recoverPurchase(store);
+        }
         localRepository = LocalLuckyRoundRepository(
           ownedDatabase!,
           configId: 'rewards25v2',

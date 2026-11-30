@@ -1,6 +1,9 @@
+import 'dart:math';
+import '../../store.dart';
 import 'package:sembast/sembast.dart';
 import '../lucky_prizes.dart';
 import 'lucky_database.dart';
+import 'lucky_prize_games.dart';
 import 'local_lucky_wallet.dart';
 
 class LuckyPrizeProgress {
@@ -18,24 +21,11 @@ class LuckyPrizeRepository {
 
   Future<LuckyPrizeProgress> _progress(Transaction tx) async {
     final wallet = await LocalLuckyWallet.read(tx);
-    final rows = await luckyRecords.find(tx);
-    final revealed = {
-      for (final row in rows)
-        if (row.key.startsWith('scratch.visual.') &&
-            row.value['revealed'] == true)
-          row.key.substring('scratch.visual.'.length),
-    };
-    var games = 0;
+    final games = await LuckyPrizeGames.read(tx);
     final claimed = <String>{};
-    for (final row in rows) {
-      if (row.key.startsWith('local.receipt.') &&
-          (row.value['cost'] as num) > 0) {
-        games++;
-      } else if (row.key.startsWith('scratch.receipt.') &&
-          revealed.contains(row.key.substring('scratch.receipt.'.length))) {
-        games++;
-      } else if (row.key.startsWith(_prefix)) {
-        claimed.add(row.key.substring(_prefix.length));
+    for (final prize in luckyPrizes) {
+      if (await luckyRecords.record('$_prefix${prize.id}').exists(tx)) {
+        claimed.add(prize.id);
       }
     }
     return LuckyPrizeProgress(wallet['balance'] as int, games, claimed);
@@ -43,23 +33,69 @@ class LuckyPrizeRepository {
 
   Future<LuckyPrizeProgress> progress() => storage.transaction(_progress);
 
-  Future<int> creditPurchasedChips(int chips, {required int coinCost}) =>
-      storage.transaction((tx) async {
-        if (chips <= 0) throw ArgumentError.value(chips, 'chips');
-        if (await luckyRecords.record('local.intent').exists(tx) ||
-            await luckyRecords.record('scratch.intent').exists(tx)) {
-          throw StateError(
-            'Recupera la partida pendiente antes de comprar fichas.',
-          );
-        }
-        final wallet = await LocalLuckyWallet.read(tx);
-        final nextBalance = (wallet['balance'] as int) + chips;
-        await LocalLuckyWallet.record.put(tx, {
-          ...wallet,
-          'balance': nextBalance,
-        });
-        return nextBalance;
+  String get _purchaseKey => 'chips.purchase.${Uri.encodeComponent(owner)}';
+
+  Future<void> buyChips(GameStore store, LuckyChipPack pack) async {
+    if (store.casinoPrizeOwner != owner || store.coins < pack.coinCost) {
+      throw StateError('Saldo o cuenta cambiaron.');
+    }
+    final id =
+        '${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 30)}';
+    await storage.transaction((tx) async {
+      if (await luckyRecords.record(_purchaseKey).exists(tx)) {
+        throw StateError('Hay una compra pendiente de confirmar.');
+      }
+      if (await luckyRecords.record('local.intent').exists(tx) ||
+          await luckyRecords.record('scratch.intent').exists(tx)) {
+        throw StateError(
+          'Recupera la partida pendiente antes de comprar fichas.',
+        );
+      }
+      await luckyRecords.record(_purchaseKey).put(tx, {
+        'id': id,
+        'pack': pack.id,
+        'owner': owner,
       });
+    });
+    if (!await recoverPurchase(store)) {
+      throw StateError('El saldo cambió antes de confirmar la compra.');
+    }
+  }
+
+  Future<bool> recoverPurchase(GameStore store) async {
+    final intent = await storage.transaction(
+      (tx) => luckyRecords.record(_purchaseKey).get(tx),
+    );
+    if (intent == null) return false;
+    if (store.casinoPrizeOwner != owner || intent['owner'] != owner) {
+      throw StateError('La compra pertenece a otra cuenta.');
+    }
+    final pack = luckyChipPacks.firstWhere((p) => p.id == intent['pack']);
+    final receipt = 'chips:$owner:${intent['id']}';
+    if (!store.hasDebit(receipt) && store.coins < pack.coinCost) {
+      await storage.transaction((tx) async {
+        final record = luckyRecords.record(_purchaseKey);
+        if ((await record.get(tx))?['id'] == intent['id']) {
+          await record.delete(tx);
+        }
+      });
+      return false;
+    }
+    if (!await store.debitOnce(receipt, pack.coinCost)) {
+      throw StateError('No se confirmó el débito de la compra.');
+    }
+    await storage.transaction((tx) async {
+      final current = await luckyRecords.record(_purchaseKey).get(tx);
+      if (current?['id'] != intent['id']) return;
+      final wallet = await LocalLuckyWallet.read(tx);
+      await LocalLuckyWallet.record.put(tx, {
+        ...wallet,
+        'balance': (wallet['balance'] as int) + pack.chips,
+      });
+      await luckyRecords.record(_purchaseKey).delete(tx);
+    });
+    return true;
+  }
 
   Future<void> redeem(String prizeId) => storage.transaction((tx) async {
     final prize = luckyPrize(prizeId);

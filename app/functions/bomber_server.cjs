@@ -19,6 +19,7 @@ function motion(first,board) {const x=first?1.5:board.columns-1.5,y=first?board.
 async function join(id,uid,kitten) {
   const joined=await room(id).transaction(data=>{
     if(!data) return data; // A cold RTDB transaction retries with the server value.
+    if(data.members?.[uid] && ['ready','playing','settling'].includes(data.state.status)) return data;
     if(data.state.status!=='waiting'||Date.now()-data.state.createdAt>60000||data.members[uid]||Object.keys(data.members).length!==1) return;
     if(data.invitedUid&&data.invitedUid!==uid) return;
     data.members[uid]=kitten;data.state.players[uid]=E.player();data.state.status='ready';
@@ -55,7 +56,7 @@ exports.bomberMatch=onRequest({region:'us-central1',cors:true,maxInstances:4,mem
       if(validRoom(assigned)) {
         const old=(await room(assigned).child('state').get()).val();
         if(old&&!['finished','abandoned'].includes(old.status)&&Date.now()-old.createdAt<240000) {
-          if(input.action==='find') return res.json({room:assigned});throw Error('Termina o cancela tu partida anterior.');
+          if(input.action==='find'||(input.action==='accept'&&input.room===assigned)) return res.json({room:assigned});throw Error('Termina o cancela tu partida anterior.');
         }
       }
       const kitten=await member(uid,input.cat||'maru');

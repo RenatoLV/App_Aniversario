@@ -163,6 +163,13 @@ void main() {
     await tester.tap(find.text('Colección'));
     await tester.pump(const Duration(milliseconds: 400));
     await tester.scrollUntilVisible(
+      find.text('Filtrar cartas'),
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Filtrar cartas'));
+    await tester.pump();
+    await tester.scrollUntilVisible(
       find.text('Legendaria 1'),
       150,
       scrollable: find.byType(Scrollable).first,
@@ -217,9 +224,27 @@ void main() {
     await tester.pump(const Duration(milliseconds: 800));
     expect(store.coins, 10);
     expect(store.cards.length, 1);
-    await tester.tap(find.text('A LA COLECCIÓN'));
+    final revealNow = find.text('Revelar ahora');
+    if (revealNow.evaluate().isNotEmpty) {
+      await tester.ensureVisible(revealNow);
+      await tester.tap(revealNow);
+      await tester.pump();
+    }
+    final albumAction = find.text('Ver en el álbum');
+    await tester.ensureVisible(albumAction);
+    await tester.tap(albumAction);
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    await tester.tap(find.text('Nuestro bloc'));
+    await tester.pump();
+    expect(
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+      2,
+    );
+    expect(
+      find.byKey(ValueKey('cat-card-${store.cards.keys.single}')),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Nuestro bloc').last);
     await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(find.text('Una notita'));
     await tester.pump(const Duration(milliseconds: 400));

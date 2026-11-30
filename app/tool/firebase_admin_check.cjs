@@ -84,7 +84,7 @@ async function main() {
       nickname:d.fields.nickname.stringValue,game:d.fields.game.stringValue,score:Number(d.fields.score.integerValue)}))));
     return;
   }
-  if (process.argv.includes('--storage-permissions')) {
+  if (process.argv.includes('--storage-permissions') || process.argv.includes('--apply-storage-permissions')) {
     const base = 'https://cloudresourcemanager.googleapis.com/v1/projects/cumplemes:';
     const headers = {Authorization:'Bearer '+token.access_token, 'Content-Type':'application/json'};
     const response = await fetch(base+'getIamPolicy', {method:'POST',headers,body:'{}'});
@@ -94,6 +94,9 @@ async function main() {
     const member = 'serviceAccount:service-273979503185@gcp-sa-firebasestorage.iam.gserviceaccount.com';
     let binding = (policy.bindings || []).find(b => b.role === role && !b.condition);
     if (!binding?.members?.includes(member)) {
+      if (!process.argv.includes('--apply-storage-permissions')) {
+        console.log('cumplemes: falta '+role+' para '+member); return;
+      }
       if (!binding) { binding = {role,members:[]}; (policy.bindings ||= []).push(binding); }
       binding.members.push(member);
       const result = await fetch(base+'setIamPolicy', {method:'POST',headers,body:JSON.stringify({policy})});

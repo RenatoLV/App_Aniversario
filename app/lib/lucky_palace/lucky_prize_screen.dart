@@ -52,6 +52,7 @@ class _LuckyPrizeScreenState extends State<LuckyPrizeScreen> {
 
   Future<void> _load() async {
     try {
+      await repo.recoverPurchase(widget.store);
       final next = await repo.progress();
       _checkOwner();
       for (final id in next.claimed) {
@@ -95,19 +96,9 @@ class _LuckyPrizeScreenState extends State<LuckyPrizeScreen> {
       busy = true;
       error = null;
     });
-    final spent = await widget.store.spendCoinsForCasinoChips(pack.coinCost);
-    if (!spent) {
-      if (mounted) {
-        setState(() {
-          busy = false;
-          error = 'No se pudieron descontar las monedas. Inténtalo de nuevo.';
-        });
-      }
-      return;
-    }
     try {
       _checkOwner();
-      await repo.creditPurchasedChips(pack.chips, coinCost: pack.coinCost);
+      await repo.buyChips(widget.store, pack);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -119,11 +110,10 @@ class _LuckyPrizeScreenState extends State<LuckyPrizeScreen> {
       }
       await _load();
     } catch (e) {
-      await widget.store.refundCasinoChipCoins(pack.coinCost);
       if (mounted) {
         setState(() {
           busy = false;
-          error = 'No se completó la compra de fichas; tus monedas se conservaron. $e';
+          error = 'No se pudo confirmar la compra de fichas. $e';
         });
       }
     }
@@ -188,7 +178,9 @@ class _LuckyPrizeScreenState extends State<LuckyPrizeScreen> {
     if (ctx != null) {
       Scrollable.ensureVisible(
         ctx,
-        duration: const Duration(milliseconds: 240),
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 240),
         curve: Curves.easeOutCubic,
       );
     }
@@ -294,14 +286,69 @@ class _LuckyPrizeScreenState extends State<LuckyPrizeScreen> {
     );
   }
 
+  Widget _nextPrize(LuckyPrizeProgress current) {
+    final prize = luckyPrizes
+        .where((p) => !widget.store.ownsCasinoPrize(p.id))
+        .firstOrNull;
+    if (prize == null) return const SizedBox.shrink();
+    final games = (prize.games - current.games).clamp(0, prize.games);
+    final chips = (prize.cost - current.balance).clamp(0, prize.cost);
+    final missing = [
+      if (games > 0) '$games ${games == 1 ? 'partida' : 'partidas'}',
+      if (chips > 0) '$chips ${chips == 1 ? 'ficha' : 'fichas'}',
+    ];
+    final paid = current.claimed.contains(prize.id);
+    return Card(
+      key: const ValueKey('next-lucky-prize'),
+      color: const Color(0xff38283d),
+      margin: const EdgeInsets.symmetric(vertical: 10),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Próximo premio · ${prize.name}',
+              style: LuckyPalette.text(17, title: true),
+            ),
+            const SizedBox(height: 4),
+            if (missing.isNotEmpty && !paid)
+              Text(
+                'Te falta${games + chips == 1 ? '' : 'n'} ${missing.join(' y ')}.',
+                style: LuckyPalette.text(14),
+              )
+            else
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor: LuckyPalette.goldLight,
+                ),
+                onPressed: busy ? null : () => _redeem(prize),
+                icon: const Icon(Icons.redeem),
+                label: Text(
+                  paid
+                      ? 'Recuperar premio'
+                      : 'Canjear por ${prize.cost} fichas',
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _chipExchangeBox() {
+    final coins = widget.store.coins;
     return Container(
-      margin: const EdgeInsets.only(top: 12),
-      padding: const EdgeInsets.all(14),
+      margin: const EdgeInsets.symmetric(vertical: 10),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0xff2a1e36),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xff35273e), Color(0xff21182f)],
+        ),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xff73573b)),
+        border: Border.all(color: const Color(0xff8d6d44)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -311,42 +358,78 @@ class _LuckyPrizeScreenState extends State<LuckyPrizeScreen> {
               const Icon(
                 Icons.currency_exchange_rounded,
                 color: LuckyPalette.goldLight,
-                size: 22,
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'CAJERO DE FICHAS · Monedas: ${widget.store.coins} 🪙',
-                  style: LuckyPalette.text(16, title: true),
+                  'Cajero de fichas',
+                  style: LuckyPalette.text(18, title: true),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 4),
           Text(
-            'Cambia tus monedas por fichas para jugar más (tasa de cambio más alta en monedas por ficha).',
-            style: LuckyPalette.text(12),
+            'Tu monedero: $coins monedas',
+            style: LuckyPalette.text(14, color: LuckyPalette.goldLight),
           ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final pack in luckyChipPacks)
-                FilledButton.tonalIcon(
-                  key: ValueKey('buy-chips-${pack.chips}'),
-                  onPressed: busy || widget.store.coins < pack.coinCost
-                      ? null
-                      : () => _buyChipPack(pack),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xff47315a),
-                    foregroundColor: LuckyPalette.goldLight,
+          const SizedBox(height: 8),
+          Text(
+            'Cambia monedas por fichas para jugar o canjear premios.',
+            style: LuckyPalette.text(13),
+          ),
+          for (final pack in luckyChipPacks) ...[
+            const Divider(color: Color(0xff604c64), height: 22),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(pack.icon, color: LuckyPalette.goldLight, size: 22),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${pack.name} · ${pack.chips} fichas',
+                        style: LuckyPalette.text(15),
+                      ),
+                      Text(
+                        coins < pack.coinCost
+                            ? 'Te faltan ${pack.coinCost - coins} monedas'
+                            : 'Quedarían ${coins - pack.coinCost} monedas',
+                        style: LuckyPalette.text(
+                          13,
+                          color: const Color(0xffe4cedd),
+                        ),
+                      ),
+                    ],
                   ),
-                  icon: Icon(pack.icon, size: 17),
-                  label: Text('+${pack.chips} fichas · ${pack.coinCost} 🪙'),
                 ),
-            ],
-          ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            OutlinedButton(
+              key: ValueKey('buy-chips-${pack.chips}'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: LuckyPalette.goldLight,
+                disabledForegroundColor: const Color(0xffc3afbf),
+                side: BorderSide(
+                  color: coins < pack.coinCost
+                      ? const Color(0xff67566c)
+                      : LuckyPalette.gold,
+                ),
+                minimumSize: const Size(0, 48),
+              ),
+              onPressed: busy || coins < pack.coinCost
+                  ? null
+                  : () => _buyChipPack(pack),
+              child: Text(
+                'Cambiar ${pack.coinCost} monedas',
+                semanticsLabel:
+                    'Cambiar ${pack.coinCost} monedas por ${pack.chips} fichas',
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -371,7 +454,7 @@ class _LuckyPrizeScreenState extends State<LuckyPrizeScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Juega, reúne fichas y llévate premios únicos. Cada giro de pago y cada raspe revelado suma una partida, ganes o pierdas. Los giros gratis no suman partidas.',
+                  'Cada giro de pago y cada raspe revelado suma una partida para desbloquear premios.',
                   style: LuckyPalette.text(15),
                 ),
                 const SizedBox(height: 12),
@@ -399,12 +482,22 @@ class _LuckyPrizeScreenState extends State<LuckyPrizeScreen> {
                     ),
                   ],
                 ),
-                Text(
-                  'Las monedas van a tu monedero. Las prendas se pueden equipar en la casita y quedan disponibles para ambos gatos. Cada premio se canjea una sola vez.',
-                  style: LuckyPalette.text(13),
+                if (progress case final current?) _nextPrize(current),
+                ExpansionTile(
+                  key: const PageStorageKey('lucky-cashier'),
+                  iconColor: LuckyPalette.goldLight,
+                  collapsedIconColor: LuckyPalette.goldLight,
+                  leading: const Icon(
+                    Icons.toll_rounded,
+                    color: LuckyPalette.goldLight,
+                  ),
+                  title: Text(
+                    'Comprar fichas',
+                    style: LuckyPalette.text(16, title: true),
+                  ),
+                  children: [_chipExchangeBox()],
                 ),
                 _vipShowcase(),
-                _chipExchangeBox(),
                 if (progress != null && progress!.balance < 25)
                   TextButton.icon(
                     onPressed: busy ? null : _refill,
@@ -515,7 +608,12 @@ class _LuckyPrizeScreenState extends State<LuckyPrizeScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              '$games/${prize.games} partidas · ${prize.cost} fichas · Premio único',
+              owned || paid
+                  ? 'Premio único'
+                  : [
+                      '$games/${prize.games} partidas',
+                      '${progress?.balance ?? 0}/${prize.cost} fichas',
+                    ].join(' · '),
               style: LuckyPalette.text(13),
             ),
             const SizedBox(height: 10),

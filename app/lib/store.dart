@@ -105,6 +105,21 @@ class PocketNote {
   double x, y;
   String? cloudId;
   String? imageBase64;
+  String? _localImageKey, _localImage;
+  Map<String, dynamic> _localJson(Map<String, String> media) {
+    final data = toJson()..remove('imageBase64');
+    final image = imageBase64;
+    if (image == null) return data;
+    if (_localImageKey == null || image != _localImage) {
+      final random = Random.secure();
+      _localImageKey =
+          'bloc.media.${List.generate(4, (_) => random.nextInt(1 << 30).toRadixString(36)).join('-')}';
+      _localImage = image;
+    }
+    media[_localImageKey!] = image;
+    return data..['imageKey'] = _localImageKey;
+  }
+
   String? mediaKind;
   String? mediaPath;
   double scale;
@@ -142,7 +157,7 @@ class PackResult {
 
 class GameStore extends ChangeNotifier {
   final SharedPreferences prefs;
-  late final CatCare catCare = CatCare(onChanged: save);
+  late final CatCare catCare = CatCare(onChanged: () => save(mural: false));
   final NoteCloud _noteCloud;
   BlockGame game = BlockGame();
   int coins = 30, best = 0;
@@ -163,7 +178,7 @@ class GameStore extends ChangeNotifier {
         await catCare.unlockClothing(clothingById(prize.clothingId)!);
       }
     }
-    await save();
+    await save(mural: false);
     if (saveError != null) throw StateError(saveError!);
   }
 
@@ -196,6 +211,7 @@ class GameStore extends ChangeNotifier {
   Map<int, CardRarity> rarities = {};
   Map<int, int> cardOpeners = {};
   Map<int, String> cardCollections = {};
+  int? lastOpenedCardId;
   CardRarity lastOpenedRarity = CardRarity.common;
   CardFinish lastOpenedFinish = CardFinish.normal;
   int packsSinceLegendary = 0;
@@ -224,6 +240,9 @@ class GameStore extends ChangeNotifier {
   List<String> variantsFor(int id) =>
       cardVariants.keys.where((key) => key.startsWith('$id:')).toList();
   List<PocketNote> notes = [];
+  bool _legacyMural = false;
+  final Map<String, Set<String>> _noteFields = {};
+  static const muralKey = 'rincon.bloc.v1';
   String? _cloudSpaceId;
   StreamSubscription<List<Map<String, dynamic>>>? _notesSubscription;
   List<Map<String, dynamic>> _latestCloudNotes = [];
@@ -237,6 +256,7 @@ class GameStore extends ChangeNotifier {
   String? get noteSyncError => _noteWriteError ?? _noteReadError;
   bool _noteWatchFailed = false;
   Future<void> _pending = Future.value();
+  String? _recoveryPending;
   late final ProgressSync cloud = ProgressSync(
     prefs,
     _reloadProgress,
@@ -248,16 +268,146 @@ class GameStore extends ChangeNotifier {
   GameStore(this.prefs, {NoteCloud? noteCloud})
     : _noteCloud = noteCloud ?? FirebaseNoteCloud() {
     final raw = prefs.getString('rincon.v1');
-    if (raw == null) return;
+    if (raw == null && !prefs.containsKey(muralKey)) return;
+    var recovered = false;
+    Map<String, dynamic> decode(String? value) {
+      if (value == null) return {};
+      try {
+        return jsonDecode(value) as Map<String, dynamic>;
+      } catch (_) {
+        recovered = true;
+        return {};
+      }
+    }
+
     try {
-      final j = jsonDecode(raw) as Map<String, dynamic>;
-      catCare.restore(j['catCare']);
-      _dirtyNotes.addAll(List<String>.from(j['dirtyNotes'] ?? []));
-      coins = j['coins'] as int;
+      final j = decode(raw);
+      final manifest = prefs.getString(muralKey);
+      final mural = manifest == null ? j : decode(manifest);
+      if (manifest != null && recovered) {
+        prefs.setString('$muralKey.recovery', manifest);
+      }
+      _legacyMural = manifest == null && j.containsKey('notes');
+      for (final name in [
+        'coins',
+        'best',
+        'mzCoinsClaimed',
+        'footballGoals',
+        'footballBestStreak',
+        'dailyPacksOpened',
+        'packsSinceLegendary',
+      ]) {
+        final value = j[name];
+        if (value != null && (value is! int || value < 0)) {
+          j.remove(name);
+          recovered = true;
+        }
+      }
+      if (j['lastDiscountPackDay'] != null &&
+          j['lastDiscountPackDay'] is! String) {
+        j.remove('lastDiscountPackDay');
+        recovered = true;
+      }
+      for (final entry in [
+        (j, 'gameRewards'),
+        (j, 'wordleRewards'),
+        (mural, 'dirtyNotes'),
+      ]) {
+        final value = entry.$1[entry.$2];
+        if (value == null) continue;
+        final valid = value is List
+            ? value.whereType<String>().toList()
+            : <String>[];
+        if (value is! List || valid.length != value.length) recovered = true;
+        entry.$1[entry.$2] = valid;
+      }
+      for (final name in [
+        'cards',
+        'rarities',
+        'cardOpeners',
+        'cardCollections',
+        'tradeReceipts',
+        'cardVariants',
+        'footballClaims',
+      ]) {
+        final value = j[name];
+        if (value == null) continue;
+        if (value is! Map<String, dynamic>) {
+          j.remove(name);
+          recovered = true;
+          continue;
+        }
+        value.removeWhere((k, v) {
+          final valid = switch (name) {
+            'tradeReceipts' => v is Map,
+            'cardCollections' => int.tryParse(k) != null && v is String,
+            'cardVariants' =>
+              RegExp(
+                    r'^\d+:(common|uncommon|rare|epic|legendary|mythic|celestial):(normal|silver|gold)$',
+                  ).hasMatch(k) &&
+                  v is int &&
+                  v > 0,
+            'footballClaims' => v is int && v >= 0,
+            _ => int.tryParse(k) != null && v is int && v >= 0,
+          };
+          if (!valid) recovered = true;
+          return !valid;
+        });
+      }
+      final rows = mural['notes'];
+      if (rows != null) {
+        final valid = rows is List
+            ? rows
+                  .whereType<Map<String, dynamic>>()
+                  .where(
+                    (n) =>
+                        n['text'] is String &&
+                        n['x'] is num &&
+                        n['y'] is num &&
+                        (n['scale'] == null || n['scale'] is num) &&
+                        [
+                          'cloudId',
+                          'imageBase64',
+                          'mediaKind',
+                          'mediaPath',
+                          'imageKey',
+                        ].every((k) => n[k] == null || n[k] is String),
+                  )
+                  .toList()
+            : [];
+        if (rows is! List || valid.length != rows.length) {
+          recovered = true;
+          if (manifest != null) prefs.setString('$muralKey.recovery', manifest);
+        }
+        mural['notes'] = valid;
+      }
+      try {
+        catCare.restore(j['catCare']);
+      } catch (_) {
+        recovered = true;
+        catCare.restore(null);
+      }
+      _dirtyNotes.addAll(List<String>.from(mural['dirtyNotes'] ?? []));
+      final fieldMasks = mural['fields'];
+      if (fieldMasks is Map) {
+        for (final entry in fieldMasks.entries) {
+          if (entry.key is String &&
+              entry.value is List &&
+              _dirtyNotes.contains(entry.key)) {
+            _noteFields[entry.key as String] = (entry.value as List)
+                .whereType<String>()
+                .toSet();
+          }
+        }
+      }
+      coins = j['coins'] as int? ?? 30;
       _mzCoinsClaimed = (j['mzCoinsClaimed'] as int?) ?? 0;
       _wordleRewards.addAll(List<String>.from(j['wordleRewards'] ?? []));
       _gameRewards.addAll(List<String>.from(j['gameRewards'] ?? []));
-      best = j['best'] as int;
+      best = j['best'] as int? ?? 0;
+      lastOpenedCardId = j['lastOpenedCardId'] is int
+          ? j['lastOpenedCardId']
+          : null;
       packsSinceLegendary = (j['packsSinceLegendary'] as int?) ?? 0;
       lastDiscountPackDay = j['lastDiscountPackDay'] as String?;
       footballGoals = (j['footballGoals'] as int?) ?? 0;
@@ -272,7 +422,7 @@ class GameStore extends ChangeNotifier {
       cardVariants = ((j['cardVariants'] as Map<String, dynamic>?) ?? {}).map(
         (k, v) => MapEntry(k, v as int),
       );
-      cards = (j['cards'] as Map<String, dynamic>).map(
+      cards = ((j['cards'] as Map<String, dynamic>?) ?? {}).map(
         (k, v) => MapEntry(int.parse(k), v as int),
       );
       rarities = ((j['rarities'] as Map<String, dynamic>?) ?? {}).map(
@@ -291,41 +441,98 @@ class GameStore extends ChangeNotifier {
             ? anniversaryCollectionV2Id
             : anniversaryCollectionId;
       }
-      notes = (j['notes'] as List)
+      notes = ((mural['notes'] as List?) ?? [])
           .map(
-            (n) => PocketNote(
-              n['text'] as String,
-              (n['x'] as num).toDouble(),
-              (n['y'] as num).toDouble(),
-              cloudId: n['cloudId'] as String?,
-              imageBase64: n['imageBase64'] as String?,
-              mediaKind: n['mediaKind'] as String?,
-              mediaPath: n['mediaPath'] as String?,
-              scale: (n['scale'] as num?)?.toDouble() ?? 1,
-              deleted: n['deleted'] == true,
-            ),
+            (n) =>
+                PocketNote(
+                    n['text'] as String,
+                    (n['x'] as num).toDouble(),
+                    (n['y'] as num).toDouble(),
+                    cloudId: n['cloudId'] as String?,
+                    imageBase64: n['imageKey'] is String
+                        ? prefs.getString(n['imageKey'])
+                        : n['imageBase64'] as String?,
+                    mediaKind: n['mediaKind'] as String?,
+                    mediaPath: n['mediaPath'] as String?,
+                    scale: (n['scale'] as num?)?.toDouble() ?? 1,
+                    deleted: n['deleted'] == true,
+                  )
+                  .._localImageKey = n['imageKey'] as String?
+                  .._localImage = n['imageKey'] is String
+                      ? prefs.getString(n['imageKey'])
+                      : null,
           )
           .toList();
-      game.restore(j['game'] as Map<String, dynamic>);
-      if (cardVariants.isEmpty) {
-        for (final entry in cards.entries) {
-          cardVariants['${entry.key}:${(rarities[entry.key] ?? CardRarity.common).name}:normal'] =
-              entry.value;
+      try {
+        if (j['game'] != null) {
+          game = BlockGame()..restore(j['game'] as Map<String, dynamic>);
+        }
+      } catch (_) {
+        _preserveDamagedSave(
+          raw ?? '{}',
+          'El tablero anterior necesita reiniciarse. Tus cartas y monedas están guardadas.',
+        );
+      }
+      // Legacy saves may only have counts. Preserve missing copies and rebuild
+      // derived counts and highest rarities from validated variants.
+      final totals = <int, int>{};
+      final bestByCard = <int, CardRarity>{};
+      for (final entry in cardVariants.entries) {
+        final parts = entry.key.split(':');
+        final id = int.parse(parts.first),
+            rarity = CardRarity.values.byName(parts[1]);
+        totals[id] = (totals[id] ?? 0) + entry.value;
+        if (!bestByCard.containsKey(id) || bestByCard[id]!.rank < rarity.rank) {
+          bestByCard[id] = rarity;
         }
       }
+      for (final entry in cards.entries) {
+        final missing = entry.value - (totals[entry.key] ?? 0);
+        if (missing <= 0) continue;
+        final rarity = rarities[entry.key] ?? CardRarity.common;
+        final variant = '${entry.key}:${rarity.name}:normal';
+        cardVariants[variant] = (cardVariants[variant] ?? 0) + missing;
+        totals[entry.key] = entry.value;
+        if ((bestByCard[entry.key]?.rank ?? -1) < rarity.rank) {
+          bestByCard[entry.key] = rarity;
+        }
+      }
+      cards = totals;
+      rarities = bestByCard;
+      if (recovered) {
+        _preserveDamagedSave(
+          raw ?? '{}',
+          'Se recuperaron las secciones válidas del guardado.',
+        );
+      }
     } catch (_) {
-      coins = 30;
-      best = 0;
-      cards = {};
-      rarities = {};
-      cardOpeners = {};
-      cardCollections = {};
-      notes = [];
-      game = BlockGame();
-      saveError =
-          'No pudimos leer el guardado anterior. Se conserva una copia de recuperación.';
-      prefs.setString('rincon.recovery', raw);
+      _preserveDamagedSave(
+        raw ?? '{}',
+        'Parte del guardado necesita recuperación. Se conserva la copia original.',
+      );
     }
+  }
+
+  void _preserveDamagedSave(String raw, String message) {
+    saveError = message;
+    _recoveryPending = raw;
+    _pending = _pending.then((_) async {
+      try {
+        await _writeRecoveryCopy();
+      } catch (_) {
+        saveError =
+            'Se reintentará guardar la copia antes de reemplazar el progreso.';
+      }
+    });
+  }
+
+  Future<void> _writeRecoveryCopy() async {
+    final copy = _recoveryPending;
+    if (copy == null) return;
+    if (!await prefs.setString('rincon.recovery', copy)) {
+      throw StateError('No se pudo guardar la copia de recuperación.');
+    }
+    if (_recoveryPending == copy) _recoveryPending = null;
   }
 
   Future<void> connectCloud(String spaceId) async {
@@ -342,6 +549,7 @@ class GameStore extends ChangeNotifier {
       notes = [];
       _dirtyNotes.clear();
       _editingNotes.clear();
+      _noteFields.clear();
     }
     for (final note in notes) {
       if (oldSpace == null || note.cloudId == null) {
@@ -453,22 +661,35 @@ class GameStore extends ChangeNotifier {
       }
       merged.add(local ?? next);
     }
+    final remoteIds = merged.map((n) => n.cloudId).toSet();
+    final cached = _latestCloudNotes.any((row) => row['fromCache'] == true);
     merged.addAll(
       notes.where(
         (note) =>
             note.cloudId == null ||
-            ((_dirtyNotes.contains(note.cloudId) ||
-                    _latestCloudNotes.any((row) => row['fromCache'] == true)) &&
-                !_latestCloudNotes.any((row) => row['id'] == note.cloudId)),
+            ((_dirtyNotes.contains(note.cloudId) || cached) &&
+                !remoteIds.contains(note.cloudId)),
       ),
     );
     notes = merged;
     save();
   }
 
-  Future<void> saveNote(PocketNote note, {bool waitForSync = true}) async {
+  Future<void> saveNote(
+    PocketNote note, {
+    bool waitForSync = true,
+    Set<String>? fields,
+  }) async {
     _editingNotes.remove(note.cloudId);
     if (_cloudSpaceId != null || note.cloudId != null) {
+      if (fields != null &&
+          note.cloudId != null &&
+          (!_dirtyNotes.contains(note.cloudId) ||
+              _noteFields.containsKey(note.cloudId))) {
+        (_noteFields[note.cloudId!] ??= {}).addAll(fields);
+      } else if (fields == null) {
+        _noteFields.remove(note.cloudId);
+      }
       note.cloudId ??= _noteCloud.newId();
       _dirtyNotes.add(note.cloudId!);
     }
@@ -483,22 +704,30 @@ class GameStore extends ChangeNotifier {
   void beginNoteEdit(PocketNote note) {
     if (_cloudSpaceId == null && note.cloudId == null) return;
     note.cloudId ??= _noteCloud.newId();
-    _dirtyNotes.add(note.cloudId!);
+    if (_dirtyNotes.add(note.cloudId!) &&
+        _latestCloudNotes.any((row) => row['id'] == note.cloudId)) {
+      _noteFields[note.cloudId!] = {};
+    }
     _editingNotes.add(note.cloudId!);
   }
 
   Future<void> deleteNote(PocketNote note) async {
     note.deleted = true;
-    await saveNote(note, waitForSync: false);
+    await saveNote(note, waitForSync: false, fields: {'deleted'});
   }
 
   Future<void> restoreNote(PocketNote note) async {
     note.deleted = false;
-    await saveNote(note, waitForSync: false);
+    await saveNote(note, waitForSync: false, fields: {'deleted'});
   }
 
   Future<void> _flushNotes() async {
-    if (_cloudSpaceId == null || _sendingNotes || _noteCloud.userId == null) {
+    while (_sendingNotes) {
+      await _noteIdle!.future;
+    }
+    if (_cloudSpaceId == null ||
+        _dirtyNotes.isEmpty ||
+        _noteCloud.userId == null) {
       return;
     }
     _sendingNotes = true;
@@ -514,7 +743,11 @@ class GameStore extends ChangeNotifier {
               )
               .toList()) {
         final data = note.toJson();
-        final before = jsonEncode(data);
+        final before = Map<String, dynamic>.of(data);
+        final fields = _noteFields[note.cloudId];
+        if (fields != null && fields.isNotEmpty) {
+          data['fields'] = fields.toList();
+        }
         var uploaded = false;
         try {
           await _noteCloud.put(_cloudSpaceId!, note.cloudId!, data);
@@ -522,12 +755,15 @@ class GameStore extends ChangeNotifier {
         } catch (error) {
           errorMessage ??= Backend.noteErrorMessage(error);
         }
-        final unchanged = jsonEncode(note.toJson()) == before;
+        final unchanged = mapEquals(note.toJson(), before);
         // Reuse a successfully uploaded attachment even if the document write failed.
         if (data['imageBase64'] == note.imageBase64) {
           note.mediaPath = data['mediaPath'] as String?;
         }
-        if (uploaded && unchanged) _dirtyNotes.remove(note.cloudId);
+        if (uploaded && unchanged) {
+          _dirtyNotes.remove(note.cloudId);
+          _noteFields.remove(note.cloudId);
+        }
         await save();
       }
     } finally {
@@ -544,6 +780,7 @@ class GameStore extends ChangeNotifier {
     coins = restored.coins;
     catCare.restore(restored.catCare.toJson(), notify: true);
     best = restored.best;
+    lastOpenedCardId = restored.lastOpenedCardId;
     cards = restored.cards;
     rarities = restored.rarities;
     cardOpeners = restored.cardOpeners;
@@ -558,7 +795,11 @@ class GameStore extends ChangeNotifier {
     footballBestStreak = restored.footballBestStreak;
     _footballClaims = restored._footballClaims;
     game = restored.game;
+    _noteFields
+      ..clear()
+      ..addAll(restored._noteFields);
     notes = restored.notes;
+    _legacyMural = restored._legacyMural;
     _dirtyNotes
       ..clear()
       ..addAll(restored._dirtyNotes);
@@ -604,25 +845,33 @@ class GameStore extends ChangeNotifier {
     return true;
   }
 
-  Future<bool> spendCoinsForCasinoChips(int coinCost) async {
-    if (coinCost <= 0 || coins < coinCost) return false;
-    coins -= coinCost;
-    await save();
-    if (saveError != null) {
-      coins += coinCost;
-      notifyListeners();
-      return false;
+  bool hasDebit(String receipt) => _gameRewards.contains(receipt);
+
+  Future<bool> debitOnce(String receipt, int amount) async {
+    if (hasDebit(receipt)) {
+      await _pending;
+      return hasDebit(receipt) && saveError == null;
     }
-    return true;
+    if (amount <= 0 || coins < amount) return false;
+    coins -= amount;
+    _gameRewards.add(receipt);
+    await save(mural: false);
+    if (saveError == null) return true;
+    coins += amount;
+    _gameRewards.remove(receipt);
+    await save(mural: false);
+    return false;
   }
 
-  Future<void> refundCasinoChipCoins(int coinCost) async {
-    if (coinCost <= 0) return;
-    coins += coinCost;
-    await save();
-  }
-
-  Future<void> save() {
+  Future<void> save({bool mural = true}) {
+    final media = <String, String>{};
+    final manifest = mural || _legacyMural
+        ? jsonEncode({
+            'notes': notes.map((n) => n._localJson(media)).toList(),
+            'dirtyNotes': _dirtyNotes.toList(),
+            'fields': _noteFields.map((k, v) => MapEntry(k, v.toList())),
+          })
+        : null;
     final snapshot = jsonEncode({
       'coins': coins,
       'mzCoinsClaimed': _mzCoinsClaimed,
@@ -630,6 +879,7 @@ class GameStore extends ChangeNotifier {
       'wordleRewards': _wordleRewards.toList(),
       'gameRewards': _gameRewards.toList(),
       'best': best,
+      'lastOpenedCardId': ?lastOpenedCardId,
       'packsSinceLegendary': packsSinceLegendary,
       'lastDiscountPackDay': lastDiscountPackDay,
       'dailyPacksOpened': dailyPacksOpened,
@@ -642,17 +892,31 @@ class GameStore extends ChangeNotifier {
       'rarities': rarities.map((k, v) => MapEntry('$k', v.index)),
       'cardOpeners': cardOpeners.map((k, v) => MapEntry('$k', v)),
       'cardCollections': cardCollections.map((k, v) => MapEntry('$k', v)),
-      'notes': notes.map((n) => n.toJson()).toList(),
-      'dirtyNotes': _dirtyNotes.toList(),
       'game': game.toJson(),
     });
     _pending = _pending.then((_) async {
       try {
+        await _writeRecoveryCopy();
+        for (final file in media.entries) {
+          if (!prefs.containsKey(file.key) &&
+              !await prefs.setString(file.key, file.value)) {
+            throw StateError('adjunto');
+          }
+        }
+        if (manifest != null &&
+            prefs.getString(muralKey) != manifest &&
+            !await prefs.setString(muralKey, manifest)) {
+          throw StateError('mural');
+        }
         if (!await prefs.setString('rincon.v1', snapshot)) {
           throw StateError('save');
         }
+        if (manifest != null) _legacyMural = false;
         saveError = null;
       } catch (_) {
+        try {
+          await prefs.reload();
+        } catch (_) {}
         saveError =
             'No se pudo guardar. Mantén la app abierta e inténtalo otra vez.';
       }
@@ -662,30 +926,30 @@ class GameStore extends ChangeNotifier {
     return _pending;
   }
 
-  Future<bool> buyWordleHint() async {
-    if (coins < 50) return false;
-    coins -= 50;
-    await save();
-    return true;
-  }
+  Future<bool> buyWordleHint(String roundId, int position) =>
+      debitOnce('wordle.hint:$roundId:$position', 50);
 
   Future<void> rewardWordle(String roundId) async {
     if (!_wordleRewards.add(roundId)) return;
     coins += 100;
-    await save();
+    await save(mural: false);
   }
 
   Future<void> collectLeapCoins(int amount) async {
     if (amount <= 0) return;
     coins += amount;
-    await save();
+    await save(mural: false);
   }
 
   /// Persisted claim IDs prevent a restored result from paying twice.
   Future<void> rewardGameCoins(String claimId, int amount) async {
-    if (amount <= 0 || !_gameRewards.add(claimId)) return;
-    coins += amount;
-    await save();
+    if (amount <= 0) return;
+    if (_gameRewards.add(claimId)) {
+      coins += amount;
+    } else if (saveError == null) {
+      return;
+    }
+    await save(mural: false);
   }
 
   /// Cumulative durable entitlement from Marus; repeated transfers pay no extra.
@@ -694,7 +958,7 @@ class GameStore extends ChangeNotifier {
     if (delta == 0 && saveError == null) return;
     coins += delta;
     _mzCoinsClaimed = max(_mzCoinsClaimed, earned);
-    await save();
+    await save(mural: false);
     if (saveError != null) throw StateError(saveError!);
   }
 
@@ -710,7 +974,7 @@ class GameStore extends ChangeNotifier {
     coins += footballGoalCoins;
     footballGoals++;
     footballBestStreak = max(footballBestStreak, streak);
-    await save();
+    await save(mural: false);
   }
 
   bool place(int x, int y) {
@@ -718,7 +982,7 @@ class GameStore extends ChangeNotifier {
     if (earned == null) return false;
     coins += earned;
     best = max(best, game.score);
-    save();
+    save(mural: false);
     Backend.submitHighscore('blocks-v1', game.score).catchError((_) {});
     return true;
   }
@@ -763,7 +1027,7 @@ class GameStore extends ChangeNotifier {
       )!;
       results.add(PackResult(id, lastOpenedRarity, lastOpenedFinish, cat));
     }
-    save();
+    save(mural: false);
     return List.unmodifiable(results);
   }
 
@@ -788,7 +1052,7 @@ class GameStore extends ChangeNotifier {
     coins -= celestialPackPrice;
     // This separate purchase preserves normal prices and their pity counter.
     _addOpenedCard(id, opener, collectionId);
-    save();
+    save(mural: false);
     return id;
   }
 
@@ -843,11 +1107,12 @@ class GameStore extends ChangeNotifier {
         );
     lastDiscountPackDay = _packDay(day);
     _addOpenedCard(id, opener, collectionId);
-    if (persist) save();
+    if (persist) save(mural: false);
     return id;
   }
 
   void _addOpenedCard(int id, CatKind opener, String collectionId) {
+    lastOpenedCardId = id;
     final variant = '$id:${lastOpenedRarity.name}:${lastOpenedFinish.name}';
     cardVariants[variant] = (cardVariants[variant] ?? 0) + 1;
     cards[id] = (cards[id] ?? 0) + 1;
@@ -861,7 +1126,7 @@ class GameStore extends ChangeNotifier {
 
   void newGame() {
     game = BlockGame();
-    save();
+    save(mural: false);
   }
 
   void selectPiece(int index) {

@@ -7,7 +7,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'audio_settings_panel.dart';
 
 enum GameSfx {
   kitten('kitten.mp3', .62, 1500),
@@ -547,33 +546,6 @@ class GameAudioRouteObserver extends NavigatorObserver {
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) =>
       _select(newRoute);
-}
-
-class AudioSettingsButton extends StatelessWidget {
-  final Color? color;
-  final VoidCallback? onOpen, onClose;
-  const AudioSettingsButton({super.key, this.color, this.onOpen, this.onClose});
-  @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: GameAudio.instance.changes,
-    builder: (context, _, child) => IconButton(
-      tooltip: 'Sonido y música',
-      icon: Icon(
-        GameAudio.instance.effectsEnabled || GameAudio.instance.musicEnabled
-            ? Icons.volume_up_rounded
-            : Icons.volume_off_rounded,
-        color: color,
-      ),
-      onPressed: () async {
-        onOpen?.call();
-        await showDialog<void>(
-          context: context,
-          builder: (context) => AudioSettingsPanel(audio: GameAudio.instance),
-        );
-        onClose?.call();
-      },
-    ),
-  );
 }
 
 /// Shuffle bag: all recordings are heard before reusing one, without repeats

@@ -7,6 +7,16 @@ import 'backend.dart';
 import 'highscore_outbox.dart';
 import 'trade_merge.dart';
 
+enum ProgressDecision { keep, restore, upload, conflict }
+
+ProgressDecision compareProgress(String local, String? base, String? remote) {
+  if (remote == null) return ProgressDecision.upload;
+  if (local == remote) return ProgressDecision.keep;
+  if (local == base || local == '{}') return ProgressDecision.restore;
+  if (remote == base) return ProgressDecision.upload;
+  return ProgressDecision.conflict;
+}
+
 /// Local preferences remain the durable offline save. A revision check prevents
 /// two devices from silently replacing each other's progress.
 class ProgressSync extends ChangeNotifier {
@@ -67,14 +77,14 @@ class ProgressSync extends ChangeNotifier {
       await prefs.setString(
         'firebase.account.$owner',
         jsonEncode({
-          for (final key in [...keys, 'firebase.noteSpace'])
+          for (final key in [...keys, 'firebase.noteSpace', 'rincon.bloc.v1'])
             if (prefs.get(key) != null) key: prefs.get(key),
         }),
       );
       final archived =
           jsonDecode(prefs.getString('firebase.account.$uid') ?? '{}')
               as Map<String, dynamic>;
-      for (final key in [...keys, 'firebase.noteSpace']) {
+      for (final key in [...keys, 'firebase.noteSpace', 'rincon.bloc.v1']) {
         final value = archived[key];
         if (value is String) {
           await prefs.setString(key, value);
@@ -111,9 +121,9 @@ class ProgressSync extends ChangeNotifier {
     unawaited(sync());
   }
 
-  Future<void> sync() async {
+  Future<bool> sync() async {
     if (_user == null || Backend.uid != _user || _busy || _stopping) {
-      return;
+      return false;
     }
     _busy = true;
     _idle = Completer<void>();
@@ -126,10 +136,10 @@ class ProgressSync extends ChangeNotifier {
       } catch (_) {
         scoresPending = true;
       }
-      if (conflict != null) return;
+      if (conflict != null) return false;
       if (!_remoteChanged && local == base) {
         status = 'Progreso sincronizado';
-        return;
+        return false;
       }
       _remoteChanged = false;
       // Server reads ensure a stale cache cannot authorize an overwrite.
@@ -140,39 +150,33 @@ class ProgressSync extends ChangeNotifier {
               .data();
       if (snapshot() != local) {
         _remoteChanged = true;
-        return;
+        return false;
       }
-      if (remote != null) {
-        final merged = mergeTradeReceipts(local, remote['payload'] as String);
-        if (merged != local) {
-          await _restore(merged, expectedLocal: local);
-          await _write(merged, remote['revision'] as int);
-          status = 'Intercambio recibido y progreso sincronizado';
-          return;
-        }
+      final payload = remote?['payload'] as String?;
+      switch (compareProgress(local, base, payload)) {
+        case ProgressDecision.conflict:
+          conflict = remote;
+          status = 'Hay avances distintos en dos dispositivos';
+        case ProgressDecision.restore:
+          await _restore(payload!, expectedLocal: local);
+          status = 'Progreso recuperado de tu cuenta';
+        case ProgressDecision.upload:
+          await _write(local, remote?['revision'] as int? ?? 0);
+          status = 'Progreso sincronizado';
+        case ProgressDecision.keep:
+          if (!await prefs.setString('firebase.base.$_user', local)) {
+            throw StateError('Guardado pendiente');
+          }
+          status = 'Progreso sincronizado';
       }
-      if (remote != null &&
-          remote['payload'] != local &&
-          remote['payload'] != base &&
-          local != base &&
-          local != '{}') {
-        conflict = remote;
-        status = 'Hay avances distintos en dos dispositivos';
-      } else if (remote != null &&
-          remote['payload'] != local &&
-          (local == base || local == '{}')) {
-        await _restore(remote['payload'] as String, expectedLocal: local);
-        status = 'Progreso recuperado de tu cuenta';
-      } else if (remote == null || remote['payload'] != local) {
-        await _write(local, remote?['revision'] as int? ?? 0);
-        status = 'Progreso sincronizado';
-      } else {
-        await prefs.setString('firebase.base.$_user', local);
-        status = 'Progreso sincronizado';
-      }
-    } catch (_) {
+      return conflict == null;
+    } catch (error) {
       _remoteChanged = true;
-      status = 'Guardado local · sincronización pendiente';
+      status =
+          error is StateError && error.message == 'Guardado demasiado grande'
+          ? 'El progreso supera el tamaño de sincronización. Tu copia local está guardada.'
+          : 'Guardado local · sincronización pendiente';
+      return false;
     } finally {
       if (scoresPending && conflict == null) {
         status = 'Guardado local · récords pendientes de sincronizar';
@@ -189,8 +193,9 @@ class ProgressSync extends ChangeNotifier {
     await start();
     await _idle?.future;
     _remoteChanged = true;
-    await sync();
-    if (conflict != null ||
+    final confirmed = await sync();
+    if (!confirmed ||
+        conflict != null ||
         prefs.getString('firebase.base.$_user') != snapshot()) {
       throw StateError(
         'Sincroniza o recupera tu progreso antes de intercambiar.',
@@ -198,8 +203,12 @@ class ProgressSync extends ChangeNotifier {
     }
   }
 
-  Future<void> _write(String payload, int revision) async {
-    if (utf8.encode(payload).length > 850000) {
+  Future<void> _write(
+    String payload,
+    int revision, {
+    bool rememberBase = true,
+  }) async {
+    if (utf8.encode(payload).length >= 850000) {
       throw StateError('Guardado demasiado grande');
     }
     await Backend.db.runTransaction(
@@ -207,9 +216,6 @@ class ProgressSync extends ChangeNotifier {
         final current = (await tx.get(_ref)).data();
         if ((current?['revision'] ?? 0) != revision) {
           throw StateError('Nueva revisión remota');
-        }
-        if (current != null) {
-          payload = mergeTradeReceipts(payload, current['payload'] as String);
         }
         tx.set(_ref, {
           'payload': payload,
@@ -220,7 +226,16 @@ class ProgressSync extends ChangeNotifier {
       timeout: const Duration(seconds: 12),
       maxAttempts: 3,
     );
-    await prefs.setString('firebase.base.$_user', payload);
+    if (rememberBase) {
+      await _confirmed(prefs.setString('firebase.base.$_user', payload));
+    }
+  }
+
+  Future<void> _confirmed(Future<bool> write) async {
+    if (!await write) {
+      await prefs.reload();
+      throw StateError('No se pudo confirmar el guardado local.');
+    }
   }
 
   Future<void> _syncScores() async {
@@ -242,9 +257,11 @@ class ProgressSync extends ChangeNotifier {
       throw StateError('El progreso local cambió durante la recuperación');
     }
     final data = jsonDecode(payload) as Map<String, dynamic>;
-    await prefs.setString(
-      'firebase.recovery.${DateTime.now().millisecondsSinceEpoch}',
-      snapshot(),
+    await _confirmed(
+      prefs.setString(
+        'firebase.recovery.${DateTime.now().millisecondsSinceEpoch}',
+        snapshot(),
+      ),
     );
     final current =
         jsonDecode(prefs.getString('rincon.v1') ?? '{}')
@@ -253,20 +270,22 @@ class ProgressSync extends ChangeNotifier {
       final value = data[key];
       if (key == 'rincon.v1' && value is String) {
         final core = jsonDecode(value) as Map<String, dynamic>;
-        core['notes'] = current['notes'] ?? [];
-        core['dirtyNotes'] = current['dirtyNotes'] ?? [];
-        await prefs.setString(key, jsonEncode(core));
+        if (!prefs.containsKey('rincon.bloc.v1')) {
+          core['notes'] = current['notes'] ?? [];
+          core['dirtyNotes'] = current['dirtyNotes'] ?? [];
+        }
+        await _confirmed(prefs.setString(key, jsonEncode(core)));
       } else if (value is String) {
-        await prefs.setString(key, value);
+        await _confirmed(prefs.setString(key, value));
       } else if (value is int) {
-        await prefs.setInt(key, value);
+        await _confirmed(prefs.setInt(key, value));
       } else if (value is List && value.every((item) => item is String)) {
-        await prefs.setStringList(key, value.cast<String>());
+        await _confirmed(prefs.setStringList(key, value.cast<String>()));
       } else if (value == null) {
-        await prefs.remove(key);
+        await _confirmed(prefs.remove(key));
       }
     }
-    await prefs.setString('firebase.base.$_user', payload);
+    await _confirmed(prefs.setString('firebase.base.$_user', payload));
     onRestore();
   }
 
@@ -278,19 +297,29 @@ class ProgressSync extends ChangeNotifier {
       final remote = (await _ref.get(
         const GetOptions(source: Source.server),
       )).data()!;
-      for (final payload in [snapshot(), remote['payload']]) {
-        await _ref.collection('recovery').add({
-          'payload': payload,
+      final local = snapshot();
+      final archive = Backend.db.batch();
+      final pair = _ref.collection('recovery').doc().id;
+      final serverPayload = remote['payload'] as String;
+      for (final copy in [('local', local), ('remote', serverPayload)]) {
+        archive.set(_ref.collection('recovery').doc('$pair-${copy.$1}'), {
+          'payload': copy.$2,
+          'conflictId': pair,
           'createdAt': FieldValue.serverTimestamp(),
         });
       }
+      await archive.commit();
+      if (snapshot() != local) throw StateError('El progreso cambió');
       if (keepLocal) {
-        final local = snapshot();
-        final merged = mergeTradeReceipts(local, remote['payload'] as String);
+        final merged = mergeTradeReceipts(local, serverPayload);
+        await _write(
+          merged,
+          remote['revision'] as int,
+          rememberBase: merged == local,
+        );
         if (merged != local) await _restore(merged, expectedLocal: local);
-        await _write(merged, remote['revision'] as int);
       } else {
-        await _restore(remote['payload'] as String);
+        await _restore(serverPayload, expectedLocal: local);
       }
       conflict = null;
       status = 'Progreso sincronizado · copia de recuperación conservada';
