@@ -6,23 +6,19 @@ class HighscoreOutbox {
   HighscoreOutbox(this.prefs);
   final SharedPreferences prefs;
 
-  Map<String, int> get scores {
-    final core =
-        jsonDecode(prefs.getString('rincon.v1') ?? '{}')
-            as Map<String, dynamic>;
-    final words =
-        jsonDecode(prefs.getString('wordle.v1') ?? '{}')
-            as Map<String, dynamic>;
-    final candy =
-        jsonDecode(prefs.getString('sweet.v1') ?? '{}') as Map<String, dynamic>;
-    return {
-      'blocks-v1': core['best'] as int? ?? 0,
-      'wordlady': words['wins'] as int? ?? 0,
-      'candy-churu-cat':
-          prefs.getInt('sweet.best') ?? candy['score'] as int? ?? 0,
-      'ascenso-maruzon': prefs.getInt('leap.best') ?? 0,
-    };
-  }
+  int _field(String key, String field) =>
+      (jsonDecode(prefs.getString(key) ?? '{}') as Map)[field] as int? ?? 0;
+
+  Map<String, int Function()> get _readers => {
+    'blocks-v1': () => _field('rincon.v1', 'best'),
+    'wordlady': () => _field('wordle.v1', 'wins'),
+    'candy-churu-cat': () =>
+        prefs.getInt('sweet.best') ?? _field('sweet.v1', 'score'),
+    'ascenso-maruzon': () => prefs.getInt('leap.best') ?? 0,
+  };
+
+  Map<String, int> get scores =>
+      _readers.map((id, read) => MapEntry(id, read()));
 
   Future<void> flush(
     String uid,
@@ -30,17 +26,15 @@ class HighscoreOutbox {
     required bool Function() isCurrentAccount,
   }) async {
     Object? failure;
-    for (final entry in scores.entries) {
+    for (final entry in _readers.entries) {
       if (!isCurrentAccount()) return;
       final key = 'firebase.score.global.v2.$uid.${entry.key}';
-      if (entry.value <= (prefs.getInt(key) ?? 0)) continue;
       try {
-        await submit(
-          entry.key,
-          entry.value,
-        ).timeout(const Duration(seconds: 15));
+        final value = entry.value();
+        if (value <= (prefs.getInt(key) ?? 0)) continue;
+        await submit(entry.key, value).timeout(const Duration(seconds: 15));
         if (!isCurrentAccount()) return;
-        await prefs.setInt(key, entry.value);
+        await prefs.setInt(key, value);
       } catch (error) {
         // One pending game must not prevent uploading the other three.
         failure ??= error;

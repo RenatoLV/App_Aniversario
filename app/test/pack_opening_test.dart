@@ -67,6 +67,106 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('Skipping the wrapper finishes the same purchase exactly once', (
+    t,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final store = GameStore(await SharedPreferences.getInstance())..coins = 100;
+    await t.pumpWidget(RinconApp(store: store));
+    await t.tap(find.text('Sobres'));
+    await t.pump();
+    final buy = find.text('Abrir sobre · 20 monedas');
+    await t.ensureVisible(buy);
+    await t.tap(buy);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 180));
+    final skip = find.byKey(const ValueKey('skip-wrapper'));
+    await t.ensureVisible(skip);
+    await t.tap(skip);
+    await t.pump();
+    expect(store.coins, 80);
+    expect(store.totalCards, 1);
+    expect(find.byType(CardRevealDialog), findsOneWidget);
+    await t.pump(const Duration(seconds: 4));
+    expect(store.coins, 80);
+    expect(store.totalCards, 1);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'Switching volumes and opening with reduced motion takes no animation time',
+    (t) async {
+      t.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      SharedPreferences.setMockInitialValues({});
+      final store = GameStore(await SharedPreferences.getInstance());
+      await t.pumpWidget(RinconApp(store: store));
+      await t.tap(find.text('Sobres'));
+      await t.pump();
+      final arrow = find.byTooltip('Ver volumen siguiente');
+      await t.ensureVisible(arrow);
+      await t.tap(arrow);
+      await t.pump();
+      expect(find.text('MOMAZOS VOL. 2'), findsOneWidget);
+      final buy = find.text('Abrir sobre · 20 monedas');
+      await Scrollable.ensureVisible(t.element(buy), alignment: .45);
+      await t.pump();
+      await t.tap(buy);
+      await t.pump();
+      final reward = t.widget<CardRevealDialog>(find.byType(CardRevealDialog));
+      expect(reward.collectionId, anniversaryCollectionV2Id);
+      expect(find.byKey(const ValueKey('reward-card-back')), findsNothing);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'At 200% text the printed pack stays intact and the reward can grow',
+    (t) async {
+      t.view.physicalSize = const Size(320, 640);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      t.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      await t.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: PackOpeningStage(
+              volume: 1,
+              opening: true,
+              cat: CatKind.lady,
+              animation: AlwaysStoppedAnimation(.55),
+            ),
+          ),
+        ),
+      );
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: CardRevealDialog(
+              cardId: 0,
+              copies: 2,
+              total: 8,
+              opener: CatKind.maru,
+              rarity: CardRarity.epic,
+              finish: CardFinish.gold,
+            ),
+          ),
+        ),
+      );
+      await t.pump(const Duration(seconds: 2));
+      final album = find.text('Ver en el álbum');
+      await t.ensureVisible(album);
+      await t.pump();
+      expect(album.hitTestable(), findsOneWidget);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
   testWidgets('Opening locks the chosen volume and awards exactly one card', (
     tester,
   ) async {

@@ -47,7 +47,7 @@ void main() {
     expect(find.text('renatiu'), findsOneWidget);
     expect(find.text('2930 puntos'), findsOneWidget);
     expect(find.text('Otro juego'), findsNothing);
-    expect(find.text('Todos los jugadores · En vivo'), findsOneWidget);
+    expect(find.text('Los 50 mejores · En vivo'), findsOneWidget);
     scores.add([
       {
         'user_id': 'pc',

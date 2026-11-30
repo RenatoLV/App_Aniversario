@@ -86,6 +86,41 @@ void main() {
   }
 
   testWidgets(
+    'An occupied portrait cell explains the rejection and keeps the selected card',
+    (t) async {
+      final sim = MzSimulation(const MzLevel(8))..catnip = 500;
+      sim.defenders.add(MzDefender(100, MzCat.launcher, 2, 2));
+      await mount(t, sim, const Size(390, 844));
+      await t.tap(find.byKey(const ValueKey('mz-card-launcher')));
+      await t.pump();
+      await t.tapAt(point(t, 2.5));
+      await t.pump();
+      expect(
+        find.textContaining('Ya hay un gato en esta casilla.'),
+        findsOneWidget,
+      );
+      expect(
+        find.ancestor(
+          of: find.textContaining('Ya hay un gato en esta casilla.'),
+          matching: find.byWidgetPredicate(
+            (w) => w is Semantics && w.properties.liveRegion == true,
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Colocar'), findsNothing);
+      expect(sim.catnip, 500);
+      await t.tapAt(point(t, 3.5));
+      await t.pump();
+      await t.tap(find.text('Colocar'));
+      await t.pump();
+      expect(sim.at(2, 3)?.kind, MzCat.launcher);
+      expect(sim.catnip, 500 - mzCats[MzCat.launcher]!.cost);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
     'explicit tuna targets the cat instead of an overlapping pickup',
     (t) async {
       final s = MzSimulation(const MzLevel(8))..tuna = 1;
@@ -306,10 +341,7 @@ void main() {
       final count = s.defenders.length, balance = s.catnip;
       await t.tapAt(point(t, 1.5));
       await t.pump();
-      if (size.width < 600) {
-        await t.tap(find.text('Colocar'));
-        await t.pump();
-      }
+      expect(find.text('Colocar'), findsNothing);
       expect(s.defenders.length, count);
       expect(s.catnip, balance);
       await t.tap(find.byKey(const ValueKey('mz-speed')));

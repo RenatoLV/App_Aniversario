@@ -18,6 +18,7 @@ class BomberNetwork {
   Timer? timer;
   bool writing = false, syncing = false, connected = false, closed = false;
   int lastWrite = 0, lastSync = 0;
+  Offset? lastPosition, lastVelocity;
   Future<void>? pendingMotion;
   Future<void>? _closing;
   final pendingPowers = <String>{};
@@ -30,9 +31,7 @@ class BomberNetwork {
     if (token == null) throw Exception('Conecta Google para jugar en línea.');
     final response = await http
         .post(
-          Uri.parse(
-            'https://us-central1-cumplemes.cloudfunctions.net/bomberMatch',
-          ),
+          Backend.functionUrl('bomberMatch'),
           headers: {
             'Authorization': 'Bearer $token',
             'Content-Type': 'application/json',
@@ -61,6 +60,7 @@ class BomberNetwork {
       ) async {
         if (closed) return;
         connected = e.snapshot.value == true;
+        lastPosition = null;
         connection.value = connected ? '' : 'Reconectando… · 10 s de margen';
         if (!connected || closed) {
           sim.input = Offset.zero;
@@ -123,6 +123,12 @@ class BomberNetwork {
     try {
       final p = sim.local,
           velocity = sim.velocities[sim.localId] ?? Offset.zero;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (lastPosition == p &&
+          lastVelocity == velocity &&
+          now - lastWrite < 1000) {
+        return;
+      }
       await room.child('motion/${sim.localId}').set({
         'x': p.dx,
         'y': p.dy,
@@ -133,6 +139,9 @@ class BomberNetwork {
         'vy': velocity.dy,
         'at': ServerValue.timestamp,
       });
+      lastPosition = p;
+      lastVelocity = velocity;
+      lastWrite = now;
       if (!closed) connection.value = '';
     } catch (_) {
       if (!closed) {

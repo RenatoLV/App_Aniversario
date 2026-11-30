@@ -85,6 +85,38 @@ void main() {
     }
   });
   testWidgets(
+    'Leaving during feeding retains both the meal and the correct cat’s satiety',
+    (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final store = GameStore(prefs);
+      final before = store.catCare.stock(CatFood.kibble);
+      final maru = store.catCare.needs(CatKind.maru).food;
+      final lady = store.catCare.needs(CatKind.lady).food;
+      await t.pumpWidget(
+        MaterialApp(
+          home: CatCareScreen(store: store, initialCat: CatKind.lady),
+        ),
+      );
+      final feed = find.byKey(const ValueKey('care-feed'));
+      await t.ensureVisible(feed);
+      await t.tap(feed);
+      await t.pump();
+      await t.pumpWidget(const SizedBox());
+      await prefs.reload();
+      final restored = GameStore(prefs);
+      expect(restored.catCare.stock(CatFood.kibble), before - 1);
+      expect(restored.catCare.needs(CatKind.maru).food, maru);
+      expect(
+        restored.catCare.needs(CatKind.lady).food,
+        (lady + CatFood.kibble.nutrition).clamp(0, 100),
+      );
+      restored.dispose();
+      store.dispose();
+    },
+  );
+
+  testWidgets(
     'Double tapping the house opens care and clothes remain on return',
     (tester) async {
       tester.view.physicalSize = const Size(390, 900);

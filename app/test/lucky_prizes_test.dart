@@ -46,6 +46,142 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   test(
+    'Prizes rebuild old histories once and count the first reveal of a sealed legacy ticket',
+    () async {
+      final db = await databaseFactoryMemory.openDatabase(
+        'prize-legacy-history',
+      );
+      addTearDown(db.close);
+      final storage = LuckyDatabase(db);
+      final repo = LuckyPrizeRepository(storage, 'guest');
+      final scratch = ScratchLocalRepository(storage, random: FixedStops([5]));
+      final sealed = await scratch.prepare('patita_suerte', 'old-sealed');
+      await scratch.execute(sealed);
+      await storage.transaction((tx) async {
+        await luckyRecords.record('local.receipt.paid').put(tx, {'cost': 25});
+        await luckyRecords.record('local.receipt.free').put(tx, {'cost': 0});
+        await luckyRecords.record('scratch.visual.orphan').put(tx, {
+          'revealed': true,
+        });
+        await luckyRecords.record('scratch.receipt.finished').put(tx, {
+          'id': 'finished',
+        });
+        await luckyRecords.record('scratch.visual.finished').put(tx, {
+          'revealed': true,
+        });
+      });
+      expect((await repo.progress()).games, 2);
+      await Future.wait([
+        scratch.saveVisual(sealed, ScratchMask(), reveal: true),
+        scratch.saveVisual(sealed, ScratchMask(), reveal: true),
+      ]);
+      expect(
+        (await LuckyPrizeRepository(
+          LuckyDatabase(db),
+          'guest',
+        ).progress()).games,
+        3,
+      );
+      await storage.transaction(
+        (tx) => luckyRecords.record('prizes.games.v1').delete(tx),
+      );
+      expect((await repo.progress()).games, 3);
+    },
+  );
+
+  testWidgets(
+    'The counter shows both missing requirements for the next prize',
+    (t) async {
+      final db = (await t.runAsync(
+        () => databaseFactoryMemory.openDatabase('prize-next-ui'),
+      ))!;
+      final storage = LuckyDatabase(db);
+      final store = GameStore(await SharedPreferences.getInstance());
+      await t.runAsync(
+        () => storage.transaction((tx) async {
+          final w = await LocalLuckyWallet.read(tx);
+          await LocalLuckyWallet.record.put(tx, {...w, 'balance': 40});
+        }),
+      );
+      await t.pumpWidget(
+        MaterialApp(
+          home: LuckyPrizeScreen(store: store, storage: storage),
+        ),
+      );
+      await ready(t);
+      final next = find.byKey(const ValueKey('next-lucky-prize'));
+      expect(
+        find.descendant(
+          of: next,
+          matching: find.text('Próximo premio · Primer brindis'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: next,
+          matching: find.text('Te faltan 5 partidas y 35 fichas.'),
+        ),
+        findsOneWidget,
+      );
+      final cashier = find.text('Comprar fichas');
+      await t.ensureVisible(cashier);
+      await t.tap(cashier);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 350));
+      expect(find.text('Te faltan 170 monedas'), findsOneWidget);
+      final pack = t.widget<OutlinedButton>(
+        find.byKey(const ValueKey('buy-chips-50')),
+      );
+      expect(pack.onPressed, isNull);
+      expect(store.coins, 30);
+      await t.pumpWidget(const SizedBox());
+      store.dispose();
+      await t.runAsync(db.close);
+    },
+  );
+
+  testWidgets(
+    'The cashier exchanges the quoted coins and refreshes both balances',
+    (t) async {
+      final db = (await t.runAsync(
+        () => databaseFactoryMemory.openDatabase('cashier-confirmed-ui'),
+      ))!;
+      final store = GameStore(await SharedPreferences.getInstance())
+        ..coins = 200;
+      final storage = LuckyDatabase(db);
+      await t.pumpWidget(
+        MaterialApp(
+          home: LuckyPrizeScreen(storage: storage, store: store),
+        ),
+      );
+      await ready(t);
+      final cashier = find.text('Comprar fichas');
+      await t.ensureVisible(cashier);
+      await t.tap(cashier);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 350));
+      final buy = find.byKey(const ValueKey('buy-chips-50'));
+      await Scrollable.ensureVisible(t.element(buy), alignment: .5);
+      await t.pump();
+      await t.tap(buy);
+      await ready(t);
+      expect(find.text('Tu monedero: 0 monedas'), findsOneWidget);
+      expect(find.text('550 fichas'), findsOneWidget);
+      expect(t.widget<OutlinedButton>(buy).onPressed, isNull);
+      expect(
+        (await t.runAsync(
+          () => LuckyPrizeRepository(storage, 'guest').progress(),
+        ))!.balance,
+        550,
+      );
+      await t.pumpWidget(const SizedBox());
+      store.dispose();
+      await t.runAsync(db.close);
+    },
+  );
+
+  test(
     'locked prizes reject; sealed tickets do not count; confirmed plays do',
     () async {
       final db = await databaseFactoryMemory.openDatabase('prize-progress');
@@ -62,10 +198,14 @@ void main() {
       await scratch.saveVisual(id, ScratchMask(), reveal: true);
       await scratch.execute(id);
       expect((await prizes.progress()).games, 1);
-      await storage.transaction((tx) async {
-        await luckyRecords.record('local.receipt.paid').put(tx, {'cost': 25});
-        await luckyRecords.record('local.receipt.free').put(tx, {'cost': 0});
-      });
+      await scratch.saveVisual(id, ScratchMask(), reveal: true);
+      final slots = LocalLuckyRoundRepository(
+        storage,
+        random: FixedStops([1, 2, 3, 4, 5]),
+      );
+      final intent = await slots.prepare();
+      await slots.execute(intent);
+      await slots.execute(intent);
       expect((await prizes.progress()).games, 2);
     },
   );

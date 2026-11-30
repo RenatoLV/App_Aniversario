@@ -98,21 +98,28 @@ class MzSimulation {
     noticeUntil = time + seconds;
   }
 
+  String? placementProblem(MzCat kind, int row, int col) {
+    if (!deck.contains(kind)) return 'Esta carta no está en tu equipo.';
+    if (!validCell(row, col)) return 'Elige una fila activa del jardín.';
+    if (water(row, col)) return 'Esta casilla de agua necesita un puente.';
+    if (tombs.containsKey(row * 9 + col)) {
+      return 'Una lápida ocupa esta casilla.';
+    }
+    if (at(row, col) != null) return 'Ya hay un gato en esta casilla.';
+    final needed = mzCats[kind]!.cost - catnip;
+    if (needed > 0) return 'Te falta hierba gatera: $needed.';
+    if ((cooldowns[kind] ?? 0) > time) return 'Esta carta está recargando.';
+    return null;
+  }
+
   bool place(MzCat kind, int row, int col) {
     if (ended || paused) return false;
+    final problem = placementProblem(kind, row, col);
+    if (problem != null) {
+      say(problem);
+      return false;
+    }
     final spec = mzCats[kind]!;
-    if (!deck.contains(kind) || !free(row, col)) {
-      say('Esa casilla no está libre.');
-      return false;
-    }
-    if (catnip < spec.cost) {
-      say('Necesitas más hierba gatera.');
-      return false;
-    }
-    if ((cooldowns[kind] ?? 0) > time) {
-      say('La tarjeta todavía está recargando.');
-      return false;
-    }
     catnip -= spec.cost;
     cooldowns[kind] = time + spec.cooldown;
     defenders.add(MzDefender(nextId++, kind, row, col));

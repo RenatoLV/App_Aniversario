@@ -3,6 +3,7 @@ import '../engine/lucky_engine.dart';
 import 'lucky_database.dart';
 import 'lucky_models.dart';
 import 'local_lucky_wallet.dart';
+import 'lucky_prize_games.dart';
 
 class LocalLuckyRoundRepository implements LuckyRoundRepository {
   LocalLuckyRoundRepository(
@@ -116,6 +117,7 @@ class LocalLuckyRoundRepository implements LuckyRoundRepository {
         };
         final receipt = LocalLuckyReceipt(json);
         await rec.put(tx, json);
+        if (cost > 0) await LuckyPrizeGames.recordPlay(tx);
         await _wallet.put(tx, {
           ...w,
           'balance': receipt.balance,

@@ -41,6 +41,8 @@ class _GameLeaderboardDialogState extends State<GameLeaderboardDialog> {
           ? null
           : Backend.watchHighscores(gameId: widget.gameId));
 
+  late final _own = Backend.personalScore(widget.gameId);
+
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: Text('Clasificación · ${widget.title}'),
@@ -73,9 +75,17 @@ class _GameLeaderboardDialogState extends State<GameLeaderboardDialog> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const Text(
-                      'Todos los jugadores · En vivo',
+                      'Los 50 mejores · En vivo',
                       style: TextStyle(fontSize: 12),
                     ),
+                    if (Backend.uid != null &&
+                        !rows.any((r) => r['user_id'] == Backend.uid))
+                      FutureBuilder<int?>(
+                        future: _own,
+                        builder: (_, score) => score.data == null
+                            ? const SizedBox.shrink()
+                            : Text('Tu récord: ${score.data}'),
+                      ),
                     const SizedBox(height: 12),
                     Flexible(
                       child: ConstrainedBox(

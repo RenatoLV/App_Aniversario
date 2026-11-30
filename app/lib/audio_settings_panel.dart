@@ -273,3 +273,30 @@ class PawSliderThumb extends SliderComponentShape {
     canvas.restore();
   }
 }
+
+class AudioSettingsButton extends StatelessWidget {
+  final Color? color;
+  final VoidCallback? onOpen, onClose;
+  const AudioSettingsButton({super.key, this.color, this.onOpen, this.onClose});
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: GameAudio.instance.changes,
+    builder: (context, _, child) => IconButton(
+      tooltip: 'Sonido y música',
+      icon: Icon(
+        GameAudio.instance.effectsEnabled || GameAudio.instance.musicEnabled
+            ? Icons.volume_up_rounded
+            : Icons.volume_off_rounded,
+        color: color,
+      ),
+      onPressed: () async {
+        onOpen?.call();
+        await showDialog<void>(
+          context: context,
+          builder: (context) => AudioSettingsPanel(audio: GameAudio.instance),
+        );
+        onClose?.call();
+      },
+    ),
+  );
+}

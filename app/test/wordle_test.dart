@@ -5,6 +5,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:nuestro_rincon/store.dart';
 import 'package:nuestro_rincon/wordle.dart';
 
+Future<void> openWordlady(WidgetTester tester, GameStore store) async {
+  await tester.runAsync(() async {
+    await tester.pumpWidget(MaterialApp(home: WordleScreen(store: store)));
+    final timeout = Stopwatch()..start();
+    while (find.byType(CircularProgressIndicator).evaluate().isNotEmpty &&
+        timeout.elapsed < const Duration(seconds: 10)) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await tester.pump();
+    }
+  });
+  expect(find.byType(CircularProgressIndicator), findsNothing);
+}
+
 void main() {
   test(
     'Answers use common five-letter words instead of all Hunspell entries',
@@ -34,10 +47,7 @@ void main() {
     });
     final prefs = await SharedPreferences.getInstance();
     final store = GameStore(prefs);
-    await tester.runAsync(() async {
-      await tester.pumpWidget(MaterialApp(home: WordleScreen(store: store)));
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-    });
+    await openWordlady(tester, store);
     await tester.pump();
     final saved =
         jsonDecode(prefs.getString('wordle.v1')!) as Map<String, dynamic>;
@@ -72,10 +82,7 @@ void main() {
       });
       final prefs = await SharedPreferences.getInstance();
       final store = GameStore(prefs);
-      await tester.runAsync(() async {
-        await tester.pumpWidget(MaterialApp(home: WordleScreen(store: store)));
-        await Future<void>.delayed(const Duration(milliseconds: 500));
-      });
+      await openWordlady(tester, store);
       await tester.pump(const Duration(seconds: 2));
       expect(find.text('Pista (2/2 hoy)'), findsOneWidget);
       await tester.tap(find.text('Pista (2/2 hoy)'));
@@ -102,10 +109,7 @@ void main() {
       expect(tester.takeException(), isNull);
       // Reloading keeps the daily limit and does not award another 100 coins.
       await tester.pumpWidget(const SizedBox());
-      await tester.runAsync(() async {
-        await tester.pumpWidget(MaterialApp(home: WordleScreen(store: store)));
-        await Future<void>.delayed(const Duration(milliseconds: 500));
-      });
+      await openWordlady(tester, store);
       await tester.pump(const Duration(seconds: 2));
       expect(find.text('Pista (0/2 hoy)'), findsOneWidget);
       expect(store.coins, 130);

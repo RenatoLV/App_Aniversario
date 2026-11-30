@@ -98,6 +98,7 @@ class SweetGame {
   int level, score = 0, moves = 26, randomState;
   int hammers = 3, switches = 2, extraMoves = 1;
   int explosions = 0;
+  late final int initialJelly;
   bool won = false, lost = false;
   String id;
   List<SweetFrame> frames = [];
@@ -140,6 +141,7 @@ class SweetGame {
       cells[18].hole = true;
       cells[26].hole = true;
     }
+    initialJelly = jellyLeft;
     _fillStable();
     ensureMoves();
     frames.clear();

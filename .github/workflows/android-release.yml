@@ -2,7 +2,7 @@ name: Android release
 on:
   push:
     branches: [main]
-    paths: ['app/**', '.github/workflows/android-release.yml']
+    paths: ['app/**', '!app/docs/**', '!app/**/*.md', '!app/.agents/**', '.github/workflows/android-release.yml']
   workflow_dispatch:
 permissions:
   contents: write

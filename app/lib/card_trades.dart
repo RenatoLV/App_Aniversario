@@ -14,9 +14,7 @@ class CardTrades {
     final token = await Backend.auth.currentUser!.getIdToken();
     final response = await http
         .post(
-          Uri.parse(
-            'https://us-central1-cumplemes.cloudfunctions.net/cardTrades',
-          ),
+          Backend.functionUrl('cardTrades'),
           headers: {
             'Authorization': 'Bearer $token',
             'Content-Type': 'application/json',
@@ -56,6 +54,7 @@ class CardTradeScreen extends StatefulWidget {
 
 class _CardTradeScreenState extends State<CardTradeScreen> {
   String search = '';
+  final _requestLimit = {true: 25, false: 25};
   bool busy = false;
   Future<void> act(Future<void> Function() task, String success) async {
     if (busy) return;
@@ -113,13 +112,20 @@ class _CardTradeScreenState extends State<CardTradeScreen> {
       'Ofreces una copia de tu carta por una de su colección. La otra persona debe aceptar.',
     );
     if (!confirmed) return;
+    final prefs = widget.store.prefs;
+    final key = 'trade.proposal.${Backend.uid}.$uid.$offer.$wanted';
+    final id = prefs.getString(key) ?? CardTrades.newId();
+    if (!await prefs.setString(key, id)) {
+      throw StateError('No se pudo guardar la propuesta.');
+    }
     await CardTrades.call({
       'action': 'propose',
       'target': uid,
       'give': offer,
       'receive': wanted,
-      'id': CardTrades.newId(),
+      'id': id,
     });
+    await prefs.remove(key);
   }, 'Colección revisada');
 
   Future<bool> confirm(
@@ -195,6 +201,8 @@ class _CardTradeScreenState extends State<CardTradeScreen> {
     stream: Backend.db
         .collection('card_trades')
         .where(incoming ? 'toUid' : 'fromUid', isEqualTo: Backend.uid)
+        .orderBy('updatedAt', descending: true)
+        .limit(_requestLimit[incoming]!)
         .snapshots(),
     builder: (context, snapshot) {
       if (snapshot.hasError) {
@@ -290,6 +298,12 @@ class _CardTradeScreenState extends State<CardTradeScreen> {
                 ),
               ),
             ),
+          if (docs.length == _requestLimit[incoming])
+            TextButton(
+              onPressed: () =>
+                  setState(() => _requestLimit[incoming] = docs.length + 25),
+              child: const Text('Ver más propuestas'),
+            ),
         ],
       );
     },
@@ -323,7 +337,7 @@ class _CardTradeScreenState extends State<CardTradeScreen> {
                         child: Column(
                           children: [
                             const Text(
-                              'Comparte tus recuerdos y encuentra la carta que te falta.',
+                              'Compartes las cartas que tienes hoy. Vuelve a compartir para actualizar la lista.',
                               textAlign: TextAlign.center,
                             ),
                             const SizedBox(height: 8),
@@ -342,6 +356,19 @@ class _CardTradeScreenState extends State<CardTradeScreen> {
                                     ),
                               icon: const Icon(Icons.style),
                               label: const Text('Compartir mi colección'),
+                            ),
+                            TextButton(
+                              onPressed: busy
+                                  ? null
+                                  : () => act(
+                                      () async {
+                                        await CardTrades.call({
+                                          'action': 'unpublish',
+                                        });
+                                      },
+                                      'Colección retirada de los intercambios',
+                                    ),
+                              child: const Text('Dejar de compartir'),
                             ),
                             TextField(
                               onChanged: (value) =>

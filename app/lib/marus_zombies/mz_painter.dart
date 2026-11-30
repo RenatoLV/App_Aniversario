@@ -395,10 +395,7 @@ class MzBoardPainter extends CustomPainter {
       );
       final valid =
           sim.validCell(r, col) &&
-          (selected == null ||
-              sim.free(r, col) &&
-                  sim.catnip >= mzCats[selected]!.cost &&
-                  (sim.cooldowns[selected] ?? 0) <= sim.time);
+          (selected == null || sim.placementProblem(selected!, r, col) == null);
       c.drawRRect(
         RRect.fromRectAndRadius(rect.deflate(2), const Radius.circular(6)),
         Paint()

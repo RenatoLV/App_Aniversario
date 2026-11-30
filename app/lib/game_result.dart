@@ -9,6 +9,7 @@ class GameResultCard extends StatelessWidget {
   final bool victory;
   final String title, detail, stat, caption, again;
   final String? word;
+  final Widget? objective;
   final VoidCallback onAgain, onHome;
   const GameResultCard({
     super.key,
@@ -22,6 +23,7 @@ class GameResultCard extends StatelessWidget {
     required this.onAgain,
     required this.onHome,
     this.word,
+    this.objective,
   });
 
   @override
@@ -85,10 +87,26 @@ class GameResultCard extends StatelessWidget {
                             crying: !victory,
                           ),
                           Flexible(
-                            child: _ResultEmblem(
-                              game: game,
-                              word: word,
-                              color: color,
+                            child: TweenAnimationBuilder<double>(
+                              tween: Tween(begin: 0, end: 1),
+                              duration: MediaQuery.disableAnimationsOf(context)
+                                  ? Duration.zero
+                                  : Duration(milliseconds: victory ? 420 : 220),
+                              curve: victory
+                                  ? Curves.easeOutBack
+                                  : Curves.easeOutCubic,
+                              builder: (_, t, child) => Transform.scale(
+                                scale:
+                                    (victory ? .8 : .96) +
+                                    t * (victory ? .2 : .04),
+                                child: child,
+                              ),
+                              child: _ResultEmblem(
+                                game: game,
+                                word: word,
+                                victory: victory,
+                                color: color,
+                              ),
                             ),
                           ),
                           CatActor(
@@ -118,6 +136,10 @@ class GameResultCard extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 9),
+                      if (objective != null) ...[
+                        objective!,
+                        const SizedBox(height: 12),
+                      ],
                       Text(
                         caption,
                         textAlign: TextAlign.center,
@@ -164,39 +186,59 @@ class _ResultEmblem extends StatelessWidget {
   final ResultTheme game;
   final String? word;
   final Color color;
+  final bool victory;
   const _ResultEmblem({
     required this.game,
     required this.word,
     required this.color,
+    required this.victory,
   });
   @override
   Widget build(BuildContext context) {
     if (game == ResultTheme.wordle) {
-      return Wrap(
-        alignment: WrapAlignment.center,
-        spacing: 3,
-        runSpacing: 3,
-        children: [
-          for (final letter in (word ?? 'GATOS').split(''))
-            Container(
-              width: 25,
-              height: 31,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: const Color(0xff64b596),
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: const Color(0xff9ee2bc)),
-              ),
-              child: Text(
-                letter,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w900,
-                  fontSize: 19,
+      final answer = word ?? 'GATOS';
+      return Semantics(
+        label: 'Palabra: $answer',
+        excludeSemantics: true,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final letter in answer.split(''))
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 1.5),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: victory
+                          ? const Color(0xff327659)
+                          : const Color(0xff62506c),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: victory
+                            ? const Color(0xff9ee2bc)
+                            : const Color(0xffead9ef),
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 5,
+                        horizontal: 6,
+                      ),
+                      child: Text(
+                        letter,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 19,
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-            ),
-        ],
+            ],
+          ),
+        ),
       );
     }
     if (game == ResultTheme.blocks) {
@@ -261,6 +303,7 @@ Future<bool?> showGameResult(
   required String caption,
   required String again,
   String? word,
+  Widget? objective,
 }) => showDialog<bool>(
   context: context,
   barrierDismissible: false,
@@ -278,6 +321,7 @@ Future<bool?> showGameResult(
         caption: caption,
         again: again,
         word: word,
+        objective: objective,
         onAgain: () => Navigator.pop(context, true),
         onHome: () => Navigator.pop(context, false),
       ),

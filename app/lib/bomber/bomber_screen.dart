@@ -31,6 +31,32 @@ class _BomberScreenState extends State<BomberScreen> {
       : cat == BomberCat.lady
       ? widget.store.catCare.outfit(CatKind.lady).toJson()
       : {};
+  Future<void> _train() async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      bool? retry;
+      do {
+        retry = await Navigator.push<bool>(
+          context,
+          MaterialPageRoute<bool>(
+            builder: (_) => BomberGameScreen(
+              store: widget.store,
+              sim: BomberSimulation.training(
+                mapId: mapId,
+                cat: cat,
+                outfit: outfit,
+                seed: DateTime.now().millisecondsSinceEpoch & 0x7fffffff,
+              ),
+            ),
+          ),
+        );
+      } while (mounted && retry == true);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> online(String action, {String? target, String? room}) async {
     if (busy) return;
     setState(() => busy = true);
@@ -247,26 +273,7 @@ class _BomberScreenState extends State<BomberScreen> {
               ),
               const SizedBox(height: 22),
               FilledButton.icon(
-                onPressed: busy
-                    ? null
-                    : () async {
-                        await Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => BomberGameScreen(
-                              store: widget.store,
-                              sim: BomberSimulation.training(
-                                mapId: mapId,
-                                cat: cat,
-                                outfit: outfit,
-                                seed:
-                                    DateTime.now().millisecondsSinceEpoch &
-                                    0x7fffffff,
-                              ),
-                            ),
-                          ),
-                        );
-                      },
+                onPressed: busy ? null : _train,
                 icon: const Icon(Icons.smart_toy_outlined),
                 label: const Padding(
                   padding: EdgeInsets.all(13),
@@ -643,7 +650,7 @@ class _BomberGameScreenState extends State<BomberGameScreen>
 
   bool _leaving = false, _exitCompleted = false;
 
-  Future<void> _exit() async {
+  Future<void> _exit({bool retry = false}) async {
     if (_leaving) return;
     setState(() {
       _leaving = true;
@@ -670,7 +677,7 @@ class _BomberGameScreenState extends State<BomberGameScreen>
     if (!mounted) return;
     setState(() => _exitCompleted = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) Navigator.pop(context);
+      if (mounted) Navigator.pop(context, retry ? true : null);
     });
   }
 
@@ -980,7 +987,17 @@ class _BomberGameScreenState extends State<BomberGameScreen>
                                               ),
                                             ),
                                             const SizedBox(height: 22),
-                                            FilledButton.icon(
+                                            if (network == null)
+                                              FilledButton.icon(
+                                                onPressed: _leaving
+                                                    ? null
+                                                    : () => _exit(retry: true),
+                                                icon: const Icon(Icons.replay),
+                                                label: const Text(
+                                                  'Reintentar esta arena',
+                                                ),
+                                              ),
+                                            TextButton.icon(
                                               onPressed: _leaving
                                                   ? null
                                                   : _exit,

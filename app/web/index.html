@@ -41,6 +41,10 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
-  <script src="flutter_bootstrap.js?v=1.5.0" async></script>
+  <script>
+    const bootstrap = document.createElement('script');
+    bootstrap.src = 'flutter_bootstrap.js?v=' + encodeURIComponent({{flutter_service_worker_version}});
+    document.body.appendChild(bootstrap);
+  </script>
 </body>
 </html>

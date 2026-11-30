@@ -34,10 +34,12 @@ import 'menu_swipe.dart';
 import 'collection_album.dart';
 import 'pack_opening.dart';
 import 'game_audio.dart';
+import 'audio_settings_panel.dart';
 import 'app_updates.dart';
 import 'cat_care_screen.dart';
 import 'card_media.dart';
 import 'celestial_reveal.dart';
+import 'pack_destination.dart';
 import 'bomber/bomber_screen.dart';
 import 'lucky_palace/lucky_palace_screen.dart';
 import 'lucky_palace/casino_balance_badge.dart';
@@ -140,7 +142,7 @@ class _RinconHomeState extends State<RinconHome>
   final _blocKey = GlobalKey<BlocBoardState>();
   int page = 0;
   void _selectPage(int next) {
-    if (next == page) return;
+    if (next == page || _openingPack) return;
     setState(() => page = next);
     MaruversaryEntrance.replay(context);
   }
@@ -151,17 +153,33 @@ class _RinconHomeState extends State<RinconHome>
   _CollectionSort _collectionSort = _CollectionSort.rarity;
   bool _collectionOwnedOnly = false;
   String? _selectedCollection;
+  int? _albumFocus;
+  bool _filtersOpen = false;
   late final AnimationController _packAnimation;
   int _packSoundFlags = 0;
   late final PageController _packCarousel;
+  final _packStageKey = GlobalKey();
   int _selectedPackVolume = 0;
   bool _openingPack = false;
+  bool _skipWrapper = false, _celestialWrapper = false;
+  void _finishWrapper() {
+    if (!_packAnimation.isAnimating) return;
+    _skipWrapper = true;
+    _packAnimation.value = 1;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_openingPack && MediaQuery.disableAnimationsOf(context)) {
+      _finishWrapper();
+    }
+  }
+
   bool _gameRouteOpen = false;
   Map<String, dynamic>? _cloudMember;
-  List<Map<String, dynamic>> _cloudScores = [];
   String? _cloudError;
   bool _cloudBusy = false;
-  StreamSubscription<List<Map<String, dynamic>>>? _scoreSubscription;
   Timer? _collectionPlayTimer;
   int _collectionShuffle = 0;
   bool _inspectingCollection = false;
@@ -183,7 +201,7 @@ class _RinconHomeState extends State<RinconHome>
       vsync: this,
       duration: const Duration(milliseconds: 3100),
     )..addListener(_packSoundTick);
-    _packCarousel = PageController(viewportFraction: .82);
+    _packCarousel = PageController();
     _refreshCloud();
     _collectionPlayTimer = Timer.periodic(const Duration(seconds: 28), (_) {
       if (mounted && page == 2 && ModalRoute.of(context)?.isCurrent == true) {
@@ -216,7 +234,6 @@ class _RinconHomeState extends State<RinconHome>
         if (member['user_id'] == uid && member['space_id'] is String) {
           await s.connectCloud(member['space_id'] as String);
           if (mounted) setState(() => _cloudMember = member);
-          _watchScores();
         }
       }
       final member = await Backend.membership();
@@ -226,12 +243,10 @@ class _RinconHomeState extends State<RinconHome>
           jsonEncode(member),
         );
         await s.connectCloud(member['space_id'] as String);
-        _watchScores();
       }
       if (mounted) {
         setState(() {
           _cloudMember = member;
-          if (member == null) _cloudScores = [];
           _cloudError = null;
         });
       }
@@ -245,19 +260,6 @@ class _RinconHomeState extends State<RinconHome>
     } finally {
       _refreshingCloud = false;
     }
-  }
-
-  void _watchScores() {
-    if (_scoreSubscription != null) return;
-    _scoreSubscription = Backend.watchHighscores().listen(
-      (scores) {
-        if (mounted) setState(() => _cloudScores = scores);
-      },
-      onError: (_) {
-        _scoreSubscription?.cancel();
-        _scoreSubscription = null;
-      },
-    );
   }
 
   @override
@@ -407,7 +409,7 @@ class _RinconHomeState extends State<RinconHome>
     }
   }
 
-  Future<void> _play(Widget screen) async {
+  Future<void> _play(String route, Widget screen) async {
     if (_gameRouteOpen) return;
     _gameRouteOpen = true;
     s.cloud.allowRestore = false;
@@ -415,25 +417,7 @@ class _RinconHomeState extends State<RinconHome>
       await Navigator.push(
         context,
         MaterialPageRoute<void>(
-          settings: RouteSettings(
-            name: screen is LeapScreen
-                ? '/leap'
-                : screen is SweetScreen
-                ? '/sweet'
-                : screen is WordleScreen
-                ? '/wordle'
-                : screen is PatioScreen
-                ? '/patio'
-                : screen is BomberScreen
-                ? '/bomber'
-                : screen is LuckyPalaceScreen
-                ? '/lucky-palace'
-                : screen is ScratchScreen
-                ? '/lucky-palace/scratch'
-                : screen is UncannyGolfScreen
-                ? '/uncanny-golf'
-                : '/blocks',
-          ),
+          settings: RouteSettings(name: route),
           builder: (_) => screen,
         ),
       );
@@ -448,7 +432,6 @@ class _RinconHomeState extends State<RinconHome>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _cloudRetry?.cancel();
-    _scoreSubscription?.cancel();
     _collectionPlayTimer?.cancel();
     _packAnimation.dispose();
     _packCarousel.dispose();
@@ -557,13 +540,29 @@ class _RinconHomeState extends State<RinconHome>
                 Expanded(
                   child: Center(
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 650),
-                      child: switch (page) {
-                        0 => home(),
-                        1 => packs(),
-                        2 => collection(),
-                        _ => notes(),
-                      },
+                      constraints: BoxConstraints(
+                        maxWidth: page == 3
+                            ? 1440
+                            : page == 1
+                            ? 1000
+                            : 650,
+                      ),
+                      child: TweenAnimationBuilder<double>(
+                        key: ValueKey(page),
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 180),
+                        curve: Curves.easeOutCubic,
+                        tween: Tween(begin: 0, end: 1),
+                        builder: (context, t, child) =>
+                            Opacity(opacity: .84 + .16 * t, child: child),
+                        child: switch (page) {
+                          0 => home(),
+                          1 => packs(),
+                          2 => collection(),
+                          _ => notes(),
+                        },
+                      ),
                     ),
                   ),
                 ),
@@ -607,7 +606,6 @@ class _RinconHomeState extends State<RinconHome>
             gameId: gameId,
             title: title,
             spaceId: _cloudMember?['space_id'] as String?,
-            initialScores: _cloudScores,
           ),
         ),
         icon: const Icon(Icons.leaderboard_outlined),
@@ -758,6 +756,19 @@ class _RinconHomeState extends State<RinconHome>
     ),
   );
 
+  void _openCare(CatKind cat) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CatCareScreen(store: s, initialCat: cat),
+      ),
+    );
+  }
+
+  CatKind get _hungryCat =>
+      s.catCare.needs(CatKind.lady).food < s.catCare.needs(CatKind.maru).food
+      ? CatKind.lady
+      : CatKind.maru;
+
   Widget home() => ListView(
     key: const PageStorageKey('home-scroll'),
     padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
@@ -767,25 +778,30 @@ class _RinconHomeState extends State<RinconHome>
             ? MaruversaryWelcome(store: s)
             : const SizedBox.shrink(),
       ),
-      const Text(
-        'JUEGUITOS DE ANIVERSARIO CON COLECCIONABLES CHISTOSOS MUAK',
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.bold,
-          letterSpacing: 1.2,
-          color: green,
-        ),
-      ),
-      const SizedBox(height: 12),
       CatRoom(
-        onOpenPatio: () => _play(PatioScreen(store: s)),
-        onOpenCare: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => CatCareScreen(store: s)),
-        ),
+        hungryCat: s.catCare.needs(_hungryCat).food < 55 ? _hungryCat : null,
+        onOpenPatio: () => _play('/patio', PatioScreen(store: s)),
+        onOpenCare: () => _openCare(_hungryCat),
+        onFeedCat: _openCare,
         ownedCards: s.cards.keys.toList(),
         cardBuilder: (id) => _CardArt(cardId: id, thumbnail: true),
       ),
+      if (Backend.initializationError != null)
+        ListTile(
+          leading: const Icon(Icons.cloud_off_outlined),
+          title: Text(Backend.initializationError!),
+          trailing: TextButton(
+            onPressed: _cloudBusy
+                ? null
+                : () async {
+                    setState(() => _cloudBusy = true);
+                    await Backend.initialize();
+                    await _refreshCloud();
+                    if (mounted) setState(() => _cloudBusy = false);
+                  },
+            child: const Text('Reintentar'),
+          ),
+        ),
       if (Backend.configured) ...[
         const SizedBox(height: 18),
         Card(
@@ -840,12 +856,9 @@ class _RinconHomeState extends State<RinconHome>
                           setState(() => _cloudBusy = true);
                           try {
                             await s.disconnectCloud();
-                            await _scoreSubscription?.cancel();
-                            _scoreSubscription = null;
                             if (mounted) {
                               setState(() {
                                 _cloudMember = null;
-                                _cloudScores = [];
                               });
                             }
                           } finally {
@@ -927,7 +940,7 @@ class _RinconHomeState extends State<RinconHome>
                 foregroundColor: ink,
               ),
               onPressed: () async {
-                await _play(BlockScreen(store: s));
+                await _play('/blocks', BlockScreen(store: s));
                 if (_cloudMember != null) {
                   try {
                     await Backend.submitHighscore('blocks-v1', s.best);
@@ -944,7 +957,9 @@ class _RinconHomeState extends State<RinconHome>
               },
               icon: const Icon(Icons.play_arrow),
               label: Text(
-                s.game.score > 0 ? 'Continuar partida' : 'Vamos a jugar',
+                s.game.score > 0 && !s.game.over
+                    ? 'Retomar Block Blaster'
+                    : 'Jugar Block Blaster',
               ),
             ),
           ],
@@ -960,7 +975,7 @@ class _RinconHomeState extends State<RinconHome>
         icon: Icons.spellcheck_rounded,
         colors: const [Color(0xff5b3b8c), Color(0xff8b65bd)],
         accent: const Color(0xffffdc83),
-        onTap: () => _play(WordleScreen(store: s)),
+        onTap: () => _play('/wordle', WordleScreen(store: s)),
       ),
       const SizedBox(height: 24),
       _gameSpotlight(
@@ -972,7 +987,7 @@ class _RinconHomeState extends State<RinconHome>
         icon: Icons.cake_rounded,
         colors: const [Color(0xffb94975), Color(0xffef779d)],
         accent: const Color(0xffffe48d),
-        onTap: () => _play(SweetScreen(store: s)),
+        onTap: () => _play('/sweet', SweetScreen(store: s)),
       ),
       const SizedBox(height: 24),
       _gameSpotlight(
@@ -984,7 +999,7 @@ class _RinconHomeState extends State<RinconHome>
         icon: Icons.rocket_launch_rounded,
         colors: const [Color(0xff244b80), Color(0xff477fba)],
         accent: const Color(0xff9ee8ff),
-        onTap: () => _play(LeapScreen(store: s)),
+        onTap: () => _play('/leap', LeapScreen(store: s)),
       ),
       const SizedBox(height: 24),
       _gameSpotlight(
@@ -997,7 +1012,7 @@ class _RinconHomeState extends State<RinconHome>
         icon: Icons.local_fire_department_rounded,
         colors: const [Color(0xff345e68), Color(0xff6c78a8)],
         accent: const Color(0xffffd989),
-        onTap: () => _play(BomberScreen(store: s)),
+        onTap: () => _play('/bomber', BomberScreen(store: s)),
       ),
       const SizedBox(height: 24),
       _gameSpotlight(
@@ -1010,7 +1025,7 @@ class _RinconHomeState extends State<RinconHome>
         icon: Icons.auto_awesome_rounded,
         colors: const [Color(0xff452047), Color(0xff86254f)],
         accent: const Color(0xffffe6a0),
-        onTap: () => _play(LuckyPalaceScreen(store: s)),
+        onTap: () => _play('/lucky-palace', LuckyPalaceScreen(store: s)),
       ),
       const SizedBox(height: 24),
       _gameSpotlight(
@@ -1023,7 +1038,7 @@ class _RinconHomeState extends State<RinconHome>
         icon: Icons.style_rounded,
         colors: const [Color(0xff593068), Color(0xffa34477)],
         accent: const Color(0xffffe6a0),
-        onTap: () => _play(ScratchScreen(store: s)),
+        onTap: () => _play('/lucky-palace/scratch', ScratchScreen(store: s)),
       ),
       const SizedBox(height: 24),
       _gameSpotlight(
@@ -1036,7 +1051,7 @@ class _RinconHomeState extends State<RinconHome>
         icon: Icons.sports_golf_rounded,
         colors: const [Color(0xff1e3c47), Color(0xff2e7b68)],
         accent: const Color(0xff80ffdb),
-        onTap: () => _play(UncannyGolfScreen(store: s)),
+        onTap: () => _play('/uncanny-golf', UncannyGolfScreen(store: s)),
       ),
       const SizedBox(height: 24),
       Wrap(
@@ -1102,16 +1117,25 @@ class _RinconHomeState extends State<RinconHome>
     if (!mounted || _openingPack || index < 0 || index > 1) return;
     setState(() => _selectedPackVolume = index);
     if (_packCarousel.hasClients) {
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _packCarousel.jumpToPage(index);
+        return;
+      }
       _packCarousel.animateToPage(
         index,
-        duration: const Duration(milliseconds: 1100),
+        duration: const Duration(milliseconds: 320),
         curve: Curves.easeInOutCubic,
       );
     }
   }
 
   void _packSoundTick() {
-    if (!_openingPack || page != 1) return;
+    if (_skipWrapper ||
+        !_openingPack ||
+        page != 1 ||
+        MediaQuery.disableAnimationsOf(context)) {
+      return;
+    }
     for (final cue in [
       (0, .48, GameSfx.paper),
       (1, .72, GameSfx.reveal),
@@ -1125,12 +1149,14 @@ class _RinconHomeState extends State<RinconHome>
     }
   }
 
-  Future<void> _revealPack(
+  Future<PackDestination?> _revealPack(
     PackResult result,
     String collectionId, {
+    required int copies,
+    required int total,
     int? position,
     int? count,
-  }) => showDialog<void>(
+  }) => showDialog<PackDestination>(
     context: context,
     barrierColor: const Color(0xee120a31),
     barrierDismissible: position == null,
@@ -1139,8 +1165,8 @@ class _RinconHomeState extends State<RinconHome>
       queuePosition: position,
       queueCount: count,
       cardId: result.cardId,
-      copies: s.cards[result.cardId]!,
-      total: s.totalCards,
+      copies: copies,
+      total: total,
       opener: result.opener,
       rarity: result.rarity,
       collectionId: collectionId,
@@ -1160,15 +1186,32 @@ class _RinconHomeState extends State<RinconHome>
         ? anniversaryCollectionId
         : anniversaryCollectionV2Id;
     _packSoundFlags = 0;
+    _skipWrapper = false;
+    _celestialWrapper = celestial;
     GameAudio.instance.play(GameSfx.kitten);
     setState(() => _openingPack = true);
     HapticFeedback.mediumImpact();
     try {
-      await _packAnimation.forward(from: 0).orCancel;
+      if (!MediaQuery.disableAnimationsOf(context)) {
+        final stage = _packStageKey.currentContext;
+        if (stage != null) {
+          unawaited(
+            Scrollable.ensureVisible(
+              stage,
+              alignment: 0,
+              duration: const Duration(milliseconds: 230),
+              curve: Curves.easeOutCubic,
+            ),
+          );
+        }
+        await _packAnimation.forward(from: 0).orCancel;
+      }
     } on TickerCanceled {
-      return;
+      if (!_skipWrapper) return;
     }
     if (!mounted) return;
+    final copiesAtDraw = Map<int, int>.of(s.cards);
+    final priorTotal = s.totalCards;
     final List<PackResult> results;
     if (ten) {
       results = s.openTenPacks(opener: opener, collectionId: collectionId);
@@ -1182,21 +1225,42 @@ class _RinconHomeState extends State<RinconHome>
     }
     _packAnimation.reset();
     try {
-      if (results.isEmpty) return;
+      if (results.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'El sobre no se pudo abrir. Revisa el saldo y vuelve a intentarlo.',
+            ),
+          ),
+        );
+        return;
+      }
       HapticFeedback.heavyImpact();
-      if (!ten) {
-        await _revealPack(results.single, collectionId);
-      } else {
-        for (var index = 0; index < results.length && mounted; index++) {
-          await _revealPack(
+      final copies = [
+        for (final result in results)
+          copiesAtDraw.update(result.cardId, (v) => v + 1, ifAbsent: () => 1),
+      ];
+      Future<PackDestination?> reveal(int index, {bool queued = false}) =>
+          _revealPack(
             results[index],
             collectionId,
-            position: index + 1,
-            count: results.length,
+            copies: copies[index],
+            total: priorTotal + index + 1,
+            position: queued ? index + 1 : null,
+            count: queued ? results.length : null,
           );
+      if (!ten) {
+        if (await reveal(0) == PackDestination.album && mounted) {
+          _openRewardAlbum(collectionId, results.single.cardId);
+        }
+      } else {
+        for (var index = 0; index < results.length && mounted; index++) {
+          final destination = await reveal(index, queued: true);
+          if (destination != PackDestination.next) break;
         }
         if (!mounted) return;
-        await showModalBottomSheet<void>(
+        final discoveries = copies.where((n) => n == 1).length;
+        final focus = await showModalBottomSheet<int>(
           context: context,
           isScrollControlled: true,
           showDragHandle: true,
@@ -1215,9 +1279,11 @@ class _RinconHomeState extends State<RinconHome>
                       ),
                     ),
                   ),
-                  const Text(
-                    'Ya están guardadas en tu colección. Toca una para verla.',
+                  Text(
+                    '$discoveries nuevas · ${results.length - discoveries} repetidas',
+                    textAlign: TextAlign.center,
                   ),
+
                   Expanded(
                     child: ListView.builder(
                       itemCount: results.length,
@@ -1236,19 +1302,35 @@ class _RinconHomeState extends State<RinconHome>
                             '${index + 1}. ${cardName(result.cardId)}',
                           ),
                           subtitle: Text(
-                            '${result.rarity.label} · ${result.finish.label}',
+                            '${copies[index] == 1 ? 'Nueva' : 'Repetida'} · ${result.rarity.label} · ${result.finish.label}',
                           ),
                           trailing: const Icon(Icons.chevron_right),
-                          onTap: () => _revealPack(result, collectionId),
+                          onTap: () async {
+                            final choice = await reveal(index);
+                            if (choice == PackDestination.album &&
+                                sheetContext.mounted) {
+                              Navigator.pop(sheetContext, result.cardId);
+                            }
+                          },
                         );
                       },
                     ),
                   ),
                   Padding(
                     padding: const EdgeInsets.all(12),
-                    child: FilledButton(
-                      onPressed: () => Navigator.pop(sheetContext),
-                      child: const Text('A LA COLECCIÓN'),
+                    child: Wrap(
+                      alignment: WrapAlignment.center,
+                      children: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(sheetContext),
+                          child: const Text('Seguir abriendo'),
+                        ),
+                        FilledButton(
+                          onPressed: () =>
+                              Navigator.pop(sheetContext, results.first.cardId),
+                          child: const Text('Ver en el álbum'),
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -1256,271 +1338,178 @@ class _RinconHomeState extends State<RinconHome>
             ),
           ),
         );
+        if (focus != null && mounted) _openRewardAlbum(collectionId, focus);
       }
     } finally {
       if (mounted) setState(() => _openingPack = false);
     }
   }
 
-  Widget packs() => ListView(
-    key: const PageStorageKey("packs-scroll"),
-    padding: const EdgeInsets.all(24),
-    children: [
-      const Text(
-        'Un poquito\nde sorpresa.',
-        style: TextStyle(fontSize: 34, fontWeight: FontWeight.w800, color: ink),
-      ),
-      const SizedBox(height: 8),
-      const Text('Cada sobre guarda una carta para tu colección.'),
-      const SizedBox(height: 14),
-      _CatPair(
-        compact: true,
-        caption: 'Turno de $_packCatName · ¡a abrir!',
-        action: CatAction.pack,
-      ),
-      const SizedBox(height: 22),
-      SizedBox(
-        height: 176,
+  void _openRewardAlbum(String volume, int cardId) {
+    setState(() {
+      _selectedCollection = volume;
+      _albumFocus = cardId;
+      page = 2;
+    });
+  }
+
+  Widget packs() => LayoutBuilder(
+    builder: (context, bounds) {
+      final wide = bounds.maxWidth >= 720;
+      final stage = SizedBox(
+        key: _packStageKey,
+        height: wide
+            ? math.min(420.0, bounds.maxHeight)
+            : (bounds.maxHeight * .53).clamp(155.0, 320.0),
         child: Stack(
           alignment: Alignment.center,
           children: [
             PageView.builder(
-              key: const PageStorageKey("pack-volumes"),
+              key: const PageStorageKey('pack-volumes'),
+              controller: _packCarousel,
+              itemCount: 2,
               physics: _openingPack
                   ? const NeverScrollableScrollPhysics()
                   : null,
-              controller: _packCarousel,
-              itemCount: 2,
               onPageChanged: (index) {
                 if (!_openingPack) setState(() => _selectedPackVolume = index);
               },
-              itemBuilder: (context, index) {
-                final selected = index == _selectedPackVolume;
-                final colors = index == 0
-                    ? const [Color(0xffff6bb6), Color(0xff6f43dc)]
-                    : const [Color(0xff2cc7b5), Color(0xff3154b7)];
-                return Semantics(
-                  button: true,
-                  selected: selected,
-                  label: 'Elegir Momazos volumen ${index + 1}',
-                  child: GestureDetector(
-                    onTap: () => _selectPackVolume(index),
-                    child: AnimatedRotation(
-                      duration: const Duration(milliseconds: 500),
-                      curve: Curves.easeOutBack,
-                      turns: selected ? 0 : (index == 0 ? -.012 : .012),
-                      child: AnimatedScale(
-                        duration: const Duration(milliseconds: 360),
-                        curve: Curves.easeOutBack,
-                        scale: selected ? 1 : .88,
-                        child: Container(
-                          margin: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 5,
-                          ),
-                          padding: const EdgeInsets.all(17),
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(colors: colors),
-                            borderRadius: BorderRadius.circular(22),
-                            border: Border.all(
-                              color: selected
-                                  ? const Color(0xffffe991)
-                                  : Colors.white.withValues(alpha: .35),
-                              width: selected ? 3 : 1,
-                            ),
-                            boxShadow: selected
-                                ? [
-                                    BoxShadow(
-                                      color: colors.first.withValues(
-                                        alpha: .32,
-                                      ),
-                                      blurRadius: 18,
-                                      offset: const Offset(0, 8),
-                                    ),
-                                  ]
-                                : null,
-                          ),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 42,
-                                height: 52,
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: .16),
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                                child: const Icon(
-                                  Icons.card_giftcard_rounded,
-                                  color: Colors.white,
-                                  size: 34,
-                                ),
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      alignment: Alignment.centerLeft,
-                                      child: Text(
-                                        'MOMAZOS VOL. ${index + 1}',
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 17,
-                                          fontWeight: FontWeight.w900,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 5),
-                                    Text(
-                                      index == 0
-                                          ? 'EDICIÓN ANIVERSARIO'
-                                          : 'EDICIÓN PAPU',
-                                      style: TextStyle(
-                                        color: Color(0xffffefae),
-                                        fontSize: 9,
-                                        fontWeight: FontWeight.w900,
-                                        letterSpacing: 1.1,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 7),
-                                    Text(
-                                      selected
-                                          ? 'SELECCIONADO'
-                                          : 'DESLIZA PARA ELEGIR',
-                                      style: TextStyle(
-                                        color: Colors.white.withValues(
-                                          alpha: .8,
-                                        ),
-                                        fontSize: 8,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-            Positioned(
-              left: 0,
-              child: _PackCarouselArrow(
-                icon: Icons.chevron_left_rounded,
-                label: 'Ver volumen anterior',
-                onPressed: () =>
-                    _selectPackVolume((_selectedPackVolume - 1).clamp(0, 1)),
+              itemBuilder: (_, index) => PackOpeningStage(
+                volume: index,
+                celestial:
+                    _openingPack &&
+                    _celestialWrapper &&
+                    index == _selectedPackVolume,
+                cat: _packCat,
+                opening: _openingPack && index == _selectedPackVolume,
+                animation: _packAnimation,
               ),
             ),
-            Positioned(
-              right: 0,
-              child: _PackCarouselArrow(
-                icon: Icons.chevron_right_rounded,
-                label: 'Ver volumen siguiente',
-                onPressed: () =>
-                    _selectPackVolume((_selectedPackVolume + 1).clamp(0, 1)),
+            if (_openingPack)
+              Positioned(
+                right: 4,
+                bottom: 0,
+                child: FilledButton.tonalIcon(
+                  key: const ValueKey('skip-wrapper'),
+                  onPressed: _finishWrapper,
+                  icon: const Icon(Icons.skip_next_rounded),
+                  label: const Text('Revelar ahora'),
+                ),
               ),
-            ),
+            if (!_openingPack && _selectedPackVolume > 0)
+              Positioned(
+                left: 0,
+                child: _PackCarouselArrow(
+                  label: 'Ver volumen anterior',
+                  icon: Icons.chevron_left,
+                  onPressed: () => _selectPackVolume(0),
+                ),
+              ),
+            if (!_openingPack && _selectedPackVolume < 1)
+              Positioned(
+                right: 0,
+                child: _PackCarouselArrow(
+                  label: 'Ver volumen siguiente',
+                  icon: Icons.chevron_right,
+                  onPressed: () => _selectPackVolume(1),
+                ),
+              ),
           ],
         ),
-      ),
-      Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: List.generate(
-          2,
-          (index) => AnimatedContainer(
-            duration: const Duration(milliseconds: 220),
-            width: index == _selectedPackVolume ? 22 : 7,
-            height: 7,
-            margin: const EdgeInsets.symmetric(horizontal: 3),
-            decoration: BoxDecoration(
-              color: index == _selectedPackVolume
-                  ? const Color(0xff7045c7)
-                  : const Color(0xffc8c1d4),
-              borderRadius: BorderRadius.circular(9),
+      );
+      final actions = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'MOMAZOS VOL. ${_selectedPackVolume + 1}',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: ink,
+              fontWeight: FontWeight.w900,
+              fontSize: 22,
             ),
           ),
-        ),
-      ),
-      const SizedBox(height: 24),
-      PackOpeningStage(
-        animation: _packAnimation,
-        volume: _selectedPackVolume,
-        opening: _openingPack,
-        cat: _packCat,
-      ),
-      const SizedBox(height: 28),
-      FilledButton.icon(
-        onPressed: s.coins < s.packPrice || _openingPack ? null : _openPack,
-        icon: Icon(_openingPack ? Icons.auto_awesome : Icons.card_giftcard),
-        label: Text(
-          _openingPack
-              ? '¡Brillando tu sorpresa…!'
-              : 'Abrir sobre · ${s.packPrice} monedas',
-        ),
-      ),
-      const SizedBox(height: 10),
-      FilledButton.tonalIcon(
-        key: const ValueKey('open-ten-packs'),
-        onPressed: _openingPack || s.coins < s.tenPackPrice
-            ? null
-            : () => _openPack(ten: true),
-        icon: const Icon(Icons.style_rounded),
-        label: Text('Abrir 10 sobres · ${s.tenPackPrice} monedas'),
-      ),
-      const SizedBox(height: 6),
-      const Text(
-        '10 cartas del volumen elegido · precios progresivos habituales',
-        textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 12),
-      ),
-      const SizedBox(height: 16),
-      FilledButton.icon(
-        key: const ValueKey('open-celestial-pack'),
-        style: FilledButton.styleFrom(
-          backgroundColor: const Color(0xff422b80),
-          foregroundColor: const Color(0xffd7fff5),
-        ),
-        onPressed: _openingPack || s.coins < GameStore.celestialPackPrice
-            ? null
-            : () => _openPack(celestial: true),
-        icon: const Icon(Icons.auto_awesome),
-        label: const Text('Sobre celestial · 5.000 monedas'),
-      ),
-      const SizedBox(height: 6),
-      const Text(
-        '1 celestial garantizada del volumen elegido. Puede repetirse.\nNo cambia el precio diario ni la garantía legendaria de los sobres normales.',
-        textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 12, height: 1.5),
-      ),
-      const SizedBox(height: 16),
-      Text(
-        s.packPrice == 20
-            ? 'Tu primer sobre del día: 20 monedas'
-            : 'Cada sobre sube 5 monedas · máximo 70 · mañana vuelve a 20',
-        textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 12, color: green),
-      ),
-      Text(
-        'Legendaria o superior en ${25 - s.packsSinceLegendary} aperturas como máximo.\n7 rarezas · Celestial: 1% por sobre\nClásica, Foil plateada y Foil dorada',
-        textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-      ),
-      Text(
-        s.coins < s.packPrice
-            ? 'Te faltan ${s.packPrice - s.coins} monedas. ¡Consíguelas jugando!'
-            : '${cardsForCollection(_selectedPackVolume == 0 ? anniversaryCollectionId : anniversaryCollectionV2Id).length} cartas · las celestiales tienen un 1% por sobre.\nLas repetidas se conservan en tu colección.',
-        textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 12, height: 1.6),
-      ),
-    ],
+          Text('Turno de $_packCatName', textAlign: TextAlign.center),
+          const SizedBox(height: 8),
+          FilledButton.icon(
+            onPressed: s.coins < s.packPrice || _openingPack ? null : _openPack,
+            icon: Icon(_openingPack ? Icons.auto_awesome : Icons.card_giftcard),
+            label: Text(
+              _openingPack
+                  ? '¡Brillando tu sorpresa…!'
+                  : 'Abrir sobre · ${s.packPrice} monedas',
+            ),
+          ),
+          if (s.coins < s.packPrice && !_openingPack)
+            Text(
+              'Te faltan ${s.packPrice - s.coins} monedas',
+              textAlign: TextAlign.center,
+            ),
+          const SizedBox(height: 14),
+          _PackOffer(
+            buyKey: const ValueKey('open-ten-packs'),
+            title: 'Lote de 10',
+            icon: Icons.style_rounded,
+            description:
+                'Diez cartas de este volumen. Puedes verlas juntas al abrir.',
+            label: 'Abrir 10 sobres · ${s.tenPackPrice} monedas',
+            cost: s.tenPackPrice,
+            coins: s.coins,
+            busy: _openingPack,
+            onBuy: () => _openPack(ten: true),
+          ),
+          const SizedBox(height: 8),
+          _PackOffer(
+            buyKey: const ValueKey('open-celestial-pack'),
+            title: 'Edición celestial',
+            icon: Icons.auto_awesome_rounded,
+            description:
+                'Una celestial garantizada de este volumen. Puede repetirse.',
+            label: 'Sobre celestial · 5.000 monedas',
+            cost: GameStore.celestialPackPrice,
+            coins: s.coins,
+            busy: _openingPack,
+            celestial: true,
+            onBuy: () => _openPack(celestial: true),
+          ),
+          ExpansionTile(
+            key: const PageStorageKey('pack-price-details'),
+            tilePadding: const EdgeInsets.symmetric(horizontal: 4),
+            title: const Text('Precios y probabilidades'),
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+                child: Text(
+                  'El primer sobre cuesta 20 monedas. Cada apertura sube el precio en 5, hasta 70. Mañana vuelve a 20. El lote suma los diez precios consecutivos.\n\n'
+                  'Celestial: 1 % por sobre normal. Legendaria o superior en ${25 - s.packsSinceLegendary} aperturas como máximo. El sobre celestial especial conserva tu garantía y tu precio diario.',
+                  style: const TextStyle(height: 1.45),
+                ),
+              ),
+            ],
+          ),
+        ],
+      );
+      return ListView(
+        key: const PageStorageKey('packs-scroll'),
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+        children: [
+          if (wide)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: stage),
+                const SizedBox(width: 32),
+                Expanded(child: actions),
+              ],
+            )
+          else
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [stage, actions],
+            ),
+        ],
+      );
+    },
   );
   Future<void> _viewCardVariants(int id) async {
     final variants = s.variantsFor(id);
@@ -1705,8 +1694,12 @@ class _RinconHomeState extends State<RinconHome>
             : 'Momazos Vol. 1',
         teal: _selectedCollection == anniversaryCollectionV2Id,
         cardIds: ids,
+        focusCard: _albumFocus,
         ownedIds: s.cards.keys.toSet(),
-        onClose: () => setState(() => _selectedCollection = null),
+        onClose: () => setState(() {
+          _selectedCollection = null;
+          _albumFocus = null;
+        }),
         cardBuilder: (id, companions, active) =>
             _collectionCard(id, companions, animate: active),
       );
@@ -1739,7 +1732,7 @@ class _RinconHomeState extends State<RinconHome>
         final owned =
             (s.cards.containsKey(b) ? 1 : 0) - (s.cards.containsKey(a) ? 1 : 0);
         if (owned != 0) return owned;
-        return switch (_collectionSort) {
+        final result = switch (_collectionSort) {
           _CollectionSort.rarity =>
             (s.rarities[b] ?? CardRarity.common).rank.compareTo(
               (s.rarities[a] ?? CardRarity.common).rank,
@@ -1751,16 +1744,9 @@ class _RinconHomeState extends State<RinconHome>
             s.cards[a] ?? 0,
           ),
         };
+        return result == 0 ? a.compareTo(b) : result;
       });
     final playfulOwned = order.where(s.cards.containsKey).toList();
-    if (_collectionShuffle > 0 && playfulOwned.length > 1) {
-      final a = _collectionShuffle % playfulOwned.length;
-      final b = (a + 1) % playfulOwned.length;
-      final positionA = order.indexOf(playfulOwned[a]);
-      final positionB = order.indexOf(playfulOwned[b]);
-      order[positionA] = playfulOwned[b];
-      order[positionB] = playfulOwned[a];
-    }
     return CustomScrollView(
       key: const PageStorageKey("collection-scroll"),
       slivers: [
@@ -1768,23 +1754,6 @@ class _RinconHomeState extends State<RinconHome>
           padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
           sliver: SliverList.list(
             children: [
-              Align(
-                alignment: Alignment.centerLeft,
-                child: OutlinedButton.icon(
-                  onPressed: () async {
-                    if (Backend.uid == null) await _activateCloud();
-                    if (Backend.uid == null || !mounted) return;
-                    await Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) => CardTradeScreen(store: s),
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.swap_horiz_rounded),
-                  label: const Text('Intercambiar cartas'),
-                ),
-              ),
               const Text(
                 'Nuestros tesoros',
                 style: TextStyle(
@@ -1826,12 +1795,7 @@ class _RinconHomeState extends State<RinconHome>
                           _selectedCollection = volumeSelected
                               ? null
                               : volumeId;
-                          if (!volumeSelected) {
-                            _collectionOwnedOnly = false;
-                            _collectionRarity = null;
-                            _collectionQuery = '';
-                            _collectionSearch.clear();
-                          }
+                          _albumFocus = null;
                         }),
                         borderRadius: BorderRadius.circular(22),
                         child: AnimatedContainer(
@@ -2012,101 +1976,158 @@ class _RinconHomeState extends State<RinconHome>
                 ),
               ],
               const SizedBox(height: 12),
-              TextField(
-                controller: _collectionSearch,
-                decoration: InputDecoration(
-                  hintText: 'Buscar entre tus cartas',
-                  prefixIcon: const Icon(Icons.search),
-                  suffixIcon: _collectionQuery.isEmpty
-                      ? null
-                      : IconButton(
-                          tooltip: 'Limpiar búsqueda',
-                          onPressed: () {
-                            _collectionSearch.clear();
-                            setState(() => _collectionQuery = '');
-                          },
-                          icon: const Icon(Icons.close),
-                        ),
-                  filled: true,
-                  fillColor: Colors.white,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    borderSide: const BorderSide(color: Color(0xffded5c6)),
+              if (s.lastOpenedCardId case final int id
+                  when s.cards.containsKey(id))
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: SizedBox(
+                    width: 46,
+                    child: CardMedia(cardId: id, thumbnail: true),
+                  ),
+                  title: const Text('Última carta obtenida'),
+                  subtitle: Text(cardName(id)),
+                  trailing: const Icon(Icons.menu_book),
+                  onTap: () => _openRewardAlbum(
+                    s.cardCollections[id] ?? anniversaryCollectionId,
+                    id,
                   ),
                 ),
-                onChanged: (value) => setState(() => _collectionQuery = value),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 7,
-                runSpacing: 7,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  ChoiceChip(
-                    label: const Text('Todas'),
-                    selected: _collectionRarity == null,
-                    onSelected: (_) => setState(() => _collectionRarity = null),
-                  ),
-                  for (final rarity in CardRarity.values)
-                    ChoiceChip(
-                      avatar: Icon(
-                        Icons.auto_awesome,
-                        size: 16,
-                        color: rarityColor(rarity),
-                      ),
-                      label: Text('${rarity.label} ${rarityCounts[rarity]}'),
-                      selected: _collectionRarity == rarity,
-                      onSelected: (_) =>
-                          setState(() => _collectionRarity = rarity),
-                    ),
-                  FilterChip(
-                    label: const Text('Descubiertas'),
-                    selected: _collectionOwnedOnly,
-                    onSelected: (value) =>
-                        setState(() => _collectionOwnedOnly = value),
-                  ),
-                  DropdownButton<_CollectionSort>(
-                    value: _collectionSort,
-                    borderRadius: BorderRadius.circular(14),
-                    onChanged: (value) {
-                      if (value != null) {
-                        setState(() => _collectionSort = value);
-                      }
+              if (s.cards.isNotEmpty)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      if (Backend.uid == null) await _activateCloud();
+                      if (Backend.uid == null || !mounted) return;
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => CardTradeScreen(store: s),
+                        ),
+                      );
                     },
-                    items: const [
-                      DropdownMenuItem(
-                        value: _CollectionSort.rarity,
-                        child: Text('Orden: calidad'),
+                    icon: const Icon(Icons.swap_horiz_rounded),
+                    label: const Text('Intercambiar cartas'),
+                  ),
+                ),
+              if (s.cards.isEmpty)
+                FilledButton.icon(
+                  onPressed: () => _selectPage(1),
+                  icon: const Icon(Icons.card_giftcard),
+                  label: const Text('Conseguir mi primera carta'),
+                )
+              else ...[
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: () =>
+                        setState(() => _filtersOpen = !_filtersOpen),
+                    icon: Icon(_filtersOpen ? Icons.expand_less : Icons.tune),
+                    label: Text(
+                      _filtersOpen ? 'Ocultar filtros' : 'Filtrar cartas',
+                    ),
+                  ),
+                ),
+                if (_filtersOpen) ...[
+                  TextField(
+                    controller: _collectionSearch,
+                    decoration: InputDecoration(
+                      hintText: 'Buscar entre tus cartas',
+                      prefixIcon: const Icon(Icons.search),
+                      suffixIcon: _collectionQuery.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: 'Limpiar búsqueda',
+                              onPressed: () {
+                                _collectionSearch.clear();
+                                setState(() => _collectionQuery = '');
+                              },
+                              icon: const Icon(Icons.close),
+                            ),
+                      filled: true,
+                      fillColor: Colors.white,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: const BorderSide(color: Color(0xffded5c6)),
                       ),
-                      DropdownMenuItem(
-                        value: _CollectionSort.name,
-                        child: Text('Orden: nombre'),
+                    ),
+                    onChanged: (value) =>
+                        setState(() => _collectionQuery = value),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 7,
+                    runSpacing: 7,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('Todas'),
+                        selected: _collectionRarity == null,
+                        onSelected: (_) =>
+                            setState(() => _collectionRarity = null),
                       ),
-                      DropdownMenuItem(
-                        value: _CollectionSort.copies,
-                        child: Text('Orden: copias'),
+                      for (final rarity in CardRarity.values)
+                        ChoiceChip(
+                          avatar: Icon(
+                            Icons.auto_awesome,
+                            size: 16,
+                            color: rarityColor(rarity),
+                          ),
+                          label: Text(
+                            '${rarity.label} ${rarityCounts[rarity]}',
+                          ),
+                          selected: _collectionRarity == rarity,
+                          onSelected: (_) =>
+                              setState(() => _collectionRarity = rarity),
+                        ),
+                      FilterChip(
+                        label: const Text('Descubiertas'),
+                        selected: _collectionOwnedOnly,
+                        onSelected: (value) =>
+                            setState(() => _collectionOwnedOnly = value),
+                      ),
+                      DropdownButton<_CollectionSort>(
+                        value: _collectionSort,
+                        borderRadius: BorderRadius.circular(14),
+                        onChanged: (value) {
+                          if (value != null) {
+                            setState(() => _collectionSort = value);
+                          }
+                        },
+                        items: const [
+                          DropdownMenuItem(
+                            value: _CollectionSort.rarity,
+                            child: Text('Orden: calidad'),
+                          ),
+                          DropdownMenuItem(
+                            value: _CollectionSort.name,
+                            child: Text('Orden: nombre'),
+                          ),
+                          DropdownMenuItem(
+                            value: _CollectionSort.copies,
+                            child: Text('Orden: copias'),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        '${order.length} resultados',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xff69776d),
+                        ),
                       ),
                     ],
                   ),
-                  Text(
-                    '${order.length} resultados',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xff69776d),
-                    ),
-                  ),
+                  const SizedBox(height: 12),
                 ],
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'Tus dos compañeros juegan con las cartas 🐾',
-                style: TextStyle(color: ink, fontSize: 12),
-              ),
+              ],
               const SizedBox(height: 24),
             ],
           ),
         ),
-        if (order.isEmpty)
+        if (s.cards.isEmpty)
+          const SliverToBoxAdapter(child: SizedBox.shrink())
+        else if (order.isEmpty)
           SliverToBoxAdapter(
             child: const Padding(
               padding: EdgeInsets.symmetric(vertical: 48),
@@ -2188,7 +2209,7 @@ class _RinconHomeState extends State<RinconHome>
         note.text = result;
         edited = note;
       }
-      s.saveNote(edited);
+      s.saveNote(edited, fields: note == null ? null : {'body'});
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => _blocKey.currentState?.focus(edited),
       );
@@ -2288,7 +2309,11 @@ class _RinconHomeState extends State<RinconHome>
         note.imageBase64 = base64Encode(bytes);
         note.mediaKind = 'drawing';
       });
-      await s.saveNote(note, waitForSync: false);
+      await s.saveNote(
+        note,
+        waitForSync: false,
+        fields: {'mediaKind', 'mediaPath'},
+      );
       _blocKey.currentState?.focus(note);
     }
   }
@@ -2465,6 +2490,89 @@ class _CollectionCatPlayState extends State<_CollectionCatPlay>
       );
     },
   );
+}
+
+class _PackOffer extends StatelessWidget {
+  const _PackOffer({
+    required this.buyKey,
+    required this.title,
+    required this.icon,
+    required this.description,
+    required this.label,
+    required this.cost,
+    required this.coins,
+    required this.busy,
+    required this.onBuy,
+    this.celestial = false,
+  });
+  final Key buyKey;
+  final String title, description, label;
+  final IconData icon;
+  final int cost, coins;
+  final bool busy, celestial;
+  final VoidCallback onBuy;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = celestial
+        ? const Color(0xff58417f)
+        : const Color(0xff365e51);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: celestial ? const Color(0xfff4eefa) : const Color(0xffedf4ed),
+        border: Border.all(color: accent.withValues(alpha: .23)),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(icon, color: accent),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      color: accent,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              description,
+              style: const TextStyle(color: Color(0xff434b47), height: 1.35),
+            ),
+            const SizedBox(height: 8),
+            FilledButton(
+              key: buyKey,
+              onPressed: busy || coins < cost ? null : onBuy,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 48),
+                backgroundColor: accent,
+              ),
+              child: Text(label, textAlign: TextAlign.center),
+            ),
+            if (cost > coins && !busy)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'Te faltan ${cost - coins} monedas',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: accent, fontWeight: FontWeight.w600),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _PackCarouselArrow extends StatelessWidget {
@@ -3816,16 +3924,23 @@ class _RarityFrameState extends State<_RarityFrame>
         milliseconds: widget.rarity == CardRarity.legendary ? 6500 : 8000,
       ),
     );
-    if ((widget.rarity != CardRarity.common || widget.forceShine) &&
-        !widget.locked) {
-      _shine.repeat();
-    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncShine();
   }
 
   @override
   void didUpdateWidget(covariant _RarityFrame oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _syncShine();
+  }
+
+  void _syncShine() {
     final shouldShine =
+        !MediaQuery.disableAnimationsOf(context) &&
         (widget.rarity != CardRarity.common || widget.forceShine) &&
         !widget.locked;
     if (shouldShine && !_shine.isAnimating) _shine.repeat();
@@ -4017,7 +4132,8 @@ class _RarityBurstPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _RarityBurstPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _RarityBurstPainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.rarity != rarity;
 }
 
 class _FoilArt extends StatefulWidget {
@@ -4036,9 +4152,23 @@ class _FoilArtState extends State<_FoilArt>
     duration: const Duration(seconds: 7),
   );
   @override
-  void initState() {
-    super.initState();
-    if (widget.finish != CardFinish.normal) _shine.repeat();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncShine();
+  }
+
+  @override
+  void didUpdateWidget(covariant _FoilArt oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncShine();
+  }
+
+  void _syncShine() {
+    final shine =
+        widget.finish != CardFinish.normal &&
+        !MediaQuery.disableAnimationsOf(context);
+    if (shine && !_shine.isAnimating) _shine.repeat();
+    if (!shine && _shine.isAnimating) _shine.stop();
   }
 
   @override
@@ -4050,12 +4180,13 @@ class _FoilArtState extends State<_FoilArt>
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: _shine,
-    builder: (context, _) => ClipRRect(
+    child: _CardArt(cardId: widget.cardId, imageKey: widget.imageKey),
+    builder: (context, art) => ClipRRect(
       borderRadius: BorderRadius.circular(12),
       child: Stack(
         fit: StackFit.expand,
         children: [
-          _CardArt(cardId: widget.cardId, imageKey: widget.imageKey),
+          art!,
           if (widget.finish != CardFinish.normal) ...[
             IgnorePointer(
               child: DecoratedBox(
@@ -4324,11 +4455,26 @@ class _InspectCardDialogState extends State<_InspectCardDialog>
               _tilt = .16 * math.sin(_auto.value * math.pi * 2);
             }),
           );
-    _scheduleSpin();
+  }
+
+  bool? _reduceSpin;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    if (_reduceSpin == reduced) return;
+    _reduceSpin = reduced;
+    if (reduced) {
+      _pauseSpin();
+    } else if (!_arBusy) {
+      _scheduleSpin();
+    }
   }
 
   void _scheduleSpin() {
     _idle?.cancel();
+    if (_reduceSpin == true) return;
     _idle = Timer(const Duration(seconds: 5), () {
       if (!mounted) return;
       _spinBase = _turn;
@@ -4904,10 +5050,14 @@ class _CardRevealDialogState extends State<CardRevealDialog>
     });
   }
 
-  void _resetTilt() => setState(() {
-    _pointerX = 0;
-    _pointerY = 0;
-  });
+  void _resetTilt() {
+    if (_pointerX == 0 && _pointerY == 0) return;
+    setState(() {
+      _pointerX = 0;
+      _pointerY = 0;
+    });
+  }
+
   int get cardId => widget.cardId;
   int get copies => widget.copies;
   int get total => widget.total;
@@ -4920,9 +5070,11 @@ class _CardRevealDialogState extends State<CardRevealDialog>
       secondary: const Color(0xff49317b),
       accent: Color.lerp(cardColor(cardId), Colors.white, .48)!,
     );
-    CardPaletteExtractor.load(cardId, cardColor(cardId)).then((palette) {
-      if (mounted) setState(() => _palette = palette);
-    });
+    if (widget.rarity != CardRarity.celestial) {
+      CardPaletteExtractor.load(cardId, cardColor(cardId)).then((palette) {
+        if (mounted) setState(() => _palette = palette);
+      });
+    }
     _foil = AnimationController(
       vsync: this,
       duration: Duration(
@@ -4932,7 +5084,18 @@ class _CardRevealDialogState extends State<CardRevealDialog>
             ? 8200
             : 9400,
       ),
-    )..repeat();
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context) ||
+        widget.rarity == CardRarity.celestial) {
+      _foil.stop();
+    } else if (!_foil.isAnimating) {
+      _foil.repeat();
+    }
   }
 
   @override
@@ -4943,7 +5106,7 @@ class _CardRevealDialogState extends State<CardRevealDialog>
 
   @override
   Widget build(BuildContext context) {
-    final milestone = total == 1 || total == 6 || total == 9 ? '+$total' : '+1';
+    final reduced = MediaQuery.disableAnimationsOf(context);
     if (widget.rarity == CardRarity.celestial) {
       return CelestialRevealDialog(
         cardId: cardId,
@@ -4957,44 +5120,31 @@ class _CardRevealDialogState extends State<CardRevealDialog>
     return Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.all(18),
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(begin: -math.pi / 2, end: 0),
-        duration: Duration(milliseconds: 700 + widget.rarity.rank * 230),
-        curve: widget.rarity.rank >= 3 ? Curves.elasticOut : Curves.easeOutBack,
-        builder: (context, angle, child) {
-          final turn = angle.abs() < .15 ? 0.0 : angle;
-          return Transform(
-            transform: Matrix4.identity()
-              ..setEntry(3, 2, .0015)
-              ..rotateY(turn),
-            alignment: Alignment.center,
-            child: child,
-          );
-        },
-        child: Container(
-          width: 340,
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [Color(0xff49277c), Color(0xff201447)],
-            ),
-            borderRadius: BorderRadius.circular(27),
-            border: Border.all(color: const Color(0xffffdf78), width: 2),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0xbb9f39ff),
-                blurRadius: 35,
-                spreadRadius: 3,
-              ),
-            ],
+      child: Container(
+        width: 340,
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xff49277c), Color(0xff201447)],
           ),
+          borderRadius: BorderRadius.circular(27),
+          border: Border.all(color: const Color(0xffffdf78), width: 2),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0xbb9f39ff),
+              blurRadius: 35,
+              spreadRadius: 3,
+            ),
+          ],
+        ),
+        child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                '✦ ¡${widget.rarity.label.toUpperCase()}! ✦',
+                '¡${widget.rarity.label.toUpperCase()}!',
                 style: TextStyle(
                   color: rarityColor(widget.rarity),
                   fontWeight: FontWeight.w900,
@@ -5022,177 +5172,192 @@ class _CardRevealDialogState extends State<CardRevealDialog>
                     showLabel: false,
                   ),
                   const SizedBox(width: 6),
-                  Text(
-                    'La abrió ${widget.opener == CatKind.lady ? 'Lady' : 'Maru'}',
-                    style: const TextStyle(
-                      color: Color(0xffffedbe),
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12,
+                  Flexible(
+                    child: Text(
+                      textAlign: TextAlign.center,
+                      'La abrió ${widget.opener == CatKind.lady ? 'Lady' : 'Maru'}',
+                      style: const TextStyle(
+                        color: Color(0xffffedbe),
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12,
+                      ),
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 10),
-              MouseRegion(
-                onHover: (event) => _tiltCard(event.localPosition),
-                onExit: (_) => _resetTilt(),
-                child: Listener(
-                  onPointerMove: (event) => _tiltCard(event.localPosition),
-                  onPointerUp: (_) => _resetTilt(),
-                  child: AnimatedBuilder(
-                    animation: _foil,
-                    builder: (context, child) {
-                      final orbit = _foil.value * math.pi * 2;
-                      final breathe = 1 + math.sin(orbit - math.pi / 2) * .018;
-                      final float = math.sin(orbit * 2) * 3;
-                      return Transform(
-                        alignment: Alignment.center,
-                        transform: Matrix4.identity()
-                          ..setEntry(3, 2, .0018)
-                          ..translateByDouble(0, float, 0, 1)
-                          ..scaleByDouble(breathe, breathe, breathe, 1)
-                          ..rotateX(_pointerX + math.sin(orbit) * .05)
-                          ..rotateY(_pointerY + math.cos(orbit) * .085)
-                          ..rotateZ(math.sin(orbit * 2 + .8) * .018),
-                        child: child,
-                      );
-                    },
-                    child: _RarityFrame(
-                      rarity: widget.rarity,
-                      child: Container(
-                        width: 210,
-                        height: 265,
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              _palette.accent,
-                              _palette.primary,
-                              _palette.secondary,
+              _RewardTurn(
+                reduced: reduced,
+                rarity: widget.rarity,
+                volume: widget.collectionId,
+                child: MouseRegion(
+                  onHover: reduced
+                      ? null
+                      : (event) => _tiltCard(event.localPosition),
+                  onExit: (_) => _resetTilt(),
+                  child: Listener(
+                    onPointerMove: reduced
+                        ? null
+                        : (event) => _tiltCard(event.localPosition),
+                    onPointerCancel: (_) => _resetTilt(),
+                    onPointerUp: (_) => _resetTilt(),
+                    child: AnimatedBuilder(
+                      animation: _foil,
+                      builder: (context, child) {
+                        if (reduced) return child!;
+                        final orbit = _foil.value * math.pi * 2;
+                        final breathe =
+                            1 + math.sin(orbit - math.pi / 2) * .018;
+                        final float = math.sin(orbit * 2) * 3;
+                        return Transform(
+                          alignment: Alignment.center,
+                          transform: Matrix4.identity()
+                            ..setEntry(3, 2, .0018)
+                            ..translateByDouble(0, float, 0, 1)
+                            ..scaleByDouble(breathe, breathe, breathe, 1)
+                            ..rotateX(_pointerX + math.sin(orbit) * .05)
+                            ..rotateY(_pointerY + math.cos(orbit) * .085)
+                            ..rotateZ(math.sin(orbit * 2 + .8) * .018),
+                          child: child,
+                        );
+                      },
+                      child: _RarityFrame(
+                        rarity: widget.rarity,
+                        child: Container(
+                          width: 210,
+                          constraints: const BoxConstraints(minHeight: 265),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                _palette.accent,
+                                _palette.primary,
+                                _palette.secondary,
+                              ],
+                            ),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: rarityColor(widget.rarity),
+                              width: 3,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: _palette.accent.withValues(alpha: .65),
+                                blurRadius: 25,
+                                spreadRadius: 1,
+                              ),
+                              const BoxShadow(
+                                color: Color(0xff21123e),
+                                blurRadius: 9,
+                                offset: Offset(0, 8),
+                              ),
                             ],
                           ),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                            color: rarityColor(widget.rarity),
-                            width: 3,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: _palette.accent.withValues(alpha: .65),
-                              blurRadius: 25,
-                              spreadRadius: 1,
-                            ),
-                            const BoxShadow(
-                              color: Color(0xff21123e),
-                              blurRadius: 9,
-                              offset: Offset(0, 8),
-                            ),
-                          ],
-                        ),
-                        child: Stack(
-                          children: [
-                            Positioned.fill(
-                              child: AnimatedBuilder(
-                                animation: _foil,
-                                builder: (context, _) => Stack(
-                                  fit: StackFit.expand,
+                          child: Stack(
+                            children: [
+                              Positioned.fill(
+                                child: AnimatedBuilder(
+                                  animation: _foil,
+                                  builder: (context, _) => Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      CustomPaint(
+                                        painter: HoloPatternPainter(
+                                          progress: _foil.value,
+                                        ),
+                                      ),
+                                      CustomPaint(
+                                        painter: _RevealSparklePainter(
+                                          progress: _foil.value,
+                                          color: rarityColor(widget.rarity),
+                                        ),
+                                      ),
+                                      CustomPaint(
+                                        painter: _RarityBurstPainter(
+                                          progress: _foil.value,
+                                          rarity: widget.rarity,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              Center(
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
-                                    CustomPaint(
-                                      painter: HoloPatternPainter(
-                                        progress: _foil.value,
+                                    SizedBox(
+                                      height: 172,
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                        ),
+                                        child: _FoilArt(
+                                          cardId: cardId,
+                                          finish: widget.finish,
+                                        ),
                                       ),
                                     ),
-                                    CustomPaint(
-                                      painter: _RevealSparklePainter(
-                                        progress: _foil.value,
-                                        color: rarityColor(widget.rarity),
+                                    const SizedBox(height: 8),
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                      ),
+                                      child: Text(
+                                        cardName(cardId),
+                                        textAlign: TextAlign.center,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w900,
+                                          shadows: [
+                                            Shadow(
+                                              color: Color(0xff321453),
+                                              blurRadius: 8,
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
-                                    CustomPaint(
-                                      painter: _RarityBurstPainter(
-                                        progress: _foil.value,
-                                        rarity: widget.rarity,
+                                    const SizedBox(height: 10),
+                                    Text(
+                                      'SOBRE SORPRESA · ${widget.collectionId == anniversaryCollectionV2Id ? 'VOL. 02' : 'VOL. 01'}',
+                                      style: const TextStyle(
+                                        color: Color(0xfffff0bf),
+                                        fontSize: 8,
+                                        letterSpacing: 1.2,
+                                        fontWeight: FontWeight.w900,
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
-                            ),
-                            Center(
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  SizedBox(
-                                    height: 172,
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                      ),
-                                      child: _FoilArt(
-                                        cardId: cardId,
-                                        finish: widget.finish,
-                                      ),
-                                    ),
+                              Positioned(
+                                right: 9,
+                                top: 9,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 5,
                                   ),
-                                  const SizedBox(height: 8),
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                    ),
-                                    child: Text(
-                                      cardName(cardId),
-                                      textAlign: TextAlign.center,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w900,
-                                        shadows: [
-                                          Shadow(
-                                            color: Color(0xff321453),
-                                            blurRadius: 8,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xff3a206d),
+                                    borderRadius: BorderRadius.circular(18),
                                   ),
-                                  const SizedBox(height: 10),
-                                  Text(
-                                    'SOBRE SORPRESA · ${widget.collectionId == anniversaryCollectionV2Id ? 'VOL. 02' : 'VOL. 01'}',
+                                  child: Text(
+                                    '×$copies',
                                     style: const TextStyle(
-                                      color: Color(0xfffff0bf),
-                                      fontSize: 8,
-                                      letterSpacing: 1.2,
+                                      color: Colors.white,
                                       fontWeight: FontWeight.w900,
                                     ),
                                   ),
-                                ],
-                              ),
-                            ),
-                            Positioned(
-                              right: 9,
-                              top: 9,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 9,
-                                  vertical: 5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xff3a206d),
-                                  borderRadius: BorderRadius.circular(18),
-                                ),
-                                child: Text(
-                                  '×$copies',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w900,
-                                  ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -5201,7 +5366,9 @@ class _CardRevealDialogState extends State<CardRevealDialog>
               ),
               const SizedBox(height: 17),
               Text(
-                '$milestone CARTA${total == 1 ? '' : 'S'} ${total == 6 || total == 9 ? 'EN LA COLECCIÓN' : 'A LA COLECCIÓN'}',
+                copies == 1
+                    ? 'Nueva en tu colección'
+                    : 'Copia $copies en tu colección',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   color: Color(0xffffefb0),
@@ -5231,11 +5398,16 @@ class _CardRevealDialogState extends State<CardRevealDialog>
                   backgroundColor: const Color(0xffffdc70),
                   foregroundColor: const Color(0xff452278),
                 ),
-                onPressed: () => Navigator.pop(context),
+                onPressed: () => Navigator.pop(
+                  context,
+                  widget.queuePosition == null
+                      ? PackDestination.album
+                      : PackDestination.next,
+                ),
                 icon: const Icon(Icons.auto_awesome),
                 label: Text(
                   widget.queuePosition == null
-                      ? 'A LA COLECCIÓN'
+                      ? 'Ver en el álbum'
                       : 'SIGUIENTE · ${widget.queuePosition}/${widget.queueCount}',
                   style: TextStyle(
                     fontWeight: FontWeight.w900,
@@ -5243,10 +5415,89 @@ class _CardRevealDialogState extends State<CardRevealDialog>
                   ),
                 ),
               ),
+              TextButton(
+                onPressed: () => Navigator.pop(
+                  context,
+                  widget.queuePosition == null
+                      ? PackDestination.stay
+                      : PackDestination.summary,
+                ),
+                child: Text(
+                  widget.queuePosition == null
+                      ? 'Seguir abriendo'
+                      : 'Ver las ${widget.queueCount}',
+                  style: const TextStyle(color: Colors.white),
+                ),
+              ),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The artwork turns over while the reward actions stay still and tappable.
+class _RewardTurn extends StatelessWidget {
+  const _RewardTurn({
+    required this.reduced,
+    required this.rarity,
+    required this.volume,
+    required this.child,
+  });
+  final bool reduced;
+  final CardRarity rarity;
+  final String volume;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    if (reduced) return child;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: Duration(milliseconds: 630 + rarity.rank * 65),
+      curve: Curves.easeInOutCubic,
+      child: child,
+      builder: (context, t, front) {
+        final back = t < .5;
+        return Transform.translate(
+          offset: Offset(0, (1 - t) * 12),
+          child: Transform.scale(
+            scaleX: math.cos(t * math.pi).abs().clamp(.025, 1.0),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Opacity(opacity: back ? 0 : 1, child: front!),
+                if (back)
+                  Positioned.fill(
+                    child: ExcludeSemantics(
+                      child: DecoratedBox(
+                        key: const ValueKey('reward-card-back'),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              volume == anniversaryCollectionV2Id
+                                  ? const Color(0xff266e72)
+                                  : const Color(0xff794486),
+                              const Color(0xff282449),
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: const Color(0xffead19a),
+                            width: 2,
+                          ),
+                        ),
+                        child: const Center(child: PackPaw(size: 56)),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

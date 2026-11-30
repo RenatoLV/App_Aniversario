@@ -7,15 +7,6 @@ class BlocPeople {
       Backend.db.collection('user_directory');
   static CollectionReference<Map<String, dynamic>> get requests =>
       Backend.db.collection('bloc_requests');
-  static Future<void> publish(String name) async {
-    if (Backend.uid == null) return;
-    await directory.doc(Backend.uid).set({
-      'name': name,
-      'nameKey': name.toLowerCase().trim(),
-      'lastSeen': FieldValue.serverTimestamp(),
-    });
-  }
-
   static Stream<QuerySnapshot<Map<String, dynamic>>> people(String prefix) {
     var query = directory.orderBy('nameKey');
     final key = prefix.toLowerCase().trim();
@@ -29,6 +20,8 @@ class BlocPeople {
     final id = '${target}_${Backend.uid}';
     final previous = await requests
         .where('fromUid', isEqualTo: Backend.uid)
+        .where(FieldPath.documentId, isEqualTo: id)
+        .limit(1)
         .get();
     final existing = previous.docs.where((d) => d.id == id);
     if (existing.isNotEmpty) {
@@ -50,10 +43,15 @@ class BlocPeople {
     });
   }
 
-  static Stream<QuerySnapshot<Map<String, dynamic>>> inbox() =>
-      requests.where('toUid', isEqualTo: Backend.uid).snapshots();
-  static Stream<QuerySnapshot<Map<String, dynamic>>> sent() =>
-      requests.where('fromUid', isEqualTo: Backend.uid).snapshots();
+  static Stream<QuerySnapshot<Map<String, dynamic>>> history({
+    required bool incoming,
+    required int limit,
+  }) => requests
+      .where(incoming ? 'toUid' : 'fromUid', isEqualTo: Backend.uid)
+      .orderBy('updatedAt', descending: true)
+      .limit(limit)
+      .snapshots();
+
   static Future<void> respond(String id, bool accept) async {
     String? room;
     if (accept) {
@@ -84,6 +82,23 @@ class BlocPeopleSheet extends StatefulWidget {
 
 class _BlocPeopleSheetState extends State<BlocPeopleSheet> {
   String search = '', message = '';
+  static const _pageSize = 30;
+  final _limits = {true: _pageSize, false: _pageSize};
+  late final _history = {
+    for (final incoming in [true, false])
+      incoming: BlocPeople.history(incoming: incoming, limit: _pageSize + 1),
+  };
+  void _loadOlder(bool incoming) {
+    setState(() {
+      final limit = _limits[incoming]! + _pageSize;
+      _limits[incoming] = limit;
+      _history[incoming] = BlocPeople.history(
+        incoming: incoming,
+        limit: limit + 1,
+      );
+    });
+  }
+
   bool busy = false;
   Future<void> act(Future<void> Function() task, String success) async {
     if (busy) return;
@@ -217,7 +232,7 @@ class _BlocPeopleSheetState extends State<BlocPeopleSheet> {
   Widget _requests({
     required bool incoming,
   }) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-    stream: incoming ? BlocPeople.inbox() : BlocPeople.sent(),
+    stream: _history[incoming],
     builder: (context, s) {
       if (s.hasError) {
         return const Center(
@@ -231,7 +246,7 @@ class _BlocPeopleSheetState extends State<BlocPeopleSheet> {
       }
       return ListView(
         children: [
-          for (final d in rows)
+          for (final d in rows.take(_limits[incoming]!))
             Builder(
               builder: (context) {
                 final data = d.data(), status = data['status'];
@@ -307,6 +322,11 @@ class _BlocPeopleSheetState extends State<BlocPeopleSheet> {
                   ),
                 );
               },
+            ),
+          if (rows.length > _limits[incoming]!)
+            TextButton(
+              onPressed: () => _loadOlder(incoming),
+              child: const Text('Ver solicitudes anteriores'),
             ),
         ],
       );

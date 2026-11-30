@@ -8,7 +8,7 @@ import 'cat_character.dart';
 class PackOpeningStage extends StatelessWidget {
   final Animation<double> animation;
   final int volume;
-  final bool opening;
+  final bool opening, celestial;
   final CatKind cat;
 
   const PackOpeningStage({
@@ -16,168 +16,183 @@ class PackOpeningStage extends StatelessWidget {
     required this.animation,
     required this.volume,
     required this.opening,
+    this.celestial = false,
     required this.cat,
   });
 
   @override
   Widget build(BuildContext context) {
     final papu = volume == 1;
-    final colors = papu
+    final colors = celestial
+        ? const [Color(0xff88ebda), Color(0xff405995), Color(0xff272448)]
+        : papu
         ? const [Color(0xff30c5b0), Color(0xff185d84), Color(0xff203563)]
         : const [Color(0xffea78ae), Color(0xff8852bb), Color(0xff382c73)];
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
     return Semantics(
       image: true,
+      excludeSemantics: true,
       label:
-          'Sobre Momazos volumen ${volume + 1}${opening ? ', abriendo' : ''}',
-      child: Center(
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: SizedBox(
-            key: const ValueKey('pack-stage'),
-            width: 340,
-            height: 370,
-            child: ClipRect(
-              child: AnimatedBuilder(
-                animation: animation,
-                child: RepaintBoundary(
-                  child: _PackFace(volume: volume, colors: colors),
-                ),
-                builder: (context, face) {
-                  final t = opening ? animation.value : 0.0;
-                  final tear = Curves.easeOutCubic.transform(
-                    ((t - .5) / .22).clamp(0.0, 1.0),
-                  );
-                  final rise = Curves.easeOutCubic.transform(
-                    ((t - .7) / .3).clamp(0.0, 1.0),
-                  );
-                  final pull = reducedMotion
-                      ? 0.0
-                      : t > .3 && t < .5
-                      ? math.sin((t - .3) * math.pi * 30) * 2
-                      : 0.0;
-                  final sealOffset = Offset(
-                    96 + pull - (reducedMotion ? 0 : tear * 14),
-                    76 - tear * 47,
-                  );
-                  final sealAngle = reducedMotion ? 0.0 : -tear * .12;
-                  return Stack(
-                    children: [
-                      Positioned.fill(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: RadialGradient(
-                              colors: [
-                                colors.first.withValues(
-                                  alpha: .18 + tear * .08,
-                                ),
-                                colors.first.withValues(alpha: 0),
-                              ],
-                              radius: .7,
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (opening && !reducedMotion)
+          'Sobre ${celestial ? 'celestial' : 'Momazos'} volumen ${volume + 1}${opening ? ', abriendo' : ''}',
+      child: MediaQuery.withNoTextScaling(
+        child: Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: SizedBox(
+              key: const ValueKey('pack-stage'),
+              width: 340,
+              height: 370,
+              child: ClipRect(
+                child: AnimatedBuilder(
+                  animation: animation,
+                  child: RepaintBoundary(
+                    child: _PackFace(
+                      volume: volume,
+                      colors: colors,
+                      celestial: celestial,
+                    ),
+                  ),
+                  builder: (context, face) {
+                    final t = opening ? animation.value : 0.0;
+                    final tear = Curves.easeOutCubic.transform(
+                      ((t - .5) / .22).clamp(0.0, 1.0),
+                    );
+                    final rise = Curves.easeOutCubic.transform(
+                      ((t - .7) / .3).clamp(0.0, 1.0),
+                    );
+                    final pull = reducedMotion
+                        ? 0.0
+                        : t > .3 && t < .5
+                        ? math.sin((t - .3) * math.pi * 30) * 2
+                        : 0.0;
+                    final sealOffset = Offset(
+                      96 + pull - (reducedMotion ? 0 : tear * 14),
+                      76 - tear * 47,
+                    );
+                    final sealAngle = reducedMotion ? 0.0 : -tear * .12;
+                    return Stack(
+                      children: [
                         Positioned.fill(
-                          child: CustomPaint(
-                            painter: _OpeningSparkles(t, colors.first),
-                          ),
-                        ),
-                      Positioned(
-                        left: 32,
-                        top: 100,
-                        child: Transform.rotate(
-                          angle: -.09,
-                          child: Container(
-                            width: 174,
-                            height: 232,
+                          child: DecoratedBox(
                             decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [colors.first, colors.last],
-                              ),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                color: const Color(0xffefd8aa),
-                                width: 1.5,
-                              ),
-                            ),
-                            child: const Center(
-                              child: PackPaw(
-                                size: 48,
-                                color: Color(0x55ffffff),
+                              gradient: RadialGradient(
+                                colors: [
+                                  colors.first.withValues(
+                                    alpha: .18 + tear * .08,
+                                  ),
+                                  colors.first.withValues(alpha: 0),
+                                ],
+                                radius: .7,
                               ),
                             ),
                           ),
                         ),
-                      ),
-                      if (opening)
+                        if (opening && !reducedMotion)
+                          Positioned.fill(
+                            child: CustomPaint(
+                              painter: _OpeningSparkles(t, colors.first),
+                            ),
+                          ),
                         Positioned(
-                          left: 148,
-                          top: 97 - rise * 86,
-                          child: Opacity(
-                            opacity: rise,
+                          left: 32,
+                          top: 100,
+                          child: Transform.rotate(
+                            angle: -.09,
                             child: Container(
-                              key: const ValueKey('pack-rising-card'),
-                              width: 112,
-                              height: 154,
+                              width: 174,
+                              height: 232,
                               decoration: BoxDecoration(
                                 gradient: LinearGradient(
-                                  colors: [
-                                    const Color(0xffffeab3),
-                                    colors.first,
-                                  ],
+                                  colors: [colors.first, colors.last],
                                 ),
-                                borderRadius: BorderRadius.circular(12),
+                                borderRadius: BorderRadius.circular(20),
                                 border: Border.all(
-                                  color: const Color(0xfffff6dd),
-                                  width: 3,
+                                  color: const Color(0xffefd8aa),
+                                  width: 1.5,
                                 ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: colors.first.withValues(alpha: .2),
-                                    blurRadius: 14,
-                                  ),
-                                ],
                               ),
-                              child: const Align(
-                                alignment: Alignment(0, -.6),
-                                child: PackPaw(size: 36),
+                              child: const Center(
+                                child: PackPaw(
+                                  size: 48,
+                                  color: Color(0x55ffffff),
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      Positioned(
-                        left: 96 + pull,
-                        top: 76 + rise * 5,
-                        width: 216,
-                        height: 270,
-                        child: face!,
-                      ),
-                      Positioned(
-                        left: sealOffset.dx,
-                        top: sealOffset.dy,
-                        child: Opacity(
-                          opacity: (1 - ((t - .74) / .12).clamp(0.0, 1.0)),
-                          child: Transform.rotate(
-                            alignment: Alignment.topLeft,
-                            angle: sealAngle,
-                            child: RepaintBoundary(
-                              child: ClipPath(
-                                clipper: const _SealClipper(),
-                                child: Container(
-                                  key: const ValueKey('pack-seal'),
-                                  width: 216,
-                                  height: 45,
-                                  color: colors.last,
-                                  alignment: Alignment.center,
-                                  child: const Text(
-                                    'SOBRE SORPRESA',
-                                    style: TextStyle(
-                                      color: Color(0xffffe8b1),
-                                      fontSize: 10,
-                                      letterSpacing: 2,
-                                      fontWeight: FontWeight.w700,
+                        if (opening)
+                          Positioned(
+                            left: 148,
+                            top: 97 - rise * 86,
+                            child: Opacity(
+                              opacity: rise,
+                              child: Container(
+                                key: const ValueKey('pack-rising-card'),
+                                width: 112,
+                                height: 154,
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: [
+                                      const Color(0xffffeab3),
+                                      colors.first,
+                                    ],
+                                  ),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: const Color(0xfffff6dd),
+                                    width: 3,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: colors.first.withValues(alpha: .2),
+                                      blurRadius: 14,
+                                    ),
+                                  ],
+                                ),
+                                child: const Align(
+                                  alignment: Alignment(0, -.6),
+                                  child: PackPaw(size: 36),
+                                ),
+                              ),
+                            ),
+                          ),
+                        Positioned(
+                          left: 96 + pull,
+                          top: 76 + rise * 5,
+                          width: 216,
+                          height: 270,
+                          child: CustomPaint(
+                            foregroundPainter: opening && !reducedMotion
+                                ? _WrapperLight(t)
+                                : null,
+                            child: face!,
+                          ),
+                        ),
+                        Positioned(
+                          left: sealOffset.dx,
+                          top: sealOffset.dy,
+                          child: Opacity(
+                            opacity: (1 - ((t - .74) / .12).clamp(0.0, 1.0)),
+                            child: Transform.rotate(
+                              alignment: Alignment.topLeft,
+                              angle: sealAngle,
+                              child: RepaintBoundary(
+                                child: ClipPath(
+                                  clipper: const _SealClipper(),
+                                  child: Container(
+                                    key: const ValueKey('pack-seal'),
+                                    width: 216,
+                                    height: 45,
+                                    color: colors.last,
+                                    alignment: Alignment.center,
+                                    child: const Text(
+                                      'SOBRE SORPRESA',
+                                      style: TextStyle(
+                                        color: Color(0xffffe8b1),
+                                        fontSize: 10,
+                                        letterSpacing: 2,
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -185,31 +200,31 @@ class PackOpeningStage extends StatelessWidget {
                             ),
                           ),
                         ),
-                      ),
-                      if (opening)
-                        Positioned.fill(
-                          child: IgnorePointer(
-                            child: CustomPaint(
-                              key: const ValueKey('pack-opening-cat'),
-                              painter: _OpeningCatChoreography(
-                                cat: cat,
-                                outfit: CatCareScope.outfitOf(context, cat),
-                                cleanliness: CatCareScope.cleanlinessOf(
-                                  context,
-                                  cat,
+                        if (opening)
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              child: CustomPaint(
+                                key: const ValueKey('pack-opening-cat'),
+                                painter: _OpeningCatChoreography(
+                                  cat: cat,
+                                  outfit: CatCareScope.outfitOf(context, cat),
+                                  cleanliness: CatCareScope.cleanlinessOf(
+                                    context,
+                                    cat,
+                                  ),
+                                  progress: t,
+                                  tear: tear,
+                                  sealOffset: sealOffset,
+                                  sealAngle: sealAngle,
+                                  reducedMotion: reducedMotion,
                                 ),
-                                progress: t,
-                                tear: tear,
-                                sealOffset: sealOffset,
-                                sealAngle: sealAngle,
-                                reducedMotion: reducedMotion,
                               ),
                             ),
                           ),
-                        ),
-                    ],
-                  );
-                },
+                      ],
+                    );
+                  },
+                ),
               ),
             ),
           ),
@@ -370,7 +385,12 @@ class _OpeningCatChoreography extends CustomPainter {
 class _PackFace extends StatelessWidget {
   final int volume;
   final List<Color> colors;
-  const _PackFace({required this.volume, required this.colors});
+  final bool celestial;
+  const _PackFace({
+    required this.volume,
+    required this.colors,
+    required this.celestial,
+  });
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
@@ -436,7 +456,11 @@ class _PackFace extends StatelessWidget {
                   const Spacer(),
                   const Divider(color: Color(0x55ffe8b1), height: 15),
                   Text(
-                    volume == 1 ? 'EDICIÓN PAPU' : 'EDICIÓN ANIVERSARIO',
+                    celestial
+                        ? 'EDICIÓN CELESTIAL'
+                        : volume == 1
+                        ? 'EDICIÓN PAPU'
+                        : 'EDICIÓN ANIVERSARIO',
                     style: const TextStyle(
                       fontSize: 9,
                       letterSpacing: 1.1,
@@ -445,9 +469,11 @@ class _PackFace extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 6),
-                  const Text(
-                    '1 CARTA · 7 RAREZAS',
-                    style: TextStyle(
+                  Text(
+                    celestial
+                        ? '1 CELESTIAL GARANTIZADA'
+                        : '1 CARTA · 7 RAREZAS',
+                    style: const TextStyle(
                       fontSize: 8,
                       letterSpacing: 1.3,
                       color: Color(0xccffffff),
@@ -508,6 +534,56 @@ class _PawPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_PawPainter oldDelegate) => oldDelegate.color != color;
+}
+
+/// Light catches the wrapper before the seal tears, then escapes along the seam.
+class _WrapperLight extends CustomPainter {
+  const _WrapperLight(this.time);
+  final double time;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final bounds = Offset.zero & size;
+    canvas.save();
+    canvas.clipRRect(
+      RRect.fromRectAndRadius(bounds, const Radius.circular(20)),
+    );
+    if (time < .48) {
+      final x =
+          size.width * (-1.5 + 3.4 * Curves.easeInOut.transform(time / .48));
+      final band = Rect.fromLTWH(x, 0, size.width * 1.1, size.height);
+      canvas.drawRect(
+        bounds,
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Colors.transparent, Color(0x44fff0bc), Colors.transparent],
+            stops: [.32, .5, .68],
+          ).createShader(band),
+      );
+    } else if (time < .85) {
+      final t = ((time - .48) / .23).clamp(0.0, 1.0);
+      final length = size.width * Curves.easeOutCubic.transform(t);
+      final glow = (1 - ((time - .67) / .18).clamp(0.0, 1.0));
+      final seam = Rect.fromLTWH(0, 0, length, 16);
+      canvas.drawRect(
+        seam,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              const Color(0xfffff0ae).withValues(alpha: glow * .94),
+              Colors.transparent,
+            ],
+          ).createShader(seam),
+      );
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_WrapperLight old) => old.time != time;
 }
 
 class _WrapperPattern extends CustomPainter {

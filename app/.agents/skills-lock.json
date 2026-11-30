@@ -1,0 +1,32 @@
+[
+  {
+    "repo": "nextlevelbuilder/ui-ux-pro-max-skill",
+    "ref": "968fb3156775cd86f2b2be8652fa25971b9ecacd",
+    "root": ".claude/skills/ui-ux-pro-max"
+  },
+  {
+    "repo": "obra/superpowers",
+    "ref": "22f0b463e7a5e579904dd6211a520321035526f7",
+    "root": "skills/systematic-debugging"
+  },
+  {
+    "repo": "designed-by-ai/skills",
+    "ref": "03c20aec6dcedb5fabfb03dc37982eb52ef19ed6",
+    "root": "skills/design-mobile-apps"
+  },
+  {
+    "repo": "flutter/agent-plugins",
+    "ref": "ff6d472ee66dbed566c4500edee460c94fde0a02",
+    "root": "skills/flutter-build-responsive-layout"
+  },
+  {
+    "repo": "flutter/agent-plugins",
+    "ref": "430687774a92ab84e4fdf96de6415ee407dd4beb",
+    "root": "skills/flutter-animating-apps"
+  },
+  {
+    "repo": "flutter/agent-plugins",
+    "ref": "430687774a92ab84e4fdf96de6415ee407dd4beb",
+    "root": "skills/flutter-improving-accessibility"
+  }
+]

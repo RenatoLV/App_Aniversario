@@ -1,5 +1,5 @@
+import 'pack_destination.dart';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'cat_character.dart';
@@ -27,7 +27,7 @@ class _CelestialRevealDialogState extends State<CelestialRevealDialog>
     with SingleTickerProviderStateMixin {
   late final AnimationController _reveal = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 6400),
+    duration: const Duration(milliseconds: 3800),
   );
   bool _started = false, _burstSound = false;
   @override
@@ -45,13 +45,13 @@ class _CelestialRevealDialogState extends State<CelestialRevealDialog>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_started) {
+    if (MediaQuery.disableAnimationsOf(context)) {
       _started = true;
-      if (MediaQuery.disableAnimationsOf(context)) {
-        _reveal.value = 1;
-      } else {
-        _reveal.forward();
-      }
+      _burstSound = true;
+      _reveal.value = 1;
+    } else if (!_started) {
+      _started = true;
+      _reveal.forward();
     }
   }
 
@@ -78,7 +78,8 @@ class _CelestialRevealDialogState extends State<CelestialRevealDialog>
           padding: const EdgeInsets.all(16),
           child: AnimatedBuilder(
             animation: _reveal,
-            builder: (context, _) {
+            child: CardMedia(cardId: widget.cardId),
+            builder: (context, artwork) {
               final t = _reveal.value;
               final reduced = MediaQuery.disableAnimationsOf(context);
               final revealed = t >= .56;
@@ -124,53 +125,40 @@ class _CelestialRevealDialogState extends State<CelestialRevealDialog>
                           if (t < .56)
                             Opacity(
                               opacity: 1 - _part(t, .42, .14),
-                              child: ImageFiltered(
-                                imageFilter: ui.ImageFilter.blur(
-                                  sigmaX: _part(t, .23, .25) * 9,
-                                  sigmaY: _part(t, .23, .25) * 9,
-                                ),
-                                child: Transform.scale(
-                                  scale:
-                                      1 +
-                                      (reduced
-                                          ? 0
-                                          : math.sin(t * math.pi * 9) * .025),
-                                  child: Container(
-                                    key: const ValueKey('celestial-mystery'),
-                                    width: 174,
-                                    height: 238,
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(22),
-                                      gradient: const LinearGradient(
-                                        colors: [
-                                          Color(0xff253c66),
-                                          Color(0xff563982),
-                                        ],
-                                      ),
-                                      border: Border.all(
-                                        color: const Color(0xffb7fff0),
-                                        width: 3,
-                                      ),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: const Color(0xff83ecff)
-                                              .withValues(
-                                                alpha:
-                                                    .25 +
-                                                    _part(t, .2, .25) * .5,
-                                              ),
-                                          blurRadius: 28,
-                                        ),
+                              child: Transform.scale(
+                                scale: 1 - .08 * _part(t, .38, .18),
+                                child: Container(
+                                  key: const ValueKey('celestial-mystery'),
+                                  width: 174,
+                                  height: 238,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(22),
+                                    gradient: const LinearGradient(
+                                      colors: [
+                                        Color(0xff253c66),
+                                        Color(0xff563982),
                                       ],
                                     ),
-                                    child: const Center(
-                                      child: Text(
-                                        '?',
-                                        style: TextStyle(
-                                          fontSize: 96,
-                                          fontWeight: FontWeight.w900,
-                                          color: Color(0xffffe7a1),
-                                        ),
+                                    border: Border.all(
+                                      color: const Color(0xffb7fff0),
+                                      width: 3,
+                                    ),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: const Color(0xff83ecff)
+                                            .withValues(
+                                              alpha:
+                                                  .25 + _part(t, .2, .25) * .5,
+                                            ),
+                                        blurRadius: 28,
+                                      ),
+                                    ],
+                                  ),
+                                  child: Center(
+                                    child: CustomPaint(
+                                      size: const Size(134, 146),
+                                      painter: _ConstellationSeal(
+                                        _part(t, .03, .39),
                                       ),
                                     ),
                                   ),
@@ -212,9 +200,7 @@ class _CelestialRevealDialogState extends State<CelestialRevealDialog>
                                         borderRadius: BorderRadius.circular(10),
                                         child: ColoredBox(
                                           color: const Color(0xff171a36),
-                                          child: CardMedia(
-                                            cardId: widget.cardId,
-                                          ),
+                                          child: artwork,
                                         ),
                                       ),
                                     ),
@@ -306,14 +292,39 @@ class _CelestialRevealDialogState extends State<CelestialRevealDialog>
                         foregroundColor: const Color(0xff172640),
                       ),
                       onPressed: revealed
-                          ? () => Navigator.pop(context)
+                          ? () => Navigator.pop(
+                              context,
+                              widget.queuePosition == null
+                                  ? PackDestination.album
+                                  : PackDestination.next,
+                            )
                           : () => _reveal.value = 1,
                       icon: Icon(
                         revealed
                             ? Icons.collections_bookmark_rounded
                             : Icons.auto_awesome_rounded,
                       ),
-                      label: Text(revealed ? '¡ME LA LLEVO!' : 'Revelar ahora'),
+                      label: Text(
+                        revealed
+                            ? (widget.queuePosition == null
+                                  ? 'Ver en el álbum'
+                                  : 'Siguiente')
+                            : 'Revelar ahora',
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(
+                      context,
+                      widget.queuePosition == null
+                          ? PackDestination.stay
+                          : PackDestination.summary,
+                    ),
+                    child: Text(
+                      widget.queuePosition == null
+                          ? 'Seguir abriendo'
+                          : 'Ver las ${widget.queueCount}',
+                      style: const TextStyle(color: Colors.white),
                     ),
                   ),
                 ],
@@ -343,6 +354,51 @@ class _Reaction extends StatelessWidget {
       textAlign: TextAlign.center,
     ),
   );
+}
+
+class _ConstellationSeal extends CustomPainter {
+  const _ConstellationSeal(this.progress);
+  final double progress;
+  @override
+  void paint(Canvas canvas, Size size) {
+    const stars = [
+      Offset(.17, .34),
+      Offset(.30, .14),
+      Offset(.43, .28),
+      Offset(.62, .28),
+      Offset(.77, .13),
+      Offset(.84, .38),
+      Offset(.78, .60),
+      Offset(.58, .78),
+      Offset(.39, .78),
+      Offset(.21, .60),
+      Offset(.17, .34),
+    ];
+    final line = Paint()
+      ..color = const Color(0xff9bded7)
+      ..strokeWidth = 1.7
+      ..strokeCap = StrokeCap.round;
+    Offset at(int i) =>
+        Offset(stars[i].dx * size.width, stars[i].dy * size.height);
+    final travel = Curves.easeInOut.transform(progress) * (stars.length - 1);
+    for (var i = 0; i < stars.length - 1; i++) {
+      final fraction = (travel - i).clamp(0.0, 1.0);
+      if (fraction > 0) {
+        canvas.drawLine(at(i), Offset.lerp(at(i), at(i + 1), fraction)!, line);
+      }
+      canvas.drawCircle(
+        at(i),
+        i <= travel ? 3.2 : 2,
+        Paint()
+          ..color = i <= travel
+              ? const Color(0xffffe7a4)
+              : const Color(0xff97a3c3),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ConstellationSeal old) => old.progress != progress;
 }
 
 class CelestialBurstPainter extends CustomPainter {

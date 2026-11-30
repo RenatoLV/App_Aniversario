@@ -26,6 +26,25 @@ class _PatioScreenState extends State<PatioScreen>
   late final AnimationController breeze;
   late final AnimationController clouds;
   bool _opening = false;
+  String? _lastActivity;
+  Widget _place(
+    String label,
+    String short,
+    IconData icon,
+    Future<void> Function() open,
+  ) => Tooltip(
+    message: label,
+    child: FilledButton.tonalIcon(
+      style: FilledButton.styleFrom(
+        backgroundColor: const Color(0xfffffae9),
+        foregroundColor: const Color(0xff31594c),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+      ),
+      onPressed: open,
+      icon: Icon(icon, size: 18),
+      label: Text(short),
+    ),
+  );
   @override
   void initState() {
     super.initState();
@@ -34,11 +53,11 @@ class _PatioScreenState extends State<PatioScreen>
     breeze = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 8),
-    )..repeat();
+    );
     clouds = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 160),
-    )..repeat();
+    );
     unawaited(_wakeCats());
   }
 
@@ -56,16 +75,19 @@ class _PatioScreenState extends State<PatioScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
-      clouds.stop();
-    } else if (!clouds.isAnimating) {
-      clouds.repeat();
+    for (final controller in [breeze, clouds]) {
+      if (MediaQuery.disableAnimationsOf(context)) {
+        controller.stop();
+      } else if (!controller.isAnimating) {
+        controller.repeat();
+      }
     }
   }
 
   Future<void> _football() async {
     if (_opening) return;
     _opening = true;
+    setState(() => _lastActivity = 'Fútbol de patitas');
     try {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
@@ -85,6 +107,7 @@ class _PatioScreenState extends State<PatioScreen>
   Future<void> _marusZombies() async {
     if (_opening) return;
     _opening = true;
+    setState(() => _lastActivity = 'Marus vs Zombies');
     try {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
@@ -100,6 +123,7 @@ class _PatioScreenState extends State<PatioScreen>
   Future<void> _uncannyGolf() async {
     if (_opening) return;
     _opening = true;
+    setState(() => _lastActivity = 'Uncanny Cat Golf');
     try {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
@@ -188,13 +212,42 @@ class _PatioScreenState extends State<PatioScreen>
                               color: Colors.white.withValues(alpha: .85),
                               borderRadius: BorderRadius.circular(20),
                             ),
-                            child: const Text(
-                              'Un ratito al aire libre',
+                            child: Text(
+                              _lastActivity ?? 'Un ratito al aire libre',
                               style: TextStyle(
                                 color: Color(0xff31594c),
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
+                          ),
+                        ),
+                        Positioned(
+                          left: 8,
+                          right: 8,
+                          top: height * .26,
+                          child: Wrap(
+                            alignment: WrapAlignment.spaceEvenly,
+                            spacing: 3,
+                            children: [
+                              _place(
+                                'Fútbol de patitas',
+                                'Fútbol',
+                                Icons.sports_soccer,
+                                _football,
+                              ),
+                              _place(
+                                'Marus vs Zombies',
+                                'Jardín',
+                                Icons.local_florist,
+                                _marusZombies,
+                              ),
+                              _place(
+                                'Uncanny Cat Golf',
+                                'Golf',
+                                Icons.sports_golf,
+                                _uncannyGolf,
+                              ),
+                            ],
                           ),
                         ),
                         for (final cat in CatKind.values)
@@ -205,7 +258,9 @@ class _PatioScreenState extends State<PatioScreen>
                             bottom: cat == CatKind.maru ? 22 : 52,
                             child: TweenAnimationBuilder<double>(
                               tween: Tween(begin: 0, end: 1),
-                              duration: const Duration(milliseconds: 1100),
+                              duration: MediaQuery.disableAnimationsOf(context)
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 1100),
                               curve: Curves.easeOutCubic,
                               builder: (context, t, child) =>
                                   Transform.translate(
@@ -220,7 +275,9 @@ class _PatioScreenState extends State<PatioScreen>
                                 cat: cat,
                                 size: catSize,
                                 showLabel: false,
-                                active: true,
+                                active: !MediaQuery.disableAnimationsOf(
+                                  context,
+                                ),
                                 sleeping: false,
                                 movable: true,
                                 outfit: widget.store.catCare.outfit(cat),

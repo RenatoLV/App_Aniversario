@@ -214,6 +214,13 @@ void main() {
       await tester.tap(find.text('Colección'));
       await tester.pump(const Duration(milliseconds: 400));
       await tester.scrollUntilVisible(
+        find.text('Filtrar cartas'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Filtrar cartas'));
+      await tester.pump();
+      await tester.scrollUntilVisible(
         find.text('Celestial 1'),
         100,
         scrollable: find.byType(Scrollable).first,

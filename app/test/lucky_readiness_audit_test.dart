@@ -138,7 +138,7 @@ void main() {
     },
   );
   test(
-    'characterization: awaiting save does not signal failed commit',
+    'Failed writes preserve the committed cache and expose a retryable error',
     () async {
       SharedPreferences.setMockInitialValues({});
       final original = SharedPreferencesStorePlatform.instance,
@@ -154,7 +154,7 @@ void main() {
           .save(); // Does not throw: current behavior, not a safe transaction.
       expect(store.saveError, isNotNull);
       expect(store.coins, 75);
-      expect((jsonDecode(prefs.getString('rincon.v1')!) as Map)['coins'], 75);
+      expect((jsonDecode(prefs.getString('rincon.v1')!) as Map)['coins'], 100);
       await prefs.reload();
       expect((jsonDecode(prefs.getString('rincon.v1')!) as Map)['coins'], 100);
       expect(store.coins, 75); // The UI model is still uncommitted.
@@ -164,27 +164,24 @@ void main() {
       store.dispose();
     },
   );
-  test(
-    'characterization: repeated generic reward after failed save does not retry disk',
-    () async {
-      SharedPreferences.setMockInitialValues({});
-      final original = SharedPreferencesStorePlatform.instance,
-          disk = AuditFailingStore();
-      SharedPreferencesStorePlatform.instance = disk;
-      addTearDown(() => SharedPreferencesStorePlatform.instance = original);
-      final prefs = await SharedPreferences.getInstance(),
-          store = GameStore(await SharedPreferences.getInstance())..coins = 100;
-      await store.save();
-      disk.fail = true;
-      await store.rewardGameCoins('audit:failed', 40);
-      final attempts = disk.attempts;
-      disk.fail = false;
-      await store.rewardGameCoins('audit:failed', 40);
-      expect(disk.attempts, attempts);
-      expect(store.coins, 140);
-      await prefs.reload();
-      expect((jsonDecode(prefs.getString('rincon.v1')!) as Map)['coins'], 100);
-      store.dispose();
-    },
-  );
+  test('Repeating a failed reward commits it once', () async {
+    SharedPreferences.setMockInitialValues({});
+    final original = SharedPreferencesStorePlatform.instance,
+        disk = AuditFailingStore();
+    SharedPreferencesStorePlatform.instance = disk;
+    addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+    final prefs = await SharedPreferences.getInstance(),
+        store = GameStore(await SharedPreferences.getInstance())..coins = 100;
+    await store.save();
+    disk.fail = true;
+    await store.rewardGameCoins('audit:failed', 40);
+    final attempts = disk.attempts;
+    disk.fail = false;
+    await store.rewardGameCoins('audit:failed', 40);
+    expect(disk.attempts, greaterThan(attempts));
+    expect(store.coins, 140);
+    await prefs.reload();
+    expect((jsonDecode(prefs.getString('rincon.v1')!) as Map)['coins'], 140);
+    store.dispose();
+  });
 }
