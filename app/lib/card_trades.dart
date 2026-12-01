@@ -324,6 +324,7 @@ class _CardTradeScreenState extends State<CardTradeScreen> {
         ),
       ),
       body: PawBackground(
+        startPalette: 3,
         child: Column(
           children: [
             if (busy) const LinearProgressIndicator(),

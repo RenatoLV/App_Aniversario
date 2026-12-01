@@ -72,6 +72,12 @@ jobs:
           python3 tool/verify_uncanny_apk.py build/app/outputs/flutter-apk/app-release.apk
           (cd android && ./gradlew :app:testDebugUnitTest -Ptarget-platform=android-arm64)
           node tool/prepare_release.cjs
+      - name: Guardar APK de Android
+        uses: actions/upload-artifact@v4
+        with:
+          name: anivermaru-arm64-${{ env.ANDROID_BUILD_NUMBER }}
+          path: app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
       - name: Publish APK and update metadata
         env:
           GH_TOKEN: ${{ github.token }}

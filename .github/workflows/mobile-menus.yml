@@ -1,0 +1,38 @@
+name: Menús móviles
+on:
+  pull_request:
+    paths: ['app/**', '.github/workflows/mobile-menus.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  menus:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [test/menu_accessibility_test.dart, tool/audits/menu_layout_test.dart, test/tablet_progress_ui_test.dart]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.35.6'
+          cache: true
+      - working-directory: app
+        run: |
+          flutter pub get
+          flutter analyze --no-pub
+          flutter test --no-pub "${{ matrix.suite }}"
+  pendientes:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.35.6'
+          cache: true
+      - working-directory: app
+        run: |
+          flutter pub get
+          flutter test --no-pub tool/audits/menu_pending_test.dart

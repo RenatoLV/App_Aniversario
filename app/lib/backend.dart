@@ -6,11 +6,61 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import 'firebase_options.dart';
 
 import 'latest_note_media.dart';
+
+enum AccessFailure {
+  offline('No hay conexión ahora mismo'),
+  cancelled('Inicio de sesión cancelado.'),
+  denied('Tu cuenta no tiene permiso para esta acción.'),
+  other('No pudimos completar el acceso.');
+
+  const AccessFailure(this.message);
+  final String message;
+
+  static AccessFailure capture(String operation, Object error) {
+    final code = switch (error) {
+      FirebaseException e => e.code,
+      GoogleSignInException e => e.code.name,
+      PlatformException e => e.code,
+      _ => null,
+    };
+    // Only emit a provider identifier. Messages and exception details can contain credentials.
+    final safeCode = code != null && RegExp(r'^[a-zA-Z][a-zA-Z0-9_-]{0,63}$').hasMatch(code)
+        ? ' code=$code'
+        : '';
+    debugPrint('Acceso $operation type=${error.runtimeType}$safeCode');
+    return from(error);
+  }
+
+  static AccessFailure from(Object error) {
+    if (error is AccessFailure) return error;
+    if (error is TimeoutException || error is http.ClientException) {
+      return offline;
+    }
+    if (error is GoogleSignInException &&
+        error.code == GoogleSignInExceptionCode.canceled) {
+      return cancelled;
+    }
+    if (error is FirebaseException) {
+      return switch (error.code) {
+        'network-request-failed' ||
+        'unavailable' ||
+        'deadline-exceeded' => offline,
+        'popup-closed-by-user' ||
+        'cancelled-popup-request' ||
+        'web-context-cancelled' => cancelled,
+        'permission-denied' || 'user-disabled' => denied,
+        _ => other,
+      };
+    }
+    return other;
+  }
+}
 
 class Backend {
   static bool configured = false;
@@ -82,31 +132,35 @@ class Backend {
   static bool _googleReady = false;
   static String? _nickname;
 
-  static String loginErrorMessage(Object error) {
-    if (error is GoogleSignInException) {
-      if (error.code == GoogleSignInExceptionCode.canceled) {
-        return 'Inicio de sesión cancelado.';
-      }
-      return 'Google no pudo completar el acceso (${error.code.name}). ${error.description ?? "Revisa Google Play Services y tu conexión."}';
+  static String loginErrorMessage(Object error, {String operation = 'iniciar-sesion'}) =>
+      AccessFailure.capture(operation, error).message;
+
+  static Future<Map<String, dynamic>?> authorizeSharing(
+    bool needsRoom,
+    Future<String?> Function() chooseNickname,
+  ) async {
+    if (!configured) await initialize().timeout(const Duration(seconds: 8));
+    if (!configured) throw AccessFailure.offline;
+    const online = GetOptions(source: Source.server);
+    final author = uid;
+    if (!needsRoom && author != null) {
+      await profile.get(online).timeout(const Duration(seconds: 8));
+      if (uid != author) throw AccessFailure.cancelled;
+      return null;
     }
-    if (error is FirebaseAuthException) {
-      return 'Firebase no pudo validar el acceso (${error.code}). ${error.message ?? "Vuelve a intentarlo."}';
-    }
-    if (error is FirebaseException) {
-      return 'El acceso a los datos falló (${error.plugin}: ${error.code}). ${error.message ?? "Vuelve a intentarlo."}';
-    }
-    if (error is TimeoutException) {
-      return 'La conexión tardó demasiado. Vuelve a intentarlo.';
-    }
-    return 'No pudimos completar el acceso: $error';
+    return activate('', '', chooseNickname: chooseNickname, options: online);
   }
 
   static Future<void> initialize() async {
+    if (kIsWeb && const bool.fromEnvironment('ANIVERMARU_LOCAL_PREVIEW')) {
+      return;
+    }
     try {
       await Firebase.initializeApp(options: AppFirebaseOptions.current);
       configured = true;
       initializationError = null;
-    } catch (_) {
+    } catch (error) {
+      AccessFailure.capture('inicializar-firebase', error);
       initializationError =
           'Firebase no está disponible. Tu progreso sigue guardándose aquí.';
     }
@@ -115,36 +169,39 @@ class Backend {
   static DocumentReference<Map<String, dynamic>> get profile =>
       db.collection('players').doc(uid!);
 
-  static Future<Map<String, dynamic>?> membership() async {
-    if (uid == null) return null;
-    final data = (await profile.get().timeout(
-      const Duration(seconds: 8),
-    )).data();
-    if (data == null) return null;
+  static bool validSpaceId(Object? value) =>
+      value is String && RegExp(r'^[a-zA-Z0-9]{20}$').hasMatch(value);
+
+  static Future<Map<String, dynamic>?> membership({GetOptions? options}) async {
+    final account = configured ? auth.currentUser : null;
+    if (account == null) return null;
+    final author = account.uid;
+    final data =
+        (await db
+                .collection('players')
+                .doc(author)
+                .get(options)
+                .timeout(const Duration(seconds: 8)))
+            .data();
+    if (uid != author || data == null) return null;
     final roomId = data['spaceId'];
-    if (roomId is! String || !RegExp(r'^[a-zA-Z0-9]{20}$').hasMatch(roomId)) {
+    if (!validSpaceId(roomId)) {
       return null;
     }
     space = roomId;
     _nickname = data['nickname'] is String ? data['nickname'] : null;
-    unawaited(
-      publishNickname(
-        _nickname ?? auth.currentUser!.displayName ?? 'Jugador',
-      ).catchError((_) {}),
-    );
-    return {
-      'user_id': uid,
-      'space_id': space,
-      'nickname': _nickname ?? auth.currentUser!.displayName ?? 'Jugador',
-    };
+    final name = _nickname ?? account.displayName ?? 'Jugador';
+    unawaited(publishNickname(name).catchError((_) {}));
+    return {'user_id': author, 'space_id': roomId, 'nickname': name};
   }
 
   static Future<Map<String, dynamic>> activate(
     String code,
     String nickname, {
     Future<String?> Function()? chooseNickname,
+    GetOptions? options,
   }) async {
-    if (!configured) throw StateError('Firebase no está disponible.');
+    if (!configured) throw AccessFailure.offline;
     if (uid == null) {
       final provider = GoogleAuthProvider()
         ..setCustomParameters({'prompt': 'select_account'});
@@ -169,34 +226,51 @@ class Backend {
         );
       }
     }
-    final existing = await membership();
+    final account = auth.currentUser;
+    if (account == null) throw AccessFailure.cancelled;
+    final author = account.uid;
+    final existing = await membership(options: options);
+    if (uid != author) throw AccessFailure.cancelled;
     if (existing != null) return existing;
     if (chooseNickname != null) {
       final chosen = await chooseNickname();
-      if (chosen == null) throw StateError('Registro pendiente de nombre.');
+      if (chosen == null) throw AccessFailure.cancelled;
       nickname = chosen.trim();
     }
+    if (uid != author) throw AccessFailure.cancelled;
+    final player = db.collection('players').doc(author);
     final room = db.collection('spaces').doc();
     await db.runTransaction((tx) async {
-      final existing = (await tx.get(profile)).data();
+      if (uid != author) throw AccessFailure.cancelled;
+      final existing = (await tx.get(player)).data();
+      if (uid != author) throw AccessFailure.cancelled;
       if (existing?['spaceId'] is String &&
           RegExp(r'^[a-zA-Z0-9]{20}$').hasMatch(existing!['spaceId'])) {
         return;
       }
       final name = nickname.isEmpty
-          ? auth.currentUser!.displayName ?? 'Jugador'
+          ? account.displayName ?? 'Jugador'
           : nickname;
-      tx.set(db.collection('user_directory').doc(uid), _directoryEntry(name));
-      tx.set(room, {'owner': uid, 'createdAt': FieldValue.serverTimestamp()});
-      tx.set(room.collection('members').doc(uid), {'nickname': name});
-      tx.set(profile, {
+      tx.set(
+        db.collection('user_directory').doc(author),
+        _directoryEntry(name),
+      );
+      tx.set(room, {
+        'owner': author,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      tx.set(room.collection('members').doc(author), {'nickname': name});
+      tx.set(player, {
         'spaceId': room.id,
         'nickname': name,
-        'email': auth.currentUser!.email,
+        'email': account.email,
         'createdAt': existing?['createdAt'] ?? FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
     });
-    return (await membership())!;
+    if (uid != author) throw AccessFailure.cancelled;
+    final member = await membership();
+    if (uid != author) throw AccessFailure.cancelled;
+    return member!;
   }
 
   static Future<void> updateNickname(String name) async {
@@ -243,7 +317,7 @@ class Backend {
       throw StateError('Código inválido.');
     }
     final room = db.collection('spaces').doc(code);
-    if (!(await room.get()).exists) {
+    if (!(await room.get(const GetOptions(source: Source.server))).exists) {
       throw StateError('No encontramos ese espacio.');
     }
     final batch = db.batch();

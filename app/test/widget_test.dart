@@ -224,7 +224,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 800));
     expect(store.coins, 10);
     expect(store.cards.length, 1);
-    final revealNow = find.text('Revelar ahora');
+    final revealNow = find.text('Revelar ahora').hitTestable();
     if (revealNow.evaluate().isNotEmpty) {
       await tester.ensureVisible(revealNow);
       await tester.tap(revealNow);

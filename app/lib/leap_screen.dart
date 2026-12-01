@@ -13,6 +13,7 @@ import 'game_result.dart';
 import 'store.dart';
 import 'game_audio.dart';
 import 'audio_settings_panel.dart';
+import 'motion_accents.dart';
 
 class LeapScreen extends StatefulWidget {
   final GameStore store;
@@ -37,6 +38,7 @@ class _LeapScreenState extends State<LeapScreen>
       _joy,
       _fall,
       _rocketFlash;
+  bool _springLanding = false;
   Timer? _blinkTimer;
   final _focus = FocusNode(), _captureKey = GlobalKey();
   final Map<int, double> _touches = {};
@@ -193,12 +195,14 @@ class _LeapScreenState extends State<LeapScreen>
     if (_game.coins > coins) {
       GameAudio.instance.play(GameSfx.coin);
       widget.store.collectLeapCoins(_game.coins - coins);
-      _joy.forward(from: 0);
+      if (!MediaQuery.disableAnimationsOf(context)) _joy.forward(from: 0);
       HapticFeedback.selectionClick();
     }
     if (_game.rockets > rockets) {
       GameAudio.instance.play(GameSfx.rocket);
-      _rocketFlash.forward(from: 0);
+      if (!MediaQuery.disableAnimationsOf(context)) {
+        _rocketFlash.forward(from: 0);
+      }
       HapticFeedback.heavyImpact();
     }
     if (_game.ufos > ufos) {
@@ -208,10 +212,9 @@ class _LeapScreenState extends State<LeapScreen>
     }
     if (_game.umbrellas > umbrellas) GameAudio.instance.play(GameSfx.paper);
     if (_game.landings > landings) {
-      GameAudio.instance.play(
-        _game.springJumps > springs ? GameSfx.spring : GameSfx.jump,
-      );
-      _bounce.forward(from: 0);
+      _springLanding = _game.springJumps > springs;
+      GameAudio.instance.play(_springLanding ? GameSfx.spring : GameSfx.jump);
+      if (!MediaQuery.disableAnimationsOf(context)) _bounce.forward(from: 0);
       HapticFeedback.lightImpact();
     }
     if (_game.zone != _lastZone) {
@@ -631,6 +634,18 @@ class _LeapScreenState extends State<LeapScreen>
     ),
   );
 
+  double _landingSquash(double t) {
+    final compressed = _springLanding ? .68 : .82;
+    final stretched = _springLanding ? 1.28 : 1.14;
+    final peak = _springLanding ? .34 : .45;
+    if (t < peak) {
+      return compressed +
+          (stretched - compressed) * Curves.easeOut.transform(t / peak);
+    }
+    final settle = Curves.easeInOut.transform((t - peak) / (1 - peak));
+    return stretched + (1 - stretched) * settle;
+  }
+
   @override
   Widget build(BuildContext context) => PopScope(
     onPopInvokedWithResult: (didPop, _) {
@@ -730,27 +745,11 @@ class _LeapScreenState extends State<LeapScreen>
                                   _worldFrames,
                                 ]),
                                 builder: (context, _) {
-                                  final squash = _bounce.isAnimating
-                                      ? TweenSequence<double>([
-                                          TweenSequenceItem(
-                                            tween: Tween(begin: .8, end: 1.16)
-                                                .chain(
-                                                  CurveTween(
-                                                    curve: Curves.easeOut,
-                                                  ),
-                                                ),
-                                            weight: 45,
-                                          ),
-                                          TweenSequenceItem(
-                                            tween: Tween(begin: 1.16, end: 1.0)
-                                                .chain(
-                                                  CurveTween(
-                                                    curve: Curves.easeInOut,
-                                                  ),
-                                                ),
-                                            weight: 55,
-                                          ),
-                                        ]).transform(_bounce.value)
+                                  final reduceMotion =
+                                      MediaQuery.disableAnimationsOf(context);
+                                  final squash =
+                                      _bounce.isAnimating && !reduceMotion
+                                      ? _landingSquash(_bounce.value)
                                       : 1.0;
                                   return Transform.rotate(
                                     angle: _game.abducting
@@ -802,7 +801,9 @@ class _LeapScreenState extends State<LeapScreen>
                                                       .toDouble(),
                                                   phase: _tail.value,
                                                   blink: _blink.value,
-                                                  joy: _joy.value,
+                                                  joy: reduceMotion
+                                                      ? 0
+                                                      : _joy.value,
                                                 )
                                               : LadyPainter(
                                                   outfit: widget.store.catCare
@@ -815,7 +816,9 @@ class _LeapScreenState extends State<LeapScreen>
                                                       .toDouble(),
                                                   phase: _tail.value,
                                                   blink: _blink.value,
-                                                  joy: _joy.value,
+                                                  joy: reduceMotion
+                                                      ? 0
+                                                      : _joy.value,
                                                 ),
                                         ),
                                       ),
@@ -832,6 +835,28 @@ class _LeapScreenState extends State<LeapScreen>
                               child: child!,
                             ),
                           ),
+                          AnimatedBuilder(
+                            animation: _bounce,
+                            builder: (context, _) => Positioned(
+                              left: _game.x * scale - 32,
+                              top:
+                                  (_height - (_game.y - _game.camera)) * scale -
+                                  26,
+                              width: 64,
+                              height: 42,
+                              child: MotionAccent(
+                                progress: _bounce.isAnimating ? _bounce.value : 1,
+                                motif: _springLanding
+                                    ? MotionMotif.ring
+                                    : MotionMotif.leaf,
+                                color: _springLanding
+                                    ? const Color(0xffa4e8f6)
+                                    : const Color(0xffedc982),
+                                origin: const Alignment(0, .8),
+                                variant: _game.landings,
+                              ),
+                            ),
+                          ),
                           Positioned(
                             top: 105,
                             left: 0,
@@ -840,6 +865,9 @@ class _LeapScreenState extends State<LeapScreen>
                               child: AnimatedBuilder(
                                 animation: _rocketFlash,
                                 builder: (context, _) {
+                                  if (MediaQuery.disableAnimationsOf(context)) {
+                                    return const SizedBox.shrink();
+                                  }
                                   final opacity = math
                                       .sin(_rocketFlash.value * math.pi)
                                       .clamp(0.0, 1.0);
@@ -920,7 +948,7 @@ class _LeapScreenState extends State<LeapScreen>
                                           ),
                                         ),
                                         Text(
-                                          '${_game.coins} monedas · récord $_best',
+                                          '${_game.coins == 1 ? '1 moneda' : '${_game.coins} monedas'} · récord $_best',
                                           style: const TextStyle(
                                             fontSize: 12,
                                             color: Colors.white,
@@ -1013,7 +1041,7 @@ class _LeapScreenState extends State<LeapScreen>
                                           ),
                                         ),
                                         Text(
-                                          '${_zoneName(_lastZone)}${_lastZone.index > 0 ? ' · +${LeapGame.zoneReward(_lastZone)} monedas' : ''}',
+                                          '${_zoneName(_lastZone)}${_lastZone.index > 0 ? ' · +${LeapGame.zoneReward(_lastZone) == 1 ? '1 moneda' : '${LeapGame.zoneReward(_lastZone)} monedas'}' : ''}',
                                           textAlign: TextAlign.center,
                                           style: const TextStyle(
                                             color: Colors.white,
@@ -1154,7 +1182,7 @@ class _LeapScreenState extends State<LeapScreen>
                                             detail:
                                                 'Ascenso Maruzon · Aventura vertical',
                                             stat:
-                                                '${_game.points} puntos · ${_game.coins} monedas',
+                                                '${_game.points} puntos · ${_game.coins == 1 ? '1 moneda' : '${_game.coins} monedas'}',
                                             caption:
                                                 '${_game.endReason}\nTus monedas ya están guardadas.',
                                             again: 'Otra subida',
@@ -1324,7 +1352,7 @@ class _LeapScreenState extends State<LeapScreen>
                                                     textAlign: TextAlign.center,
                                                   ),
                                                   Text(
-                                                    '${_game.points} puntos · ${_game.coins} monedas',
+                                                    '${_game.points} puntos · ${_game.coins == 1 ? '1 moneda' : '${_game.coins} monedas'}',
                                                     style: const TextStyle(
                                                       fontSize: 18,
                                                       fontWeight:

@@ -1073,7 +1073,15 @@ class _MzGameScreenState extends State<MzGameScreen>
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             mainAxisSize: MainAxisSize.min,
-            children: [MzToolIcon(icon), Text(label)],
+            children: [
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: MzToolIcon(icon),
+                ),
+              ),
+              Text(label),
+            ],
           ),
         ),
       );
@@ -1140,43 +1148,26 @@ class _MzGameScreenState extends State<MzGameScreen>
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          sim.won
-                              ? Icons.emoji_events_outlined
-                              : sim.lost
-                              ? Icons.home_outlined
-                              : Icons.pause_circle_outline,
-                          size: 42,
-                          color: const Color(0xff59834b),
-                        ),
-                        Text(
-                          sim.won
-                              ? '¡El jardín está a salvo!'
-                              : sim.lost
-                              ? 'La horda llegó a casa'
-                              : 'Una pausa para tus michis',
+                        const Text(
+                          'En pausa',
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            fontFamily: 'Fredoka',
-                            fontSize: 24,
-                          ),
+                          style: TextStyle(fontFamily: 'Fredoka', fontSize: 24),
                         ),
-                        if (sim.won)
-                          Text(
-                            List.generate(
-                              3,
-                              (i) => i < sim.stars ? '★' : '☆',
-                            ).join(),
-                            style: const TextStyle(
-                              color: Color(0xffb69235),
-                              fontSize: 36,
-                            ),
-                          ),
                         const SizedBox(height: 8),
-                        Text(
-                          sim.ended
-                              ? '${sim.kills} invasores derrotados · ${sim.losses} gatos perdidos'
-                              : 'La partida se guarda para continuar después.',
+                        FilledButton(
+                          onPressed: saving
+                              ? null
+                              : saveError == null
+                              ? _resume
+                              : () async {
+                                  if (await _save()) _resume();
+                                },
+                          child: const Text('Continuar'),
+                        ),
+                        if (saving) const LinearProgressIndicator(),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'La partida se guarda para continuar después.',
                           textAlign: TextAlign.center,
                         ),
                         if (saveError != null)
@@ -1184,49 +1175,11 @@ class _MzGameScreenState extends State<MzGameScreen>
                             saveError!,
                             style: const TextStyle(color: Colors.red),
                           ),
-                        const SizedBox(height: 12),
-                        if (saving)
-                          const CircularProgressIndicator()
-                        else ...[
-                          if (!sim.ended)
-                            FilledButton(
-                              onPressed: saveError == null
-                                  ? _resume
-                                  : () async {
-                                      if (await _save()) _resume();
-                                    },
-                              child: const Text('Continuar'),
-                            ),
-                          if (sim.ended && !completed)
-                            FilledButton(
-                              onPressed: _finish,
-                              child: const Text('Reintentar guardado'),
-                            ),
-                          if (sim.ended && completed) ...[
-                            if (sim.won &&
-                                sim.level.mode == MzMode.campaign &&
-                                sim.level.id < 49)
-                              FilledButton(
-                                onPressed: () => _restart(next: true),
-                                child: const Text('Siguiente nivel'),
-                              ),
-                            OutlinedButton(
-                              onPressed: _restart,
-                              child: Text(
-                                sim.won ? 'Jugar otra vez' : 'Reintentar nivel',
-                              ),
-                            ),
-                          ],
-                          TextButton(
-                            onPressed: _leave,
-                            child: Text(
-                              sim.ended
-                                  ? 'Volver al mapa'
-                                  : 'Guardar y volver al mapa',
-                            ),
-                          ),
-                        ],
-                        if (!sim.ended) MzFieldGuide(level: sim.level),
+                        TextButton(
+                          onPressed: saving ? null : _leave,
+                          child: const Text('Guardar y volver al mapa'),
+                        ),
+                        MzFieldGuide(level: sim.level),
                       ],
                     ),
                   ),

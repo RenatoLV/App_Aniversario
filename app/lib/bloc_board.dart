@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'store.dart';
 import 'paw_background.dart';
+import 'motion_accents.dart';
 
 class BlocBoard extends StatefulWidget {
   final GameStore store;
@@ -27,6 +28,7 @@ class BlocBoardState extends State<BlocBoard> {
   static const world = Size(1100, 1400);
   final view = TransformationController();
   PocketNote? selected;
+  int _selectionEvent = 0;
   bool moving = false;
   bool framedNotes = false;
   Size viewport = Size.zero;
@@ -42,7 +44,7 @@ class BlocBoardState extends State<BlocBoard> {
   void focus(PocketNote n) {
     if (!mounted || viewport.isEmpty) return;
     framedNotes = true;
-    setState(() => selected = n);
+    _select(n);
     final at = Offset(
       n.x * (world.width - 180 * n.scale) + 90 * n.scale,
       n.y * (world.height - 170 * n.scale) + 85 * n.scale,
@@ -54,6 +56,13 @@ class BlocBoardState extends State<BlocBoard> {
         0,
         1,
       );
+  }
+
+  void _select(PocketNote note) {
+    setState(() {
+      selected = note;
+      _selectionEvent++;
+    });
   }
 
   void _zoom(double factor) {
@@ -254,77 +263,99 @@ class BlocBoardState extends State<BlocBoard> {
           ),
         ),
       );
-      if (MediaQuery.sizeOf(context).height < 500 &&
-          MediaQuery.sizeOf(context).width > 520) {
-        return Row(
-          children: [
-            SizedBox(
-              width: 72,
-              child: SingleChildScrollView(
-                child: Column(
-                  children: [
-                    PopupMenuButton<VoidCallback>(
-                      tooltip: 'Crear en el mural',
-                      icon: const Icon(Icons.add_box_outlined),
-                      onSelected: (action) => action(),
-                      itemBuilder: (_) => [
-                        PopupMenuItem(
-                          value: widget.onAdd,
-                          child: const Text('Una notita'),
-                        ),
-                        PopupMenuItem(
-                          value: widget.onDraw,
-                          child: const Text('Pintar'),
-                        ),
-                        PopupMenuItem(
-                          value: widget.onPhoto,
-                          child: const Text('Foto'),
-                        ),
-                      ],
-                    ),
-                    IconButton(
-                      tooltip: moving ? 'Explorar' : 'Mover notas',
-                      isSelected: moving,
-                      icon: const Icon(Icons.open_with),
-                      onPressed: () => setState(() => moving = !moving),
-                    ),
-                    if (selected != null)
-                      PopupMenuButton<VoidCallback>(
-                        tooltip: 'Opciones del elemento',
-                        onSelected: (action) => action(),
-                        icon: const Icon(Icons.more_horiz),
-                        itemBuilder: (_) => [
-                          PopupMenuItem(
-                            value: () => widget.onEdit(selected!),
-                            child: const Text('Editar'),
-                          ),
-                          PopupMenuItem(
-                            value: () => _resize(.9),
-                            child: const Text('Reducir elemento'),
-                          ),
-                          PopupMenuItem(
-                            value: () => _resize(1.1),
-                            child: const Text('Agrandar elemento'),
-                          ),
-                          PopupMenuItem(
-                            value: _delete,
-                            child: const Text('Borrar elemento'),
-                          ),
-                          PopupMenuItem(
-                            value: () => setState(() => selected = null),
-                            child: const Text('Quitar selección'),
-                          ),
-                        ],
-                      ),
-                    IconButton(
-                      tooltip: widget.status ?? 'Compartir / unirme al bloc',
-                      icon: const Icon(Icons.people_alt_outlined),
-                      onPressed: widget.onShare,
-                    ),
-                  ],
-                ),
+      final size = MediaQuery.sizeOf(context);
+      final landscapeRail = size.height < 500 && size.width > 520;
+      final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
+      final compactPortrait =
+          size.width / textScale < 300 && size.height / textScale < 500;
+      if (landscapeRail || compactPortrait) {
+        final actions = <Widget>[
+          PopupMenuButton<VoidCallback>(
+            tooltip: 'Crear en el mural',
+            icon: landscapeRail ? const Icon(Icons.add_box_outlined) : null,
+            onSelected: (action) => action(),
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: widget.onAdd,
+                child: const Text('Una notita'),
               ),
+              PopupMenuItem(value: widget.onDraw, child: const Text('Pintar')),
+              PopupMenuItem(value: widget.onPhoto, child: const Text('Foto')),
+            ],
+            child: landscapeRail
+                ? null
+                : ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minHeight: 48,
+                      minWidth: 48,
+                    ),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 8),
+                      child: Align(
+                        widthFactor: 1,
+                        heightFactor: 1,
+                        child: Text('Crear'),
+                      ),
+                    ),
+                  ),
+          ),
+          IconButton(
+            tooltip: moving ? 'Explorar' : 'Mover notas',
+            isSelected: moving,
+            icon: const Icon(Icons.open_with),
+            onPressed: () => setState(() => moving = !moving),
+          ),
+          if (selected != null)
+            PopupMenuButton<VoidCallback>(
+              tooltip: 'Opciones del elemento',
+              onSelected: (action) => action(),
+              icon: const Icon(Icons.more_horiz),
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: () => widget.onEdit(selected!),
+                  child: const Text('Editar'),
+                ),
+                PopupMenuItem(
+                  value: () => _resize(.9),
+                  child: const Text('Reducir elemento'),
+                ),
+                PopupMenuItem(
+                  value: () => _resize(1.1),
+                  child: const Text('Agrandar elemento'),
+                ),
+                PopupMenuItem(
+                  value: _delete,
+                  child: const Text('Borrar elemento'),
+                ),
+                PopupMenuItem(
+                  value: () => setState(() => selected = null),
+                  child: const Text('Quitar selección'),
+                ),
+              ],
             ),
+          IconButton(
+            tooltip: [
+              'Compartir / unirme al bloc',
+              if (widget.status != null) widget.status!,
+            ].join(' · '),
+            icon: const Icon(Icons.people_alt_outlined),
+            onPressed: widget.onShare,
+          ),
+        ];
+        if (landscapeRail) {
+          return Row(
+            children: [
+              SizedBox(
+                width: 72,
+                child: SingleChildScrollView(child: Column(children: actions)),
+              ),
+              board,
+            ],
+          );
+        }
+        return Column(
+          children: [
+            Wrap(alignment: WrapAlignment.center, children: actions),
             board,
           ],
         );
@@ -478,7 +509,7 @@ class BlocBoardState extends State<BlocBoard> {
       top: n.y * (world.height - h),
       child: GestureDetector(
         key: ValueKey('bloc-note-${n.cloudId ?? identityHashCode(n)}'),
-        onTap: () => setState(() => selected = n),
+        onTap: () => _select(n),
         onDoubleTap: () => widget.onEdit(n),
         onScaleStart: moving
             ? (d) {
@@ -510,11 +541,14 @@ class BlocBoardState extends State<BlocBoard> {
               }
             : null,
         onScaleEnd: moving
-            ? (d) => widget.store.saveNote(
-                n,
-                waitForSync: false,
-                fields: {'x', 'y', 'scale'},
-              )
+            ? (d) {
+                _select(n);
+                widget.store.saveNote(
+                  n,
+                  waitForSync: false,
+                  fields: {'x', 'y', 'scale'},
+                );
+              }
             : null,
         child: Container(
           width: w,
@@ -543,42 +577,65 @@ class BlocBoardState extends State<BlocBoard> {
               ),
             ],
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Stack(
+            fit: StackFit.expand,
             children: [
-              Center(
-                child: Container(
-                  width: 40 * n.scale,
-                  height: 5 * n.scale,
-                  decoration: BoxDecoration(
-                    color: const Color(0xffbbad97).withValues(alpha: .35),
-                    borderRadius: BorderRadius.circular(3),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40 * n.scale,
+                      height: 5 * n.scale,
+                      decoration: BoxDecoration(
+                        color: const Color(0xffbbad97).withValues(alpha: .35),
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                    ),
                   ),
-                ),
+                  SizedBox(height: 8 * n.scale),
+                  if (n.imageBase64 != null)
+                    Expanded(
+                      flex: 5,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(5),
+                        child: _image(n),
+                      ),
+                    ),
+                  if (n.imageBase64 != null) SizedBox(height: 6 * n.scale),
+                  Expanded(
+                    flex: n.imageBase64 != null ? 1 : 5,
+                    child: Text(
+                      n.text,
+                      maxLines: n.imageBase64 != null ? 1 : 6,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14 * n.scale,
+                        height: 1.4,
+                        color: const Color(0xff33493f),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              SizedBox(height: 8 * n.scale),
-              if (n.imageBase64 != null)
-                Expanded(
-                  flex: 5,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(5),
-                    child: _image(n),
+              if (selected == n && _selectionEvent > 0)
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  width: math.min(64, w - 20 * n.scale),
+                  height: math.min(42, h - 20 * n.scale),
+                  child: MotionPulse(
+                    event: _selectionEvent,
+                    motif: n.mediaKind == 'photo'
+                        ? MotionMotif.glint
+                        : n.mediaKind == 'drawing'
+                        ? MotionMotif.ribbon
+                        : MotionMotif.paw,
+                    color: const Color(0xff47906b),
+                    variant: index + _selectionEvent,
+                    origin: const Alignment(.2, .5),
                   ),
                 ),
-              if (n.imageBase64 != null) SizedBox(height: 6 * n.scale),
-              Expanded(
-                flex: n.imageBase64 != null ? 1 : 5,
-                child: Text(
-                  n.text,
-                  maxLines: n.imageBase64 != null ? 1 : 6,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 14 * n.scale,
-                    height: 1.4,
-                    color: const Color(0xff33493f),
-                  ),
-                ),
-              ),
             ],
           ),
         ),

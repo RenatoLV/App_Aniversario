@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'cat_character.dart';
+import 'motion_accents.dart';
 
 /// The printed face stays in 2D: perspective transforms can break glyphs on web.
 class PackOpeningStage extends StatelessWidget {
@@ -90,7 +91,14 @@ class PackOpeningStage extends StatelessWidget {
                         if (opening && !reducedMotion)
                           Positioned.fill(
                             child: CustomPaint(
-                              painter: _OpeningSparkles(t, colors.first),
+                              painter: _OpeningSparkles(
+                                t, colors.first,
+                                celestial
+                                    ? _PackParticles.celestial
+                                    : papu
+                                    ? _PackParticles.ribbon
+                                    : _PackParticles.glint,
+                              ),
                             ),
                           ),
                         Positioned(
@@ -200,6 +208,26 @@ class PackOpeningStage extends StatelessWidget {
                             ),
                           ),
                         ),
+                        if (opening && !reducedMotion)
+                          Positioned(
+                            left: 182,
+                            top: 29,
+                            width: 112,
+                            height: 104,
+                            child: MotionAccent(
+                              progress: ((t - .49) / .48).clamp(0.0, 1.0),
+                              motif: celestial
+                                  ? MotionMotif.glint
+                                  : papu
+                                  ? MotionMotif.ribbon
+                                  : MotionMotif.paw,
+                              color: celestial
+                                  ? const Color(0xff9df6dc)
+                                  : const Color(0xffcaaa6d),
+                              origin: const Alignment(0, .78),
+                              variant: volume + cat.index,
+                            ),
+                          ),
                         if (opening)
                           Positioned.fill(
                             child: IgnorePointer(
@@ -631,35 +659,95 @@ class _SealClipper extends CustomClipper<Path> {
   bool shouldReclip(_SealClipper oldClipper) => false;
 }
 
+enum _PackParticles { glint, ribbon, celestial }
+
 class _OpeningSparkles extends CustomPainter {
   final double progress;
   final Color color;
-  const _OpeningSparkles(this.progress, this.color);
+  final _PackParticles variant;
+  const _OpeningSparkles(this.progress, this.color, this.variant);
   @override
   void paint(Canvas canvas, Size size) {
     final burst = ((progress - .25) / .75).clamp(0.0, 1.0);
+    if (burst == 0 || burst == 1) return;
+    final alpha = math.sin(burst * math.pi) * .75;
     final paint = Paint()
-      ..color = Color.lerp(
-        color,
-        const Color(0xffe6b64c),
-        .6,
-      )!.withValues(alpha: math.sin(burst * math.pi) * .75)
       ..strokeWidth = 1.5
       ..strokeCap = StrokeCap.round;
     for (var i = 0; i < 16; i++) {
-      final angle = i * math.pi * 2 / 16;
-      final radius = 95 + burst * 55 + (i % 3) * 8;
-      final p = Offset(
-        size.width / 2 + math.cos(angle) * radius,
-        180 + math.sin(angle) * radius,
-      );
+      final baseAngle = i * math.pi * 2 / 16;
       final extent = i.isEven ? 4.0 : 2.0;
-      canvas.drawLine(p.translate(-extent, 0), p.translate(extent, 0), paint);
-      canvas.drawLine(p.translate(0, -extent), p.translate(0, extent), paint);
+      final center = Offset(size.width / 2, 180);
+      switch (variant) {
+        case _PackParticles.glint:
+          final radius = 95 + burst * 55 + (i % 3) * 8;
+          final p =
+              center +
+              Offset(math.cos(baseAngle), math.sin(baseAngle)) * radius;
+          paint.color = Color.lerp(
+            color,
+            const Color(0xffe6b64c),
+            .6,
+          )!.withValues(alpha: alpha);
+          canvas.drawLine(
+            p.translate(-extent, 0),
+            p.translate(extent, 0),
+            paint,
+          );
+          canvas.drawLine(
+            p.translate(0, -extent),
+            p.translate(0, extent),
+            paint,
+          );
+        case _PackParticles.ribbon:
+          final angle = baseAngle + burst * (i.isEven ? .5 : -.5);
+          final radial = Offset(math.cos(angle), math.sin(angle));
+          final tangent = Offset(-radial.dy, radial.dx);
+          final p = center + radial * (90 + burst * 64 + (i % 3) * 8);
+          paint
+            ..color = Color.lerp(
+              color,
+              const Color(0xffabfce4),
+              .74,
+            )!.withValues(alpha: alpha)
+            ..style = PaintingStyle.stroke;
+          canvas.drawPath(
+            Path()
+              ..moveTo(p.dx, p.dy)
+              ..relativeQuadraticBezierTo(
+                tangent.dx * 9,
+                tangent.dy * 9,
+                radial.dx * 11 + tangent.dx * 5,
+                radial.dy * 11 + tangent.dy * 5,
+              ),
+            paint,
+          );
+          paint.style = PaintingStyle.fill;
+        case _PackParticles.celestial:
+          final angle = baseAngle + burst * 1.1;
+          final radius = 77 + burst * 68 + (i % 4) * 9;
+          final p =
+              center +
+              Offset(math.cos(angle) * radius, math.sin(angle) * radius * .82);
+          paint.color =
+              (i.isEven ? const Color(0xffd4fbf2) : const Color(0xffddd1ff))
+                  .withValues(alpha: alpha);
+          canvas.drawPath(
+            Path()
+              ..moveTo(p.dx, p.dy - extent * 1.65)
+              ..lineTo(p.dx + extent, p.dy)
+              ..lineTo(p.dx, p.dy + extent * 1.65)
+              ..lineTo(p.dx - extent, p.dy)
+              ..close(),
+            paint,
+          );
+      }
     }
   }
 
   @override
   bool shouldRepaint(_OpeningSparkles oldDelegate) =>
-      oldDelegate.progress != progress || oldDelegate.color != color;
+      oldDelegate.progress != progress ||
+      oldDelegate.color != color ||
+      oldDelegate.variant != variant;
 }

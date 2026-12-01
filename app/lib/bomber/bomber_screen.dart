@@ -885,7 +885,13 @@ class _BomberGameScreenState extends State<BomberGameScreen>
                             child: Stack(
                               fit: StackFit.expand,
                               children: [
-                                CustomPaint(painter: BomberBoardPainter(sim)),
+                                CustomPaint(
+                                  painter: BomberBoardPainter(
+                                    sim,
+                                    reducedMotion:
+                                        MediaQuery.disableAnimationsOf(context),
+                                  ),
+                                ),
                                 if (sim.state.isEmpty ||
                                     sim.status == 'waiting' ||
                                     sim.status == 'ready' ||

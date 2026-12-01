@@ -11,6 +11,7 @@ import 'game_audio.dart';
 import 'audio_settings_panel.dart';
 import 'wordle_entry.dart';
 import 'game_result.dart';
+import 'motion_accents.dart';
 
 // Accents are omitted for typing; Ñ remains a separate letter.
 const _words = <String>[
@@ -469,13 +470,15 @@ class _WordleScreenState extends State<WordleScreen>
 
   void _react(String mood) {
     _mood = mood;
-    _reaction.forward(from: 0);
+    if (!MediaQuery.disableAnimationsOf(context)) _reaction.forward(from: 0);
   }
 
   Future<void> _showResult() async {
     if (_resultShown) return;
     _resultShown = true;
-    await Future<void>.delayed(const Duration(milliseconds: 650));
+    if (!MediaQuery.disableAnimationsOf(context)) {
+      await Future<void>.delayed(const Duration(milliseconds: 650));
+    }
     if (!mounted) return;
     final next = await showGameResult(
       context,
@@ -548,7 +551,10 @@ class _WordleScreenState extends State<WordleScreen>
         _tiles[_guesses.length * 5 + index].currentContext?.findRenderObject()
             as RenderBox?;
     final lady = _ladyKey.currentContext?.findRenderObject() as RenderBox?;
-    if (stage != null && tile != null && lady != null) {
+    if (!MediaQuery.disableAnimationsOf(context) &&
+        stage != null &&
+        tile != null &&
+        lady != null) {
       setState(() {
         _from = stage.globalToLocal(lady.localToGlobal(Offset.zero));
         _to =
@@ -582,7 +588,11 @@ class _WordleScreenState extends State<WordleScreen>
       animation: _flight,
       builder: (context, _) {
         final t = Curves.easeInOutCubic.transform(_flight.value);
-        final at = Offset.lerp(_from!, _to!, t)! - Offset(0, sin(t * pi) * 38);
+        final arch = sin(t * pi);
+        final lean = (_flyingIndex! % 3 - 1) * 16.0;
+        final lift = _flyingIndex!.isEven ? 38.0 : 23.0;
+        final at =
+            Offset.lerp(_from!, _to!, t)! + Offset(lean * arch, -lift * arch);
         return Stack(
           children: [
             Positioned(
@@ -594,6 +604,17 @@ class _WordleScreenState extends State<WordleScreen>
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
+                    Positioned.fill(
+                      child: MotionAccent(
+                        progress: _flight.value,
+                        motif: _flyingIndex!.isEven
+                            ? MotionMotif.ribbon
+                            : MotionMotif.glint,
+                        color: const Color(0xff52a480),
+                        origin: const Alignment(.10, .58),
+                        variant: _flyingIndex!,
+                      ),
+                    ),
                     const CatActor(
                       cat: CatKind.lady,
                       size: 70,
@@ -635,17 +656,24 @@ class _WordleScreenState extends State<WordleScreen>
     animation: _reaction,
     builder: (context, _) {
       final t = _reaction.value;
-      final running = _reaction.isAnimating;
+      final running =
+          _reaction.isAnimating && !MediaQuery.disableAnimationsOf(context);
       final side = cat == CatKind.maru ? -1.0 : 1.0;
-      final wave = sin(t * pi * (_mood == 'win' ? 6 : 4));
-      final bounce = running && _mood != 'wrong'
-          ? -wave.abs() * (_mood == 'win' ? 20 : 8)
-          : 0.0;
-      final shake = running && _mood == 'wrong' ? wave * 7 : 0.0;
+      final peak = running ? sin(t * pi) : 0.0;
+      final wave = sin(t * pi * 4) * peak;
+      final (offset, angle) = switch (_mood) {
+        'win' => (
+          Offset(side * 5 * peak, -16 * peak * (.65 + .35 * wave * side)),
+          wave * side * .25,
+        ),
+        'close' => (Offset(-side * 5 * peak, -6 * peak), side * peak * .15),
+        'wrong' => (Offset(wave * 5, 2 * peak), wave * side * .10),
+        _ => (Offset.zero, 0.0),
+      };
       return Transform.translate(
-        offset: Offset(shake, bounce),
+        offset: offset,
         child: Transform.rotate(
-          angle: running ? wave * side * .18 : 0,
+          angle: angle,
           child: Stack(
             alignment: Alignment.topCenter,
             children: [
@@ -657,6 +685,16 @@ class _WordleScreenState extends State<WordleScreen>
                 crying: running && _mood == 'wrong',
                 showLabel: false,
               ),
+              if (running && _mood != 'wrong')
+                Positioned.fill(
+                  child: MotionAccent(
+                    progress: ((t - .18) / .82).clamp(0.0, 1.0),
+                    motif: _mood == 'win' ? MotionMotif.glint : MotionMotif.paw,
+                    color: const Color(0xffc68e4f),
+                    origin: Alignment(.42 * side, .46),
+                    variant: _guesses.length + cat.index,
+                  ),
+                ),
               if (running)
                 Text(
                   _mood == 'win'
@@ -709,6 +747,7 @@ class _WordleScreenState extends State<WordleScreen>
         key: _stageKey,
         children: [
           PawBackground(
+            startPalette: 2,
             child: Focus(
               focusNode: _focus,
               autofocus: true,

@@ -150,8 +150,9 @@ class BomberBombSymbol extends CustomPainter {
 }
 
 class BomberBoardPainter extends CustomPainter {
-  BomberBoardPainter(this.sim) : super(repaint: sim);
+  BomberBoardPainter(this.sim, {this.reducedMotion = false}) : super(repaint: sim);
   final BomberSimulation sim;
+  final bool reducedMotion;
   @override
   void paint(Canvas c, Size size) {
     if (sim.state.isEmpty) return;
@@ -357,6 +358,22 @@ class BomberBoardPainter extends CustomPainter {
             (pulse - 1).abs() * 10,
           )!,
       );
+      if (!reducedMotion) {
+        final phaseOffset = valueNum(b['x']) * .13 + valueNum(b['y']) * .21;
+        final sparks = Paint();
+        final fuse = center + Offset(cell * .12, -h * .41);
+        for (var i = 0; i < 3; i++) {
+          final phase = (sim.now / 460 + i / 3 + phaseOffset) % 1;
+          final drift = math.sin(phase * math.pi + phaseOffset) * cell * .18;
+          sparks.color = (i.isEven ? const Color(0xffffc56f) : arena.accent)
+              .withValues(alpha: math.sin(phase * math.pi) * .62);
+          c.drawCircle(
+            fuse.translate(drift, -h * .44 * phase),
+            cell * (.045 - .025 * phase),
+            sparks,
+          );
+        }
+      }
       final left = math.max(
         0,
         ((valueNum(b['explodeAt']) - sim.now) / 1000).ceil(),
@@ -460,5 +477,6 @@ class BomberBoardPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(BomberBoardPainter old) => old.sim != sim;
+  bool shouldRepaint(BomberBoardPainter old) =>
+      old.sim != sim || old.reducedMotion != reducedMotion;
 }

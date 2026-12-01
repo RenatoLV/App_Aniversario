@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'motion_accents.dart';
 
 /// Two numbered pockets per spread; undiscovered cards keep their catalog slot.
 class CollectionAlbum extends StatefulWidget {
@@ -30,6 +31,8 @@ class _CollectionAlbumState extends State<CollectionAlbum> {
       math.max(0, widget.cardIds.indexOf(widget.focusCard ?? -1)) ~/ 2;
   late final _pages = PageController(initialPage: _spread, keepPage: false);
   bool _onlyOwned = false;
+  int _turnCount = 0;
+  bool _forward = true;
   List<int> get _ids => widget.cardIds
       .where((id) => !_onlyOwned || widget.ownedIds.contains(id))
       .toList();
@@ -37,6 +40,10 @@ class _CollectionAlbumState extends State<CollectionAlbum> {
 
   void _turn(int page) {
     if (page < 0 || page >= _count || !_pages.hasClients) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _pages.jumpToPage(page);
+      return;
+    }
     _pages.animateToPage(
       page,
       duration: const Duration(milliseconds: 450),
@@ -135,20 +142,51 @@ class _CollectionAlbumState extends State<CollectionAlbum> {
                       )
                     : TweenAnimationBuilder<double>(
                         tween: Tween(begin: .18, end: 0),
-                        duration: const Duration(milliseconds: 550),
-                        builder: (context, angle, child) => Transform(
-                          alignment: Alignment.centerLeft,
-                          transform: Matrix4.identity()
-                            ..setEntry(3, 2, .001)
-                            ..rotateY(angle),
-                          child: child,
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 550),
+                        builder: (context, angle, child) => Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Transform(
+                              alignment: Alignment.centerLeft,
+                              transform: Matrix4.identity()
+                                ..setEntry(3, 2, .001)
+                                ..rotateY(angle),
+                              child: child,
+                            ),
+                            if (_turnCount > 0)
+                              Positioned(
+                                top: 0,
+                                left: _forward ? null : 16,
+                                right: _forward ? 16 : null,
+                                width: 96,
+                                height: 100,
+                                child: MotionPulse(
+                                  key: const ValueKey('album-turn-detail'),
+                                  event: _turnCount,
+                                  motif: _turnCount.isEven
+                                      ? MotionMotif.ribbon
+                                      : MotionMotif.glint,
+                                  color: accent,
+                                  variant: _spread,
+                                  origin: const Alignment(0, .5),
+                                ),
+                              ),
+                          ],
                         ),
                         child: PageView.builder(
                           key: const ValueKey('album-pages'),
                           controller: _pages,
                           itemCount: count,
-                          onPageChanged: (page) =>
-                              setState(() => _spread = page),
+                          onPageChanged: (page) {
+                            if (page == _spread) return;
+                            setState(() {
+                              _forward = page > _spread;
+                              _spread = page;
+                              _turnCount++;
+                            });
+                          },
                           itemBuilder: (context, spread) {
                             final visible = ids
                                 .skip(spread * 2)
@@ -298,43 +336,44 @@ class _CollectionAlbumState extends State<CollectionAlbum> {
                       ),
               ),
             ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                IconButton(
-                  tooltip: 'Página anterior',
-                  onPressed: _spread > 0 ? () => _turn(_spread - 1) : null,
-                  icon: const Icon(Icons.chevron_left_rounded),
-                ),
-                DropdownButton<int>(
-                  value: _spread.clamp(0, count - 1),
-                  underline: const SizedBox(),
-                  menuMaxHeight: 280,
-                  onChanged: ids.isEmpty
-                      ? null
-                      : (page) {
-                          if (page != null) _turn(page);
-                        },
-                  items: [
-                    for (var page = 0; page < count; page++)
-                      DropdownMenuItem(
-                        value: page,
-                        child: Text(
-                          '${page * 2 + 1}–${page * 2 + 2} / ${count * 2}',
-                          style: TextStyle(color: accent, fontSize: 13),
+            if (ids.isNotEmpty)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    tooltip: 'Página anterior',
+                    onPressed: _spread > 0 ? () => _turn(_spread - 1) : null,
+                    icon: const Icon(Icons.chevron_left_rounded),
+                  ),
+                  DropdownButton<int>(
+                    value: _spread.clamp(0, count - 1),
+                    underline: const SizedBox(),
+                    menuMaxHeight: 280,
+                    onChanged: (page) {
+                      if (page != null) _turn(page);
+                    },
+                    items: [
+                      for (var page = 0; page < count; page++)
+                        DropdownMenuItem(
+                          value: page,
+                          child: Text(
+                            page * 2 + 1 == ids.length
+                                ? '${ids.length} de ${ids.length}'
+                                : '${page * 2 + 1}–${page * 2 + 2} / ${ids.length}',
+                            style: TextStyle(color: accent, fontSize: 13),
+                          ),
                         ),
-                      ),
-                  ],
-                ),
-                IconButton(
-                  tooltip: 'Página siguiente',
-                  onPressed: _spread < count - 1
-                      ? () => _turn(_spread + 1)
-                      : null,
-                  icon: const Icon(Icons.chevron_right_rounded),
-                ),
-              ],
-            ),
+                    ],
+                  ),
+                  IconButton(
+                    tooltip: 'Página siguiente',
+                    onPressed: _spread < count - 1
+                        ? () => _turn(_spread + 1)
+                        : null,
+                    icon: const Icon(Icons.chevron_right_rounded),
+                  ),
+                ],
+              ),
           ],
         ),
       ),

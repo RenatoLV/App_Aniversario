@@ -34,6 +34,7 @@ class FootballGame extends ChangeNotifier {
   Rect get keeper =>
       Rect.fromCenter(center: Offset(keeperX, keeperY), width: 68, height: 60);
   bool get ready => !flying && result == null;
+  double get resultAge => _resultAge;
 
   void point(Offset? end) {
     if (!ready) return;

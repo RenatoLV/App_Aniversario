@@ -10,6 +10,22 @@ export 'cat_care.dart';
 
 enum CatAction { idle, pack, blocks, collection, notes }
 
+enum _CatGesture {
+  heart,
+  sparks,
+  glints,
+  pawprint,
+  purr,
+  cheeks,
+  wink,
+  stretch,
+  groom,
+  chirp,
+}
+
+typedef _CatCue = ({_CatGesture gesture, double progress});
+const _idleCycles = 3;
+
 /// A small animated character built entirely from paths. No bitmap assets are used.
 class CatActor extends StatefulWidget {
   final CatKind cat;
@@ -66,10 +82,29 @@ class _CatActorState extends State<CatActor> with TickerProviderStateMixin {
   late final AnimationController _pet;
   Timer? _napTimer;
   Timer? _wakeTimer;
+  Timer? _coolDownTimer;
   bool _sleeping = false;
-  int _reaction = 0;
+  int _tapStreak = 0;
+  var _reaction = _CatGesture.chirp;
   Offset _offset = Offset.zero;
   Offset _dragOrigin = Offset.zero;
+
+  double get _anger =>
+      _tapStreak >= 6 ? 1.0 : (_tapStreak >= 4 ? .5 : 0.0);
+
+  void _scheduleCoolDown([
+    Duration delay = const Duration(milliseconds: 3400),
+  ]) {
+    _coolDownTimer?.cancel();
+    if (_tapStreak <= 0) return;
+    _coolDownTimer = Timer(delay, () {
+      if (!mounted) return;
+      setState(() => _tapStreak = math.max(0, _tapStreak - 1));
+      if (_tapStreak > 0) {
+        _scheduleCoolDown(const Duration(milliseconds: 1600));
+      }
+    });
+  }
 
   void _scheduleNap() {
     _napTimer?.cancel();
@@ -89,7 +124,11 @@ class _CatActorState extends State<CatActor> with TickerProviderStateMixin {
   void _goToSleep() {
     _napTimer?.cancel();
     _wakeTimer?.cancel();
-    setState(() => _sleeping = true);
+    _coolDownTimer?.cancel();
+    setState(() {
+      _sleeping = true;
+      _tapStreak = 0;
+    });
     _wakeTimer = Timer(const Duration(seconds: 7), () {
       if (!mounted) return;
       setState(() => _sleeping = false);
@@ -98,14 +137,32 @@ class _CatActorState extends State<CatActor> with TickerProviderStateMixin {
   }
 
   void _wakeAndPet() {
+    final wasSleeping = _sleeping;
+    final nextStreak = wasSleeping ? 1 : (_tapStreak + 1).clamp(0, 8);
     GameAudio.instance.play(GameSfx.kitten);
-    HapticFeedback.lightImpact();
+    if (nextStreak >= 6) {
+      HapticFeedback.mediumImpact();
+    } else {
+      HapticFeedback.lightImpact();
+    }
     _wakeTimer?.cancel();
     setState(() {
       _sleeping = false;
-      _reaction = (_reaction + 1) % 3;
+      _tapStreak = nextStreak;
+      final gestures = _CatGesture.values;
+      _reaction = gestures[(_reaction.index + 1) % gestures.length];
     });
-    if (!MediaQuery.disableAnimationsOf(context)) _pet.forward(from: 0);
+    _scheduleCoolDown();
+    if (!MediaQuery.disableAnimationsOf(context)) {
+      _pet.duration = nextStreak >= 6
+          ? const Duration(milliseconds: 620)
+          : switch (_reaction) {
+              _CatGesture.stretch ||
+              _CatGesture.groom => const Duration(milliseconds: 980),
+              _ => const Duration(milliseconds: 780),
+            };
+      _pet.forward(from: 0);
+    }
     _scheduleNap();
     widget.onPet?.call();
   }
@@ -116,7 +173,7 @@ class _CatActorState extends State<CatActor> with TickerProviderStateMixin {
     _idle = AnimationController(
       vsync: this,
       duration: Duration(
-        milliseconds: widget.cat == CatKind.maru ? 3300 : 2900,
+        milliseconds: (widget.cat == CatKind.maru ? 3300 : 2900) * _idleCycles,
       ),
     );
     _pet = AnimationController(
@@ -156,9 +213,40 @@ class _CatActorState extends State<CatActor> with TickerProviderStateMixin {
   void dispose() {
     _napTimer?.cancel();
     _wakeTimer?.cancel();
+    _coolDownTimer?.cancel();
     _idle.dispose();
     _pet.dispose();
     super.dispose();
+  }
+
+  _CatCue? _idleCue() {
+    if (widget.size < 48 ||
+        widget.active ||
+        widget.feeding ||
+        widget.munching ||
+        widget.digging ||
+        widget.crying ||
+        widget.mealProgress != null ||
+        (widget.action != CatAction.idle &&
+            widget.action != CatAction.blocks)) {
+      return null;
+    }
+    final cycle = (_idle.value + (widget.cat == CatKind.lady ? .33 : 0)) % 1;
+    return switch (cycle) {
+      >= .12 && < .22 => (
+        gesture: _CatGesture.wink,
+        progress: (cycle - .12) / .10,
+      ),
+      >= .38 && < .52 => (
+        gesture: _CatGesture.stretch,
+        progress: (cycle - .38) / .14,
+      ),
+      >= .69 && < .85 => (
+        gesture: _CatGesture.groom,
+        progress: (cycle - .69) / .16,
+      ),
+      _ => null,
+    };
   }
 
   @override
@@ -168,6 +256,11 @@ class _CatActorState extends State<CatActor> with TickerProviderStateMixin {
         widget.sleeping ??
         CatCareScope.maybeOf(context)?.resting(widget.cat) ??
         false;
+    final anger = (resting || _sleeping) ? 0.0 : _anger;
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final angryLabel = widget.cat == CatKind.maru
+        ? '$name está enojado por tantos toques. Déjalo descansar'
+        : '$name está enojada por tantos toques. Déjala descansar';
     return Transform.translate(
       offset: widget.movable ? _offset : Offset.zero,
       child: Semantics(
@@ -177,21 +270,12 @@ class _CatActorState extends State<CatActor> with TickerProviderStateMixin {
             : widget.tapLabel ??
                   (_sleeping
                       ? '$name está durmiendo. Tócalo para despertarlo'
-                      : 'Acariciar a $name${widget.movable ? ', mantener pulsado para mover, tocar dos veces para dormir' : ''}'),
+                      : anger >= .7
+                      ? angryLabel
+                      : 'Acariciar a $name${widget.movable ? ', mantener pulsado para mover' : ''}'),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: resting ? null : _wakeAndPet,
-          onDoubleTap: widget.movable && !resting
-              ? () {
-                  if (_sleeping) {
-                    _wakeTimer?.cancel();
-                    setState(() => _sleeping = false);
-                    _scheduleNap();
-                  } else {
-                    _goToSleep();
-                  }
-                }
-              : null,
           onLongPressStart: widget.movable && !resting
               ? (_) {
                   HapticFeedback.selectionClick();
@@ -238,11 +322,17 @@ class _CatActorState extends State<CatActor> with TickerProviderStateMixin {
                           CatCareScope.cleanlinessOf(context, widget.cat),
                       action: widget.action,
                       active: widget.active,
-                      phase: widget.mealProgress ?? _idle.value,
+                      phase:
+                          widget.mealProgress ??
+                          (_idle.value * _idleCycles) % 1,
                       pet: _pet.value,
                       focus: widget.focus,
                       sleeping: resting || _sleeping,
                       reaction: _reaction,
+                      idleCue:
+                          reduced || resting || _sleeping || _pet.isAnimating
+                          ? null
+                          : _idleCue(),
                       feeding: widget.feeding,
                       munching: widget.munching,
                       mealProgress: widget.mealProgress,
@@ -251,6 +341,7 @@ class _CatActorState extends State<CatActor> with TickerProviderStateMixin {
                       packProgress: widget.packProgress,
                       showShadow: widget.showShadow,
                       turn: widget.turn,
+                      anger: anger,
                     ),
                   ),
                 ),
@@ -302,7 +393,7 @@ abstract class CatPainter extends CustomPainter {
     pet: joy,
     focus: 0,
     sleeping: false,
-    reaction: 1,
+    reaction: _CatGesture.heart,
     feeding: false,
     munching: false,
     digging: false,
@@ -379,7 +470,7 @@ class PackOpeningCatPainter extends CustomPainter {
     pet: ((progress - .76) / .24).clamp(0.0, 1.0),
     focus: 1,
     sleeping: false,
-    reaction: 1,
+    reaction: _CatGesture.heart,
     feeding: false,
     munching: false,
     digging: false,
@@ -408,7 +499,8 @@ class _CatPainter extends CustomPainter {
   final bool active;
   final double phase, pet, focus;
   final bool sleeping;
-  final int reaction;
+  final _CatGesture reaction;
+  final _CatCue? idleCue;
   final bool feeding;
   final bool munching;
   final double? mealProgress;
@@ -419,6 +511,7 @@ class _CatPainter extends CustomPainter {
   final bool forcedBlink;
   final bool hideWorkingPaw;
   final double turn;
+  final double anger;
 
   const _CatPainter({
     required this.cat,
@@ -431,6 +524,7 @@ class _CatPainter extends CustomPainter {
     required this.focus,
     required this.sleeping,
     required this.reaction,
+    this.idleCue,
     required this.feeding,
     required this.munching,
     this.mealProgress,
@@ -441,6 +535,7 @@ class _CatPainter extends CustomPainter {
     this.forcedBlink = false,
     this.hideWorkingPaw = false,
     this.turn = 0,
+    this.anger = 0,
   });
 
   bool get maru => cat == CatKind.maru;
@@ -552,6 +647,7 @@ class _CatPainter extends CustomPainter {
     required double wave,
     required bool isBack,
     required double clampedTurn,
+    required double gestureWag,
   }) {
     canvas.save();
     final tailOnLeft = maru;
@@ -563,7 +659,8 @@ class _CatPainter extends CustomPainter {
     final wag =
         wave * (sleeping ? .05 : .26) +
         (active ? .12 : 0) +
-        math.sin(pet * math.pi * 2) * .18;
+        math.sin(pet * math.pi * 2) * .18 +
+        gestureWag;
     canvas.rotate(wag);
 
     final tail = _fluffyTailPath(tailOnLeft);
@@ -784,6 +881,56 @@ class _CatPainter extends CustomPainter {
 
     final clampedTurn = turn.clamp(-1.0, 1.0);
     final isBack = clampedTurn.abs() > 0.65;
+    final angerLevel = (!sleeping && !crying && !feeding && !munching)
+        ? anger.clamp(0.0, 1.0)
+        : 0.0;
+    final gestureAllowed =
+        !sleeping && !feeding && !munching && !digging && !crying && !isBack;
+    final cue = !gestureAllowed
+        ? null
+        : pet > 0 && pet < 1
+        ? (gesture: reaction, progress: pet)
+        : idleCue;
+    final gesture = cue?.gesture;
+    final progress = cue?.progress ?? 0.0;
+    final pose = math.sin(math.pi * progress);
+    final calmPose = angerLevel > 0 ? 0.0 : pose;
+    final wink = gesture == _CatGesture.wink && angerLevel == 0
+        ? Curves.easeOut.transform(pose)
+        : 0.0;
+    final stretch =
+        gesture == _CatGesture.stretch && angerLevel == 0 ? pose : 0.0;
+    final groom = gesture == _CatGesture.groom && angerLevel == 0
+        ? Curves.easeInOut.transform(pose)
+        : 0.0;
+    final chirp = gesture == _CatGesture.chirp && angerLevel == 0
+        ? math.sin(progress * math.pi * 2).abs() * pose
+        : 0.0;
+    final bodyBounce = switch (gesture) {
+      _CatGesture.heart => -5.2 * calmPose,
+      _CatGesture.sparks =>
+        -8.0 * math.sin(progress * math.pi * 2).abs() * calmPose,
+      _CatGesture.pawprint => -3.5 * calmPose,
+      _CatGesture.chirp => -3.2 * calmPose,
+      _ => 0.0,
+    };
+    final bodySway = angerLevel >= 1.0 && pet > 0 && pet < 1
+        ? math.sin(pet * math.pi * 6) * 3.0
+        : switch (gesture) {
+            _CatGesture.purr => math.sin(progress * math.pi * 3) * 2.8 * calmPose,
+            _CatGesture.cheeks =>
+              math.sin(progress * math.pi * 4) * 2.4 * calmPose,
+            _ => 0.0,
+          };
+    final gestureWag =
+        -.15 * stretch +
+        .14 * math.sin(progress * math.pi * 4) * chirp +
+        (angerLevel > 0
+            ? math.sin((phase * 12 + pet * 4) * math.pi) * .30 * angerLevel
+            : 0.0) +
+        (gesture == _CatGesture.heart || gesture == _CatGesture.sparks
+            ? math.sin(progress * math.pi * 4) * .22 * calmPose
+            : 0.0);
     final bodyShift = isBack
         ? -clampedTurn.sign * (1.0 - clampedTurn.abs()) * 16.0
         : clampedTurn * 10.0;
@@ -799,6 +946,12 @@ class _CatPainter extends CustomPainter {
         ? math.sin((packProgress - .2) * math.pi * 10).abs() * .8
         : 0.0;
     final dig = digging ? (math.sin(phase * math.pi * 8) + 1) * .42 : 0.0;
+    final pawWave = switch (gesture) {
+      _CatGesture.pawprint => Curves.easeOutBack.transform(calmPose) * .95,
+      _CatGesture.sparks => calmPose * .55,
+      _CatGesture.glints => calmPose * .35,
+      _ => 0.0,
+    };
     final reach = feeding || munching
         ? .18 + .08 * math.sin(phase * math.pi * 8)
         : sleeping
@@ -807,7 +960,8 @@ class _CatPainter extends CustomPainter {
         ? math.sin(packProgress * math.pi).clamp(0.0, 1.0) * .9 +
               math.sin(pet * math.pi) * .8
         : (active ? .55 + pulse * .45 : 0.0) +
-              math.sin(pet * math.pi) * .8 +
+              (angerLevel > 0 ? 0.0 : math.sin(pet * math.pi) * .75) +
+              pawWave +
               packSwipe +
               dig;
 
@@ -821,19 +975,50 @@ class _CatPainter extends CustomPainter {
     final blinkAmount = sleeping || forcedBlink
         ? 1.0
         : math.max(naturalBlinkWave, munchSquint);
-    final happySquint = !sleeping && !crying && pet > 0.06
-        ? math.sin(pet.clamp(0.0, 1.0) * math.pi)
+    final happySquint =
+        !sleeping && !crying && angerLevel < .4 && pet > 0.06
+        ? math.sin(pet.clamp(0.0, 1.0) * math.pi) *
+              (reaction == _CatGesture.purr || reaction == _CatGesture.cheeks
+                  ? 1.1
+                  : 1.0)
         : 0.0;
 
     final gaze = (focus + (isBack ? 0 : clampedTurn * .45)).clamp(-1.0, 1.0);
+    final petPulse = math.sin(pet * math.pi);
+    final petLean = angerLevel > 0
+        ? (angerLevel >= 1.0 ? math.sin(pet * math.pi * 5) * .09 : -.07 * petPulse)
+        : switch (reaction) {
+            _CatGesture.glints => petPulse * (maru ? -.24 : .24),
+            _CatGesture.pawprint => math.sin(pet * math.pi * 3) * petPulse * .18,
+            _CatGesture.purr => -.14 * petPulse,
+            _CatGesture.cheeks => math.sin(pet * math.pi * 4) * petPulse * .14,
+            _CatGesture.sparks => -.10 * petPulse,
+            _CatGesture.heart => .16 * petPulse,
+            _CatGesture.wink ||
+            _CatGesture.stretch ||
+            _CatGesture.groom ||
+            _CatGesture.chirp => 0.0,
+          };
 
-    // Subtle independent ear twitching.
+    // Subtle independent ear twitching (plus airplane ears when annoyed/angry).
+    final earPerk = switch (gesture) {
+      _CatGesture.sparks => -.15 * calmPose,
+      _CatGesture.cheeks => .16 * calmPose,
+      _ => 0.0,
+    };
+    final airplane = -.38 * angerLevel;
     final leftEarTwitch =
         math.sin(phase * math.pi * 2 + 0.6) * (sleeping ? .012 : .038) +
-        math.sin(pet * math.pi * 2) * .06;
+        math.sin(pet * math.pi * 2) * .06 +
+        (maru ? -.13 : .045) * wink +
+        earPerk +
+        airplane;
     final rightEarTwitch =
         math.cos(phase * math.pi * 2 - 0.4) * (sleeping ? .012 : .042) -
-        math.sin(pet * math.pi * 2) * .06;
+        math.sin(pet * math.pi * 2) * .06 +
+        (maru ? -.045 : .13) * wink -
+        earPerk -
+        airplane;
 
     if (showShadow) {
       ellipse(canvas, 50, 95, 34, 3.2, const Color(0x33413039));
@@ -842,16 +1027,22 @@ class _CatPainter extends CustomPainter {
 
     // If viewing from the front/3-4, the tail is painted behind the torso.
     if (!isBack) {
-      _paintTail(canvas, wave: wave, isBack: false, clampedTurn: clampedTurn);
+      _paintTail(
+        canvas,
+        wave: wave,
+        isBack: false,
+        clampedTurn: clampedTurn,
+        gestureWag: gestureWag,
+      );
     }
 
     canvas.save();
-    // Breathing + happy pet squish/stretch around the planted feet.
-    final petSquish = math.sin(pet * math.pi) * .032;
-    canvas.translate(50, 94);
+    // Breathing + happy pet squish/stretch + per-gesture bounce around the planted feet.
+    final petSquish = angerLevel > 0 ? 0.0 : math.sin(pet * math.pi) * .032;
+    canvas.translate(50 + bodySway, 94 + bodyBounce);
     canvas.scale(
-      1 + breathe * .0018 + petSquish * .6,
-      1 + breathe * .0065 - petSquish,
+      1 + breathe * .0018 + petSquish * .6 - stretch * .045 + angerLevel * .04,
+      1 + breathe * .0065 - petSquish + stretch * .085 - angerLevel * .03,
     );
     canvas.translate(-50, -94);
 
@@ -1083,25 +1274,31 @@ class _CatPainter extends CustomPainter {
     if (!isBack) {
       _paintPaw(
         canvas,
-        37 + bodyShift * .25,
-        86.5,
+        37 + bodyShift * .25 - 6 * stretch,
+        86.5 + 2 * stretch,
         showPads: !maru && sleeping,
       );
-      if (!hideWorkingPaw) {
+      if (!hideWorkingPaw && groom == 0) {
         canvas.save();
         canvas.translate(-reach * 9, -reach * 12);
         canvas.rotate(-reach * .15);
         _paintPaw(
           canvas,
-          65 + bodyShift * .25,
-          86.5,
+          65 + bodyShift * .25 + 6 * stretch,
+          86.5 + 2 * stretch,
           showPads: reach > .3 || (!maru && sleeping),
         );
         canvas.restore();
       }
     } else {
       // Back view: tail wags prominently over the lower back!
-      _paintTail(canvas, wave: wave, isBack: true, clampedTurn: clampedTurn);
+      _paintTail(
+        canvas,
+        wave: wave,
+        isBack: true,
+        clampedTurn: clampedTurn,
+        gestureWag: gestureWag,
+      );
     }
 
     // Soft cast shadow of the head onto the chest/collar.
@@ -1127,9 +1324,14 @@ class _CatPainter extends CustomPainter {
     } else if (munching) {
       canvas.translate(0, 10 + math.sin(phase * math.pi * 8) * 2);
     }
+    canvas.translate(0, -4 * chirp + 2 * groom);
     canvas.translate(50, sleeping ? 51 : 45);
     canvas.rotate(
-      gaze * .08 + math.sin(pet * math.pi) * .14 + (active ? wave * .035 : 0),
+      gaze * .08 +
+          petLean +
+          (active ? wave * .035 : 0) +
+          (maru ? -.11 : .11) * wink +
+          .12 * groom,
     );
     canvas.translate(-50, sleeping ? -51 : -45);
 
@@ -1286,6 +1488,7 @@ class _CatPainter extends CustomPainter {
       }
       canvas.restore();
       paintCatHeadClothing(canvas, outfit, turn: clampedTurn);
+      canvas.restore();
       canvas.restore();
       canvas.restore();
       return;
@@ -1643,7 +1846,10 @@ class _CatPainter extends CustomPainter {
     for (final baseX in [38.0, 62.0]) {
       final x = baseX + faceShift;
       final isLeftEye = baseX < 50;
-      if (sleeping || blinkAmount > 0.88) {
+      final eyeBlink = isLeftEye == maru
+          ? math.max(blinkAmount, wink)
+          : blinkAmount;
+      if (sleeping || eyeBlink > 0.88) {
         final lid = Path()
           ..moveTo(x - 7.5, 43.2)
           ..quadraticBezierTo(x, 49.2, x + 7.5, 43.2);
@@ -1654,7 +1860,7 @@ class _CatPainter extends CustomPainter {
           style: PaintingStyle.stroke,
           width: 2.4,
         );
-      } else if (happySquint > 0.42) {
+      } else if (happySquint > 0.42 && wink < .10) {
         // Sweet happy curved eyes (^ ^) when being petted!
         final happyArc = Path()
           ..moveTo(x - 7.5, 45.2)
@@ -1667,8 +1873,8 @@ class _CatPainter extends CustomPainter {
           width: 2.6,
         );
       } else {
-        final openRatio = (1.0 - blinkAmount).clamp(0.12, 1.0);
-        const eyeY = 43.4;
+        final openRatio = (1.0 - eyeBlink - .24 * angerLevel).clamp(0.12, 1.0);
+        final eyeY = 43.4 + 1.2 * angerLevel;
         // Soft, round espresso-brown eye socket for a warm, tender expression.
         ellipse(canvas, x, eyeY, 9.2, 9.5 * openRatio, const Color(0xff2c2123));
         // Luminous radial iris (warm honey-amber for Lady, bright lime-amber for Maru).
@@ -1691,15 +1897,17 @@ class _CatPainter extends CustomPainter {
               stops: const [0.0, 0.55, 1.0],
             ).createShader(irisRect),
         );
-        // Big, round, affectionate dilated pupil ("ojos tiernos").
+        // Big, round, affectionate dilated pupil ("ojos tiernos"), or slit when angry.
         final pupilX = x + gaze * 1.8;
         final pupilY = (crying ? 44.8 : eyeY) + 0.15;
+        final pupilW = (crying ? 4.8 : 5.75) * (1 - .48 * angerLevel);
+        final pupilH = (crying ? 5.4 : 6.35) * openRatio;
         ellipse(
           canvas,
           pupilX,
           pupilY,
-          crying ? 4.8 : 5.75,
-          (crying ? 5.4 : 6.35) * openRatio,
+          pupilW,
+          pupilH,
           const Color(0xff1e1518),
         );
         // Glowing lower iris crescent rim underneath the pupil for extra warmth.
@@ -1772,7 +1980,13 @@ class _CatPainter extends CustomPainter {
         );
       }
 
-      if (crying && !sleeping) {
+      if (angerLevel > 0 && !sleeping && !crying) {
+        final innerDip = 3.2 * angerLevel;
+        final brow = Path()
+          ..moveTo(x - (isLeftEye ? 7.5 : 6.5), 32 + (isLeftEye ? 0 : innerDip))
+          ..lineTo(x + (isLeftEye ? 6.5 : 7.5), 32 + (isLeftEye ? innerDip : 0));
+        path(canvas, brow, dark, style: PaintingStyle.stroke, width: 2.5);
+      } else if (crying && !sleeping) {
         final brow = Path()
           ..moveTo(x - 7, 32 + (baseX < 50 ? 3 : 0))
           ..quadraticBezierTo(x, 28, x + 7, 32 + (baseX > 50 ? 3 : 0));
@@ -1829,7 +2043,15 @@ class _CatPainter extends CustomPainter {
 
     final mouthColor = maru ? dark : const Color(0xff84787c);
     line(canvas, nx, 56, nx, 59.8, mouthColor, 1.45);
-    if (crying && !sleeping) {
+    if (angerLevel >= .45 && !sleeping && !crying) {
+      final frown = Path()
+        ..moveTo(nx - 6.5, 63.5)
+        ..quadraticBezierTo(nx, 58.2, nx + 6.5, 63.5);
+      path(canvas, frown, mouthColor, style: PaintingStyle.stroke, width: 2.1);
+    } else if (chirp > .12) {
+      ellipse(canvas, nx, 61, 2 + 1.9 * chirp, 1 + 3.4 * chirp, mouthColor);
+      ellipse(canvas, nx, 62.5, 1.6 * chirp, 1.1 * chirp, ladyPink);
+    } else if (crying && !sleeping) {
       final sadMouth = Path()
         ..moveTo(nx - 8, 65)
         ..quadraticBezierTo(nx, 57, nx + 8, 65);
@@ -1907,6 +2129,39 @@ class _CatPainter extends CustomPainter {
 
     paintCatHeadClothing(canvas, outfit, turn: clampedTurn);
     canvas.restore();
+    if (groom > 0 && !hideWorkingPaw) {
+      final paw = Offset.lerp(
+        Offset(65 + bodyShift * .25 - 9 * reach, 86.5 - 12 * reach),
+        Offset(71 + faceShift * .75, 59 + 4 * math.sin(progress * math.pi * 5)),
+        groom,
+      )!;
+      line(
+        canvas,
+        64 + bodyShift * .25,
+        86,
+        paw.dx,
+        paw.dy,
+        furShade,
+        11 * groom,
+      );
+      line(
+        canvas,
+        64 + bodyShift * .25,
+        86,
+        paw.dx,
+        paw.dy,
+        furLight,
+        8 * groom,
+      );
+      _paintPaw(
+        canvas,
+        paw.dx,
+        paw.dy,
+        showPads: false,
+        rx: 11.5 - 2.5 * groom,
+        ry: 7.6 - 1.5 * groom,
+      );
+    }
     canvas.restore();
 
     if (sleeping) {
@@ -1928,15 +2183,22 @@ class _CatPainter extends CustomPainter {
         );
       }
     }
-    if (pet > 0 && pet < 1) {
+    if (angerLevel >= 1.0 && !isBack) {
+      final pulseScale = 1 + math.sin(phase * math.pi * 8) * .12;
+      _paintAngerMark(canvas, maru ? 74.0 : 26.0, 20.0, pulseScale);
+    } else if (angerLevel >= .45 && !isBack) {
+      final exX = maru ? 73.0 : 27.0;
+      line(canvas, exX, 14, exX, 21, const Color(0xffe07b39), 2.3);
+      ellipse(canvas, exX, 24.5, 1.4, 1.4, const Color(0xffe07b39));
+    } else if (pet > 0 && pet < 1) {
       final rise = Curves.easeOut.transform(pet);
-      if (reaction == 1) {
+      if (reaction == _CatGesture.heart) {
         final heart = Path()
           ..moveTo(73, 21 - rise * 13)
           ..cubicTo(62, 13 - rise * 13, 67, 5 - rise * 13, 74, 11 - rise * 13)
           ..cubicTo(82, 5 - rise * 13, 87, 13 - rise * 13, 73, 21 - rise * 13);
         path(canvas, heart, const Color(0xffff6f9c).withValues(alpha: 1 - pet));
-      } else if (reaction == 2) {
+      } else if (reaction == _CatGesture.sparks) {
         for (final i in [0, 1, 2]) {
           final x = 72.0 + i * 6;
           final y = 24.0 - rise * 12 - i * 5;
@@ -1949,7 +2211,41 @@ class _CatPainter extends CustomPainter {
             const Color(0xffffd16b).withValues(alpha: 1 - pet),
           );
         }
-      } else {
+      } else if (reaction == _CatGesture.glints) {
+        for (var i = 0; i < 3; i++) {
+          final x = (maru ? 68.0 : 30.0) + (maru ? 1 : -1) * i * 7;
+          final y = 26 - 19 * rise - i * 5;
+          final r = 3.4 - i * .55;
+          final color = const Color(0xff7fcfbe).withValues(alpha: 1 - pet);
+          line(canvas, x - r, y, x + r, y, color, 1.7);
+          line(canvas, x, y - r, x, y + r, color, 1.7);
+        }
+      } else if (reaction == _CatGesture.pawprint) {
+        final x = maru ? 76.0 : 24.0;
+        final y = 33.0 - rise * 21;
+        final color = const Color(0xffb398df).withValues(alpha: 1 - pet);
+        ellipse(canvas, x, y, 4.4, 3.2, color);
+        for (var i = 0; i < 4; i++) {
+          final xToe = x - 5 + i * 3.3;
+          ellipse(canvas, xToe, y - 5.3 + (i - 1.5).abs(), 1.4, 1.8, color);
+        }
+      } else if (reaction == _CatGesture.purr) {
+        final shimmer = Paint()
+          ..color = const Color(0xffe29f76).withValues(alpha: 1 - pet)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.8
+          ..strokeCap = StrokeCap.round;
+        for (final side in [-1.0, 1.0]) {
+          final center = Offset(50 + side * (30 + rise * 7), 24 - rise * 5);
+          canvas.drawArc(
+            Rect.fromCircle(center: center, radius: 5 + rise * 4),
+            side > 0 ? -.7 : math.pi - .7,
+            1.4,
+            false,
+            shimmer,
+          );
+        }
+      } else if (reaction == _CatGesture.cheeks) {
         for (final side in [-1.0, 1.0]) {
           final x = 50 + side * 31;
           line(
@@ -1962,9 +2258,66 @@ class _CatPainter extends CustomPainter {
             2.2,
           );
         }
+      } else if (gesture == _CatGesture.wink || gesture == _CatGesture.chirp) {
+        _paintGestureAccent(canvas, reaction, rise, 1 - pet);
       }
     }
     canvas.restore();
+  }
+
+  void _paintGestureAccent(
+    Canvas canvas,
+    _CatGesture gesture,
+    double rise,
+    double opacity,
+  ) {
+    final side = maru ? -1.0 : 1.0;
+    final x = 50 + side * (32 + 7 * rise);
+    final y = 34 - 16 * rise;
+    final color = (maru ? const Color(0xffbd813c) : const Color(0xffb96489))
+        .withValues(alpha: opacity);
+    if (gesture == _CatGesture.wink) {
+      path(
+        canvas,
+        Path()
+          ..moveTo(x - 5, y)
+          ..quadraticBezierTo(x, y - 1, x, y - 6)
+          ..quadraticBezierTo(x + 1, y, x + 5, y)
+          ..quadraticBezierTo(x, y + 1, x, y + 6)
+          ..quadraticBezierTo(x - 1, y, x - 5, y),
+        color,
+      );
+    } else {
+      ellipse(canvas, x, y, 2.7, 1.9, color);
+      line(canvas, x + 2, y, x + 2, y - 8, color, 1.7);
+      line(canvas, x + 2, y - 8, x + 6, y - 6, color, 1.7);
+    }
+  }
+
+  void _paintAngerMark(Canvas canvas, double cx, double cy, double scale) {
+    const c = Color(0xffe44d5d);
+    for (final (dx, dy) in const [
+      (-1.0, -1.0),
+      (1.0, -1.0),
+      (-1.0, 1.0),
+      (1.0, 1.0),
+    ]) {
+      final s = 4.6 * scale;
+      path(
+        canvas,
+        Path()
+          ..moveTo(cx + dx * s, cy + dy * 1.4)
+          ..quadraticBezierTo(
+            cx + dx * 2.2,
+            cy + dy * 2.2,
+            cx + dx * 1.4,
+            cy + dy * s,
+          ),
+        c,
+        style: PaintingStyle.stroke,
+        width: 2.0,
+      );
+    }
   }
 
   @override
@@ -1973,6 +2326,7 @@ class _CatPainter extends CustomPainter {
       old.pet != pet ||
       old.sleeping != sleeping ||
       old.reaction != reaction ||
+      old.idleCue != idleCue ||
       old.active != active ||
       old.focus != focus ||
       old.action != action ||
@@ -1988,5 +2342,6 @@ class _CatPainter extends CustomPainter {
       old.showShadow != showShadow ||
       old.forcedBlink != forcedBlink ||
       old.hideWorkingPaw != hideWorkingPaw ||
-      old.turn != turn;
+      old.turn != turn ||
+      old.anger != anger;
 }

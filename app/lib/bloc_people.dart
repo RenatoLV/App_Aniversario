@@ -16,13 +16,15 @@ class BlocPeople {
 
   static Future<void> request(String target) async {
     if (target == Backend.uid || Backend.uid == null) return;
-    final member = await Backend.membership();
+    const online = GetOptions(source: Source.server);
+    final member = await Backend.membership(options: online);
+    if (member == null) throw AccessFailure.denied;
     final id = '${target}_${Backend.uid}';
     final previous = await requests
         .where('fromUid', isEqualTo: Backend.uid)
         .where(FieldPath.documentId, isEqualTo: id)
         .limit(1)
-        .get();
+        .get(online);
     final existing = previous.docs.where((d) => d.id == id);
     if (existing.isNotEmpty) {
       if (existing.first.data()['status'] != 'rejected') return;
@@ -36,7 +38,7 @@ class BlocPeople {
     await requests.doc(id).set({
       'fromUid': Backend.uid,
       'toUid': target,
-      'name': member?['nickname'] ?? 'Jugador',
+      'name': member['nickname'] ?? 'Jugador',
       'status': 'pending',
       'spaceId': null,
       'updatedAt': FieldValue.serverTimestamp(),
@@ -57,7 +59,7 @@ class BlocPeople {
     if (accept) {
       room = Backend.space;
       if (room == null ||
-          (await Backend.db.collection('spaces').doc(room).get())
+          (await Backend.db.collection('spaces').doc(room).get(const GetOptions(source: Source.server)))
                   .data()?['owner'] !=
               Backend.uid) {
         throw StateError(
@@ -100,14 +102,15 @@ class _BlocPeopleSheetState extends State<BlocPeopleSheet> {
   }
 
   bool busy = false;
-  Future<void> act(Future<void> Function() task, String success) async {
+  Future<void> act(String operation, Future<void> Function() task, String success) async {
     if (busy) return;
     setState(() => busy = true);
     try {
       await task();
       if (mounted) setState(() => message = success);
     } catch (e) {
-      if (mounted) setState(() => message = Backend.loginErrorMessage(e));
+      final failure = Backend.loginErrorMessage(e, operation: operation);
+      if (mounted) setState(() => message = failure);
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -119,8 +122,13 @@ class _BlocPeopleSheetState extends State<BlocPeopleSheet> {
       height: MediaQuery.sizeOf(context).height * .83,
       child: DefaultTabController(
         length: 3,
-        child: Column(
+        child: LayoutBuilder(builder: (context, bounds) => Column(
           children: [
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: bounds.maxHeight / 3),
+              child: SingleChildScrollView(child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
             const Padding(
               padding: EdgeInsets.all(16),
               child: Text(
@@ -137,8 +145,12 @@ class _BlocPeopleSheetState extends State<BlocPeopleSheet> {
             ),
             if (message.isNotEmpty)
               Padding(padding: const EdgeInsets.all(10), child: Text(message)),
-            const TabBar(
-              tabs: [
+                ],
+              )),
+            ),
+            TabBar(
+              isScrollable: bounds.maxWidth / MediaQuery.textScalerOf(context).scale(1) < 300,
+              tabs: const [
                 Tab(text: 'Personas'),
                 Tab(text: 'Recibidas'),
                 Tab(text: 'Enviadas'),
@@ -201,6 +213,7 @@ class _BlocPeopleSheetState extends State<BlocPeopleSheet> {
                                       onPressed: busy
                                           ? null
                                           : () => act(
+                                              'solicitar-acceso',
                                               () => BlocPeople.request(d.id),
                                               'Solicitud enviada',
                                             ),
@@ -225,7 +238,7 @@ class _BlocPeopleSheetState extends State<BlocPeopleSheet> {
               label: const Text('También puedes usar un código de invitación'),
             ),
           ],
-        ),
+        )),
       ),
     ),
   );
@@ -283,6 +296,7 @@ class _BlocPeopleSheetState extends State<BlocPeopleSheet> {
                                 onPressed: busy
                                     ? null
                                     : () => act(
+                                        'rechazar-solicitud',
                                         () => BlocPeople.respond(d.id, false),
                                         'Solicitud rechazada',
                                       ),
@@ -292,6 +306,7 @@ class _BlocPeopleSheetState extends State<BlocPeopleSheet> {
                                 onPressed: busy
                                     ? null
                                     : () => act(
+                                        'aceptar-solicitud',
                                         () => BlocPeople.respond(d.id, true),
                                         'Acceso concedido',
                                       ),
@@ -307,6 +322,7 @@ class _BlocPeopleSheetState extends State<BlocPeopleSheet> {
                                 ? null
                                 : () async {
                                     await act(
+                                      'unirse-al-bloc',
                                       () => Backend.joinSpace(
                                         data['spaceId'] as String,
                                       ),

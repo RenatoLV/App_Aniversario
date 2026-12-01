@@ -346,9 +346,9 @@ class _MarusZombiesScreenState extends State<MarusZombiesScreen> {
                         ),
                       ),
                       const SizedBox(height: 14),
-                      const Text(
-                        'Recluta gatos, recoge hierba gatera y detén la horda. Cinco mundos de aventuras desde el patio.',
-                        style: TextStyle(color: Color(0xffe1ebcb)),
+                      Text(
+                        'Recluta gatos, recoge hierba gatera y detén la horda. ${mzWorldOrder.length} mundos de aventuras desde el patio.',
+                        style: const TextStyle(color: Color(0xffe1ebcb)),
                       ),
                       const SizedBox(height: 12),
                       MzWorldPostcard(world, height: 82, heroes: true),

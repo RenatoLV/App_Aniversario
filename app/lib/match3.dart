@@ -73,6 +73,7 @@ class SweetFrame {
   final List<SweetCell> cells;
   final SweetPhase phase;
   final Set<int> affected;
+  final Map<int, int> tileSources;
   final List<int> celebrations;
   final int chain, score, moves;
   final String caption;
@@ -82,9 +83,11 @@ class SweetFrame {
     this.phase,
     this.caption, {
     Set<int>? affected,
+    Map<int, int>? tileSources,
     this.chain = 0,
   }) : cells = game.cells.map((c) => c.copy()).toList(),
        affected = {...?affected},
+       tileSources = Map.unmodifiable(tileSources ?? const {}),
        celebrations = [...game._celebrations],
        effect = game._effect,
        score = game.score,
@@ -287,9 +290,18 @@ class SweetGame {
     SweetPhase phase,
     String caption, {
     Set<int>? hit,
+    Map<int, int>? tileSources,
     int chain = 0,
-  }) =>
-      frames.add(SweetFrame(this, phase, caption, affected: hit, chain: chain));
+  }) => frames.add(
+    SweetFrame(
+      this,
+      phase,
+      caption,
+      affected: hit,
+      tileSources: tileSources,
+      chain: chain,
+    ),
+  );
 
   bool move(int a, int b, {bool free = false}) {
     frames = [];
@@ -494,6 +506,7 @@ class SweetGame {
 
   /// Vertical gravity plus diagonal slides beneath obstacles. Holes never fill.
   void _fall() {
+    final origins = List<int>.generate(81, (i) => i);
     for (var pass = 0; pass < 81; pass++) {
       var changed = false;
       for (var y = 8; y > 0; y--) {
@@ -515,6 +528,9 @@ class SweetGame {
               _secondBlasts[second] = (index: i, radius: blast.radius);
             }
             _swap(i, from);
+            final source = origins[from];
+            origins[from] = origins[i];
+            origins[i] = source;
             changed = true;
             break;
           }
@@ -522,12 +538,29 @@ class SweetGame {
       }
       if (!changed) break;
     }
-    _frame(SweetPhase.gravity, 'Les damos una patita para bajar');
+    final moved = <int, int>{
+      for (var i = 0; i < 81; i++)
+        if (cells[i].movable && origins[i] != i) i: origins[i],
+    };
+    _frame(
+      SweetPhase.gravity,
+      'Les damos una patita para bajar',
+      tileSources: moved,
+    );
     // Each disconnected playable chamber has an implicit spawn at its top.
-    for (final c in cells) {
-      if (c.playable && c.color < 0) c.color = nextInt(6);
+    final spawned = <int>{};
+    for (var i = 0; i < cells.length; i++) {
+      final c = cells[i];
+      if (c.playable && c.color < 0) {
+        c.color = nextInt(6);
+        spawned.add(i);
+      }
     }
-    _frame(SweetPhase.spawn, '¡Más premios para los gatitos!');
+    _frame(
+      SweetPhase.spawn,
+      '¡Más premios para los gatitos!',
+      hit: spawned,
+    );
   }
 
   void _resolve({int? pivot, bool verticalSwipe = false}) {

@@ -9,6 +9,10 @@ import 'store.dart';
 import 'game_audio.dart';
 import 'audio_settings_panel.dart';
 import 'game_result.dart';
+import 'paw_background.dart';
+import 'tablet_board.dart';
+
+part 'sweet_effects.dart';
 
 const _sweetColors = [
   Color(0xffff749d),
@@ -27,25 +31,26 @@ class SweetScreen extends StatefulWidget {
 }
 
 class _SweetScreenState extends State<SweetScreen>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late SweetGame _game;
   int _paidBlasts = 0;
   late SweetFrame _frame;
-  late AnimationController _cats;
+  late final AnimationController _effects;
+  late final AnimationController _power;
+  bool _reduceMotion = false;
+  late bool _wide = widget.store.prefs.getBool('ui.sweet.wide') ?? false;
+  int _effectVariant = 0;
   bool _busy = false;
   bool _resultShown = false;
   int? _selected;
   String _booster = '';
   Offset? _dragStart;
-  String? _powerAction;
-  int? _powerTarget;
+  ({_SweetPower action, int from, int to})? _powerEffect;
   @override
   void initState() {
     super.initState();
-    _cats = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 700),
-    );
+    _effects = AnimationController(vsync: this, value: 1);
+    _power = AnimationController(vsync: this, value: 1);
     _game = SweetGame(seed: DateTime.now().millisecondsSinceEpoch & 0xffffffff);
     try {
       final raw = widget.store.prefs.getString('sweet.v1');
@@ -73,9 +78,34 @@ class _SweetScreenState extends State<SweetScreen>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (_reduceMotion) {
+      _effects.value = 1;
+      _power.value = 1;
+      _powerEffect = null;
+    }
+  }
+
+  @override
   void dispose() {
-    _cats.dispose();
+    _effects.dispose();
+    _power.dispose();
     super.dispose();
+  }
+
+  void _playPower(_SweetPower action, int from, int to) {
+    if (_reduceMotion) return;
+    _powerEffect = (action: action, from: from, to: to);
+    _power.duration = Duration(
+      milliseconds: switch (action) {
+        _SweetPower.hammer => 430,
+        _SweetPower.switchTiles => 350,
+        _SweetPower.extraMoves => 560,
+      },
+    );
+    _power.forward(from: 0);
   }
 
   Future<void> _save() async {
@@ -125,14 +155,12 @@ class _SweetScreenState extends State<SweetScreen>
       return;
     }
     GameAudio.instance.play(GameSfx.place);
-    if (_booster == 'switch') {
-      _powerAction = 'switch';
-      _powerTarget = b;
-      _cats.duration = const Duration(milliseconds: 720);
-      _cats.forward(from: 0);
+    final free = _booster == 'switch';
+    final moved = _game.move(a, b, free: free);
+    if (moved) {
+      if (free) _playPower(_SweetPower.switchTiles, a, b);
+      _booster = '';
     }
-    final moved = _game.move(a, b, free: _booster == 'switch');
-    if (moved) _booster = '';
     _selected = null;
     await _replay(
       caption: moved ? null : 'Sin combinación: conservas el movimiento.',
@@ -142,33 +170,29 @@ class _SweetScreenState extends State<SweetScreen>
   Future<void> _replay({String? caption}) async {
     setState(() => _busy = true);
     await _save();
+    var signalledClear = false;
     for (final frame in _game.frames) {
       if (!mounted) return;
-      setState(() => _frame = frame);
       if (frame.phase == SweetPhase.clear ||
           frame.phase == SweetPhase.enchant) {
-        GameAudio.instance.play(
-          frame.phase == SweetPhase.enchant ? GameSfx.reveal : GameSfx.clear,
-        );
-        HapticFeedback.lightImpact();
-        _cats.duration = Duration(
-          milliseconds: frame.phase == SweetPhase.enchant ? 450 : 360,
-        );
-        _cats.forward(from: 0);
+        if (!_reduceMotion || !signalledClear) {
+          GameAudio.instance.play(
+            frame.phase == SweetPhase.enchant ? GameSfx.reveal : GameSfx.clear,
+          );
+          HapticFeedback.lightImpact();
+          signalledClear = true;
+        }
       }
-      await Future<void>.delayed(
-        Duration(
-          milliseconds: switch (frame.phase) {
-            SweetPhase.clear => 360,
-            SweetPhase.enchant => 450,
-            SweetPhase.swap || SweetPhase.input => 300,
-            SweetPhase.gravity => 220,
-            SweetPhase.spawn => 220,
-            SweetPhase.victory => 500,
-            _ => 60,
-          },
-        ),
-      );
+      if (_reduceMotion) continue;
+      final duration = _sweetPhaseDuration(frame);
+      if (duration == Duration.zero) continue;
+      setState(() {
+        _frame = frame;
+        if (_hasSweetEffect(frame.phase)) _effectVariant++;
+      });
+      _effects.duration = duration;
+      _effects.forward(from: 0);
+      await Future<void>.delayed(duration);
     }
     if (!mounted) return;
     if (_game.won) GameAudio.instance.play(GameSfx.kitten);
@@ -189,15 +213,6 @@ class _SweetScreenState extends State<SweetScreen>
       );
     });
     if (_game.won || _game.lost) _showResult();
-    if (mounted && _powerAction != null) {
-      await Future<void>.delayed(const Duration(milliseconds: 180));
-      if (mounted) {
-        setState(() {
-          _powerAction = null;
-          _powerTarget = null;
-        });
-      }
-    }
   }
 
   Future<void> _showResult() async {
@@ -256,10 +271,7 @@ class _SweetScreenState extends State<SweetScreen>
       if (_game.hammer(i)) {
         _booster = '';
         _selected = null;
-        _powerAction = 'hammer';
-        _powerTarget = i;
-        _cats.duration = const Duration(milliseconds: 760);
-        _cats.forward(from: 0);
+        _playPower(_SweetPower.hammer, i, i);
         _replay();
       }
       return;
@@ -331,8 +343,9 @@ class _SweetScreenState extends State<SweetScreen>
       _resultShown = false;
       _selected = null;
       _booster = '';
-      _powerAction = null;
-      _powerTarget = null;
+      _powerEffect = null;
+      _power.value = 1;
+      _effects.value = 1;
       _frame = SweetFrame(
         _game,
         SweetPhase.input,
@@ -365,28 +378,99 @@ class _SweetScreenState extends State<SweetScreen>
   );
 
   Offset _tileOrigin(int i) {
+    var source = _frame.tileSources[i];
     if ((_frame.phase == SweetPhase.swap || _frame.phase == SweetPhase.input) &&
         _frame.affected.length == 2 &&
         _frame.affected.contains(i)) {
-      final other = _frame.affected.firstWhere((n) => n != i);
+      source = _frame.affected.firstWhere((n) => n != i);
+    }
+    if (source != null) {
       return Offset(
-        (other % 9 - i % 9).toDouble(),
-        (other ~/ 9 - i ~/ 9).toDouble(),
+        (source % 9 - i % 9).toDouble(),
+        (source ~/ 9 - i ~/ 9).toDouble(),
       );
     }
-    return Offset(
-      0,
-      _frame.phase == SweetPhase.spawn
-          ? -.5
-          : _frame.phase == SweetPhase.gravity
-          ? -.2
-          : 0,
+    return _frame.phase == SweetPhase.spawn &&
+            _frame.affected.contains(i) &&
+            _frame.cells[i].color >= 0
+        ? const Offset(0, -.45)
+        : Offset.zero;
+  }
+
+  Widget _mascot(CatKind kind) {
+    final side = kind == CatKind.maru ? 1.0 : -1.0;
+    final cat = CatActor(
+      cat: kind,
+      size: 64,
+      action: CatAction.blocks,
+      active: _busy || _game.won,
+      focus: .24 * side,
+      showLabel: false,
+    );
+    final reacting = !_reduceMotion && _hasSweetEffect(_frame.phase);
+    return AnimatedBuilder(
+      animation: reacting ? _effects : kAlwaysDismissedAnimation,
+      child: cat,
+      builder: (_, child) {
+        final t = reacting ? _effects.value : 0.0;
+        final hop = math.sin(t * math.pi);
+        final sway = math.sin(t * math.pi * 2) * side;
+        final (offset, angle) = switch ((_frame.phase, _frame.effect)) {
+          (SweetPhase.victory, _) => (
+            Offset(side * 3 * sway.abs(), -12 * hop * (.65 + .35 * sway)),
+            sway * .13,
+          ),
+          (SweetPhase.shuffle, _) => (Offset(side * 5 * hop, 0), sway * .15),
+          (_, SweetEffect.striped) => (
+            Offset(side * 8 * hop, -3 * hop),
+            sway * .08,
+          ),
+          (_, SweetEffect.wrapped) => (Offset(0, -10 * hop), side * hop * .15),
+          (_, SweetEffect.bomb || SweetEffect.fusion) => (
+            Offset(side * 4 * sway.abs(), -8 * hop),
+            sway * .19,
+          ),
+          _ => (Offset(0, -5 * hop), sway * .08),
+        };
+        // Reuse the board's timing so each cat reacts and settles with the move.
+        final delayed = t - side * .09 * hop;
+        final rebound = math.sin(delayed * math.pi * 2).abs() * hop;
+        final (accent, tilt, squash) = switch ((_effectVariant + 3) % 4) {
+          1 => (
+            Offset(0, -(kind == CatKind.maru ? 4 : 6) * rebound),
+            side * .07 * rebound,
+            -.035 * rebound,
+          ),
+          2 => (Offset(side * 3 * hop, 2 * hop), side * .12 * hop, .08 * hop),
+          3 => (
+            Offset(side * 3 * math.sin(t * math.pi * 3) * hop, -3 * rebound),
+            .10 * sway * hop,
+            -.045 * rebound,
+          ),
+          _ => (Offset.zero, 0.0, 0.0),
+        };
+        return Transform.translate(
+          offset: offset + accent,
+          transformHitTests: false,
+          child: Transform.rotate(
+            angle: angle + tilt,
+            transformHitTests: false,
+            child: Transform.scale(
+              scaleX: 1 + squash * .55,
+              scaleY: 1 - squash,
+              transformHitTests: false,
+              child: child,
+            ),
+          ),
+        );
+      },
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final jelly = _frame.cells.fold(0, (n, c) => n + c.jelly);
+    final wide = canExpandBoard(context) && _wide;
     final ended = !_busy && (_game.won || _game.lost);
     return Scaffold(
       backgroundColor: const Color(0xfffff5ed),
@@ -394,38 +478,84 @@ class _SweetScreenState extends State<SweetScreen>
         backgroundColor: const Color(0xfffff5ed),
         title: const Text('Candy Churu Cat'),
         actions: [
+          if (canExpandBoard(context))
+            TabletBoardToggle(
+              expanded: _wide,
+              onToggle: () {
+                setState(() => _wide = !_wide);
+                widget.store.prefs.setBool('ui.sweet.wide', _wide);
+              },
+            ),
           const AudioSettingsButton(),
-          IconButton(onPressed: _help, icon: const Icon(Icons.help_outline)),
           IconButton(
+            tooltip: 'Cómo jugar',
+            onPressed: _help,
+            icon: const Icon(Icons.help_outline),
+          ),
+          IconButton(
+            tooltip: 'Reiniciar nivel',
             onPressed: _busy ? null : () => _restart(),
             icon: const Icon(Icons.refresh),
           ),
         ],
       ),
-      body: CustomPaint(
-        painter: _SweetBackground(),
+      body: PawBackground(
+        wallpaper: PawWallpaper.candy,
+        decoration: const _SweetBackground(),
         child: SafeArea(
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 500),
+              constraints: BoxConstraints(maxWidth: wide ? 1180 : 500),
               child: LayoutBuilder(
                 builder: (context, c) {
+                  final split =
+                      wide && c.maxWidth >= TabletBoardLayout.minimumSplitWidth;
+                  final available =
+                      c.maxWidth -
+                      24 -
+                      (split
+                          ? TabletBoardLayout.panelWidth + TabletBoardLayout.gap
+                          : 0);
                   final boardSize = math.min(
-                    c.maxWidth - 24,
-                    math.max(220.0, c.maxHeight - 290),
+                    available,
+                    wide
+                        ? math.min(700.0, c.maxHeight - (split ? 24 : 230))
+                        : math.max(220.0, c.maxHeight - 290),
                   );
-                  return ListView(
+                  final moving = <int, Offset>{};
+                  if (!_reduceMotion) {
+                    for (var i = 0; i < _frame.cells.length; i++) {
+                      final offset = _tileOrigin(i);
+                      if (offset != Offset.zero) moving[i] = offset;
+                    }
+                  }
+                  final mascots =
+                      !_reduceMotion &&
+                          _frame.phase == SweetPhase.clear &&
+                          (_frame.chain > 1 ||
+                              _frame.effect != SweetEffect.match)
+                      ? <CatPainter>[
+                          MaruPainter(
+                            outfit: CatCareScope.outfitOf(
+                              context,
+                              CatKind.maru,
+                            ),
+                          ),
+                          LadyPainter(
+                            outfit: CatCareScope.outfitOf(
+                              context,
+                              CatKind.lady,
+                            ),
+                          ),
+                        ]
+                      : const <CatPainter>[];
+                  return TabletBoardLayout(
                     padding: const EdgeInsets.all(12),
-                    children: [
+                    split: split,
+                    header: [
                       Row(
                         children: [
-                          CatActor(
-                            cat: CatKind.maru,
-                            size: 64,
-                            action: CatAction.blocks,
-                            active: _busy || _game.won,
-                            showLabel: false,
-                          ),
+                          _mascot(CatKind.maru),
                           Expanded(
                             child: Column(
                               children: [
@@ -435,7 +565,7 @@ class _SweetScreenState extends State<SweetScreen>
                                     fontSize: 12,
                                     letterSpacing: 2,
                                     fontWeight: FontWeight.bold,
-                                    color: Color(0xff936278),
+                                    color: Color(0xff73435b),
                                   ),
                                 ),
                                 const Text(
@@ -454,13 +584,7 @@ class _SweetScreenState extends State<SweetScreen>
                               ],
                             ),
                           ),
-                          CatActor(
-                            cat: CatKind.lady,
-                            size: 64,
-                            action: CatAction.blocks,
-                            active: _busy || _game.won,
-                            showLabel: false,
-                          ),
+                          _mascot(CatKind.lady),
                         ],
                       ),
                       AnimatedBuilder(
@@ -497,11 +621,13 @@ class _SweetScreenState extends State<SweetScreen>
                                 size: 28,
                               ),
                               const SizedBox(width: 9),
-                              const Text(
-                                'Tu monedero',
-                                style: TextStyle(
-                                  color: Color(0xff78512c),
-                                  fontWeight: FontWeight.w800,
+                              const Flexible(
+                                child: Text(
+                                  'Tu monedero',
+                                  style: TextStyle(
+                                    color: Color(0xff78512c),
+                                    fontWeight: FontWeight.w800,
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 12),
@@ -544,318 +670,179 @@ class _SweetScreenState extends State<SweetScreen>
                         ],
                       ),
                       const SizedBox(height: 12),
-                      Center(
-                        child: SizedBox(
-                          width: boardSize,
-                          height: boardSize,
-                          child: Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(5),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xff573f66),
-                                  borderRadius: BorderRadius.circular(20),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                      color: Color(0x30573f66),
-                                      blurRadius: 14,
-                                      offset: Offset(0, 6),
-                                    ),
-                                  ],
-                                ),
-                                child: MediaQuery(
-                                  data: MediaQuery.of(context).copyWith(
-                                    // Small tiles need a shorter drag threshold than page scrolling.
-                                    gestureSettings:
-                                        const DeviceGestureSettings(
-                                          touchSlop: 6,
-                                        ),
+                    ],
+                    board: Center(
+                      child: SizedBox(
+                        key: const ValueKey("sweet-board-area"),
+                        width: boardSize,
+                        height: boardSize,
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(5),
+                              decoration: BoxDecoration(
+                                color: const Color(0xff573f66),
+                                borderRadius: BorderRadius.circular(20),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Color(0x30573f66),
+                                    blurRadius: 14,
+                                    offset: Offset(0, 6),
                                   ),
-                                  child: GridView.builder(
-                                    physics:
-                                        const NeverScrollableScrollPhysics(),
-                                    itemCount: 81,
-                                    gridDelegate:
-                                        const SliverGridDelegateWithFixedCrossAxisCount(
-                                          crossAxisCount: 9,
-                                          crossAxisSpacing: 2,
-                                          mainAxisSpacing: 2,
-                                        ),
-                                    itemBuilder: (context, i) {
-                                      final cell = _frame.cells[i];
-                                      final clearing =
-                                          _frame.phase == SweetPhase.clear &&
-                                          _frame.affected.contains(i);
-                                      return Semantics(
-                                        label:
-                                            'Fila ${i ~/ 9 + 1}, columna ${i % 9 + 1}, ${cell.hole
-                                                ? 'hueco'
-                                                : cell.chocolate
-                                                ? 'chocolate'
-                                                : cell.frosting > 0
-                                                ? 'glaseado'
-                                                : _sweetNames[cell.color.clamp(0, 6)]}',
-                                        button: !cell.hole,
-                                        child: GestureDetector(
-                                          key: ValueKey('sweet-tile-$i'),
-                                          behavior: HitTestBehavior.opaque,
-                                          dragStartBehavior:
-                                              DragStartBehavior.down,
-                                          onTap: () => _tap(i),
-                                          onPanStart: (d) => _dragStart =
-                                              !_busy &&
-                                                  !_game.won &&
-                                                  !_game.lost &&
-                                                  _booster != 'hammer'
-                                              ? d.globalPosition
-                                              : null,
-                                          onPanEnd: (_) => _dragStart = null,
-                                          onPanCancel: () => _dragStart = null,
-                                          onPanUpdate: (d) =>
-                                              _swipe(i, d.globalPosition),
-                                          child: AnimatedScale(
-                                            scale: clearing ? .72 : 1,
-                                            duration: const Duration(
-                                              milliseconds: 250,
+                                ],
+                              ),
+                              child: MediaQuery(
+                                data: MediaQuery.of(context).copyWith(
+                                  // Small tiles need a shorter drag threshold than page scrolling.
+                                  gestureSettings: const DeviceGestureSettings(
+                                    touchSlop: 6,
+                                  ),
+                                ),
+                                child: GridView.builder(
+                                  physics: const NeverScrollableScrollPhysics(),
+                                  itemCount: 81,
+                                  gridDelegate:
+                                      const SliverGridDelegateWithFixedCrossAxisCount(
+                                        crossAxisCount: 9,
+                                        crossAxisSpacing: 2,
+                                        mainAxisSpacing: 2,
+                                      ),
+                                  itemBuilder: (context, i) {
+                                    final cell = _frame.cells[i];
+                                    final clearing =
+                                        _frame.phase == SweetPhase.clear &&
+                                        _frame.affected.contains(i);
+                                    return Semantics(
+                                      label:
+                                          'Fila ${i ~/ 9 + 1}, columna ${i % 9 + 1}, ${cell.hole
+                                              ? 'hueco'
+                                              : cell.chocolate
+                                              ? 'chocolate'
+                                              : cell.frosting > 0
+                                              ? 'glaseado'
+                                              : _sweetNames[cell.color.clamp(0, 6)]}',
+                                      button: !cell.hole,
+                                      child: GestureDetector(
+                                        key: ValueKey('sweet-tile-$i'),
+                                        behavior: HitTestBehavior.opaque,
+                                        dragStartBehavior:
+                                            DragStartBehavior.down,
+                                        onTap: () => _tap(i),
+                                        onPanStart: (d) => _dragStart =
+                                            !_busy &&
+                                                !_game.won &&
+                                                !_game.lost &&
+                                                _booster != 'hammer'
+                                            ? d.globalPosition
+                                            : null,
+                                        onPanEnd: (_) => _dragStart = null,
+                                        onPanCancel: () => _dragStart = null,
+                                        onPanUpdate: (d) =>
+                                            _swipe(i, d.globalPosition),
+                                        child: AnimatedScale(
+                                          scale: clearing ? .78 : 1,
+                                          duration: _reduceMotion
+                                              ? Duration.zero
+                                              : const Duration(
+                                                  milliseconds: 170,
+                                                ),
+                                          curve: Curves.easeInOutCubic,
+                                          child: AnimatedContainer(
+                                            duration: _reduceMotion
+                                                ? Duration.zero
+                                                : const Duration(
+                                                    milliseconds: 155,
+                                                  ),
+                                            decoration: BoxDecoration(
+                                              color: cell.hole
+                                                  ? Colors.transparent
+                                                  : clearing
+                                                  ? const Color(0xffffefaa)
+                                                  : cell.jelly > 0
+                                                  ? const Color(0xffae78c9)
+                                                  : const Color(0xff74577e),
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                              border: Border.all(
+                                                color: _selected == i
+                                                    ? Colors.white
+                                                    : cell.jelly == 2
+                                                    ? const Color(0xffffb1f4)
+                                                    : Colors.transparent,
+                                                width: 2,
+                                              ),
                                             ),
-                                            child: AnimatedContainer(
-                                              duration: const Duration(
-                                                milliseconds: 200,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: cell.hole
-                                                    ? Colors.transparent
-                                                    : clearing
-                                                    ? const Color(0xffffefaa)
-                                                    : cell.jelly > 0
-                                                    ? const Color(0xffae78c9)
-                                                    : const Color(0xff74577e),
-                                                borderRadius:
-                                                    BorderRadius.circular(8),
-                                                border: Border.all(
-                                                  color: _selected == i
-                                                      ? Colors.white
-                                                      : cell.jelly == 2
-                                                      ? const Color(0xffffb1f4)
-                                                      : Colors.transparent,
-                                                  width: 2,
-                                                ),
-                                              ),
-                                              child: TweenAnimationBuilder<Offset>(
-                                                key: ValueKey(
-                                                  '${_frame.phase}-$i-${cell.color}',
-                                                ),
-                                                tween: Tween<Offset>(
-                                                  begin: _tileOrigin(i),
-                                                  end: Offset.zero,
-                                                ),
-                                                duration: const Duration(
-                                                  milliseconds: 300,
-                                                ),
-                                                curve: Curves.easeOutCubic,
-                                                builder: (context, t, child) {
-                                                  // Move by the real grid step so the
-                                                  // candy tracks the neighbouring cell
-                                                  // even when the board has spacing.
-                                                  final step =
-                                                      (boardSize - 8) / 9;
-                                                  return Transform.translate(
-                                                    offset: Offset(
-                                                      t.dx * step,
-                                                      t.dy * step,
+                                            child: moving.containsKey(i)
+                                                ? null
+                                                : CustomPaint(
+                                                    painter: _SweetPainter(
+                                                      cell,
                                                     ),
-                                                    child: child,
-                                                  );
-                                                },
-                                                child: CustomPaint(
-                                                  painter: _SweetPainter(cell),
-                                                ),
-                                              ),
-                                            ),
+                                                  ),
                                           ),
                                         ),
-                                      );
-                                    },
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ),
+                            if (!_reduceMotion &&
+                                (moving.isNotEmpty ||
+                                    _hasSweetEffect(_frame.phase)))
+                              Positioned.fill(
+                                child: IgnorePointer(
+                                  child: RepaintBoundary(
+                                    child: CustomPaint(
+                                      key: const ValueKey('sweet-board-motion'),
+                                      painter: _SweetBoardMotion(
+                                        frame: _frame,
+                                        moving: moving,
+                                        progress: _effects,
+                                        variant: _effectVariant,
+                                        mascots: mascots,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
-                              if (_powerAction != null && _powerTarget != null)
-                                Positioned.fill(
-                                  child: IgnorePointer(
-                                    child: AnimatedBuilder(
-                                      animation: _cats,
-                                      builder: (context, _) {
-                                        final t = Curves.easeOutCubic.transform(
-                                          _cats.value,
-                                        );
-                                        final target = _powerTarget!;
-                                        final cell = boardSize / 9;
-                                        final center = Offset(
-                                          (target % 9 + .5) * cell,
-                                          (target ~/ 9 + .5) * cell,
-                                        );
-                                        final hammer = _powerAction == 'hammer';
-                                        final start = hammer
-                                            ? Offset(
-                                                center.dx - cell * 1.7,
-                                                center.dy - cell * 1.5,
-                                              )
-                                            : Offset(
-                                                center.dx - cell * 2.2,
-                                                center.dy,
-                                              );
-                                        final end = hammer
-                                            ? Offset(
-                                                center.dx - cell * .25,
-                                                center.dy - cell * .85,
-                                              )
-                                            : Offset(
-                                                center.dx + cell * .8,
-                                                center.dy,
-                                              );
-                                        final pos = Offset.lerp(start, end, t)!;
-                                        return Stack(
-                                          children: [
-                                            Positioned(
-                                              left: pos.dx - 29,
-                                              top: pos.dy - 29,
-                                              child: Transform.rotate(
-                                                angle: hammer
-                                                    ? -.55 +
-                                                          math.sin(
-                                                                t * math.pi * 4,
-                                                              ) *
-                                                              .65
-                                                    : math.sin(
-                                                            t * math.pi * 2,
-                                                          ) *
-                                                          .12,
-                                                child: CatActor(
-                                                  cat: hammer
-                                                      ? CatKind.maru
-                                                      : CatKind.lady,
-                                                  size: 58,
-                                                  action: CatAction.blocks,
-                                                  active: true,
-                                                  showLabel: false,
-                                                ),
-                                              ),
-                                            ),
-                                            if (hammer && t > .58)
-                                              Positioned(
-                                                left: center.dx - 18,
-                                                top: center.dy - 18,
-                                                child: Transform.scale(
-                                                  scale: (t - .58) / .42,
-                                                  child: const Text(
-                                                    '✦',
-                                                    style: TextStyle(
-                                                      fontSize: 38,
-                                                      color: Color(0xffffe36f),
-                                                      shadows: [
-                                                        Shadow(
-                                                          color: Colors.white,
-                                                          blurRadius: 12,
-                                                        ),
-                                                      ],
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                          ],
-                                        );
-                                      },
+                            if (_powerEffect case final power?)
+                              Positioned.fill(
+                                child: IgnorePointer(
+                                  child: RepaintBoundary(
+                                    child: CustomPaint(
+                                      key: ValueKey(
+                                        'sweet-power-${power.action.name}',
+                                      ),
+                                      painter: _SweetPowerMotion(
+                                        effect: power,
+                                        progress: _power,
+                                      ),
                                     ),
                                   ),
                                 ),
-                              if (_frame.phase == SweetPhase.clear ||
-                                  _frame.phase == SweetPhase.enchant)
-                                Positioned.fill(
+                              ),
+                            if (!_reduceMotion &&
+                                _frame.phase == SweetPhase.clear &&
+                                _frame.chain > 1)
+                              Positioned.fill(
+                                child: ExcludeSemantics(
                                   child: IgnorePointer(
-                                    child: AnimatedBuilder(
-                                      animation: _cats,
-                                      builder: (context, _) {
-                                        final t = _cats.value;
-                                        return Stack(
-                                          children: [
-                                            Positioned.fill(
-                                              child: CustomPaint(
-                                                painter: _SweetBurstPainter(
-                                                  _frame,
-                                                  t,
-                                                ),
-                                              ),
-                                            ),
-                                            for (final target
-                                                in _frame.celebrations.isEmpty
-                                                    ? [40]
-                                                    : _frame.celebrations)
-                                              for (final cat in CatKind.values)
-                                                Positioned(
-                                                  left: _catPosition(
-                                                    cat,
-                                                    target,
-                                                    boardSize,
-                                                    t,
-                                                  ).dx,
-                                                  top: _catPosition(
-                                                    cat,
-                                                    target,
-                                                    boardSize,
-                                                    t,
-                                                  ).dy,
-                                                  child: Transform.rotate(
-                                                    angle:
-                                                        math.sin(
-                                                          t * math.pi * 2,
-                                                        ) *
-                                                        (_frame.effect ==
-                                                                SweetEffect
-                                                                    .wrapped
-                                                            ? 2
-                                                            : .25) *
-                                                        (cat == CatKind.maru
-                                                            ? 1
-                                                            : -1),
-                                                    child: CatActor(
-                                                      cat: cat,
-                                                      size: 58,
-                                                      action: CatAction.blocks,
-                                                      active: true,
-                                                      showLabel: false,
-                                                    ),
-                                                  ),
-                                                ),
-                                            if (_frame.chain > 1)
-                                              Center(
-                                                child: Text(
-                                                  '×${_frame.chain} ✨',
-                                                  style: const TextStyle(
-                                                    color: Colors.white,
-                                                    fontSize: 36,
-                                                    fontWeight: FontWeight.w900,
-                                                    shadows: [
-                                                      Shadow(
-                                                        color: Colors.purple,
-                                                        blurRadius: 12,
-                                                      ),
-                                                    ],
-                                                  ),
-                                                ),
-                                              ),
-                                          ],
-                                        );
-                                      },
+                                    child: _SweetComboBadge(
+                                      chain: _frame.chain,
+                                      progress: _effects,
                                     ),
                                   ),
                                 ),
-                            ],
-                          ),
+                              ),
+                          ],
                         ),
                       ),
-                      SizedBox(
-                        height: 48,
+                    ),
+                    controls: [
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 48),
                         child: Center(
                           child: Text(
                             _booster == 'hammer'
@@ -889,11 +876,14 @@ class _SweetScreenState extends State<SweetScreen>
                             _game.switches,
                           ),
                           OutlinedButton(
-                            onPressed:
-                                _busy || _game.won || _game.extraMoves == 0
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(48, 48),
+                              visualDensity: VisualDensity.standard,
+                            ),
+                            onPressed: _busy || ended || _game.extraMoves == 0
                                 ? null
                                 : () {
-                                    _game.addMoves();
+                                    if (!_game.addMoves()) return;
                                     setState(
                                       () => _frame = SweetFrame(
                                         _game,
@@ -901,6 +891,7 @@ class _SweetScreenState extends State<SweetScreen>
                                         '¡Cinco patitas extra!',
                                       ),
                                     );
+                                    _playPower(_SweetPower.extraMoves, 40, 40);
                                     _save();
                                   },
                             child: Text('+5 (${_game.extraMoves})'),
@@ -927,7 +918,7 @@ class _SweetScreenState extends State<SweetScreen>
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 11,
-                            color: Color(0xff805c74),
+                            color: Color(0xff69476d),
                           ),
                         ),
                       ),
@@ -939,38 +930,6 @@ class _SweetScreenState extends State<SweetScreen>
           ),
         ),
       ),
-    );
-  }
-
-  Offset _catPosition(CatKind cat, int target, double board, double t) {
-    final side = cat == CatKind.maru ? -1.0 : 1.0;
-    final center = Offset(
-      (target % 9 + .5) * board / 9,
-      (target ~/ 9 + .5) * board / 9,
-    );
-    if (_frame.effect == SweetEffect.bomb ||
-        _frame.effect == SweetEffect.fusion) {
-      final orbit = t * math.pi * 2 + (side < 0 ? 0 : math.pi);
-      final radius = board * .2 * math.sin(t * math.pi);
-      return Offset(
-        (center.dx + math.cos(orbit) * radius - 29).clamp(-10.0, board - 48),
-        (center.dy + math.sin(orbit) * radius - 29).clamp(-10.0, board - 48),
-      );
-    }
-    if (_frame.effect == SweetEffect.wrapped) {
-      return Offset(
-        (center.dx + side * board * .24 * (1 - t) - 29).clamp(
-          -10.0,
-          board - 48,
-        ),
-        (center.dy - 29 - math.sin(t * math.pi) * 75).clamp(-15.0, board - 48),
-      );
-    }
-    final x = side < 0 ? t * (board + 58) - 58 : board - t * (board + 58);
-    return Offset(
-      x,
-      (center.dy - 29 - math.sin(t * math.pi) * (_frame.chain > 1 ? 50 : 18))
-          .clamp(-10.0, board - 48),
     );
   }
 
@@ -995,7 +954,9 @@ class _SweetScreenState extends State<SweetScreen>
     child: FittedBox(
       fit: BoxFit.scaleDown,
       child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 360),
+        duration: _reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 250),
         transitionBuilder: (child, animation) => ScaleTransition(
           scale: CurvedAnimation(parent: animation, curve: Curves.easeOutBack),
           child: child,
@@ -1019,6 +980,8 @@ class _SweetScreenState extends State<SweetScreen>
         : 'Cambio libre: desliza dos fichas vecinas aunque no formen combinación',
     child: OutlinedButton(
       style: OutlinedButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        visualDensity: VisualDensity.standard,
         backgroundColor: _booster == type ? const Color(0xffffdba8) : null,
       ),
       onPressed: _busy || _game.won || _game.lost || remaining <= 0
@@ -1028,8 +991,10 @@ class _SweetScreenState extends State<SweetScreen>
               _selected = null;
             }),
       child: AnimatedScale(
-        scale: _booster == type ? 1.08 : 1,
-        duration: const Duration(milliseconds: 220),
+        scale: !_reduceMotion && _booster == type ? 1.08 : 1,
+        duration: _reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 180),
         curve: Curves.easeOutBack,
         child: Stack(
           clipBehavior: Clip.none,
@@ -1042,13 +1007,15 @@ class _SweetScreenState extends State<SweetScreen>
               Positioned(
                 right: -12,
                 top: -25,
-                child: IgnorePointer(
-                  child: CatActor(
-                    cat: type == 'hammer' ? CatKind.maru : CatKind.lady,
-                    size: 28,
-                    action: CatAction.blocks,
-                    active: true,
-                    showLabel: false,
+                child: ExcludeSemantics(
+                  child: IgnorePointer(
+                    child: CatActor(
+                      cat: type == 'hammer' ? CatKind.maru : CatKind.lady,
+                      size: 28,
+                      action: CatAction.blocks,
+                      active: true,
+                      showLabel: false,
+                    ),
                   ),
                 ),
               ),
@@ -1298,17 +1265,10 @@ void _paintPaw(Canvas canvas, Offset center, double scale, Color color) {
 }
 
 class _SweetBackground extends CustomPainter {
+  const _SweetBackground();
+
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(
-      Offset.zero & size,
-      Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xffffd3e7), Color(0xfffff2e3), Color(0xffc8eee9)],
-        ).createShader(Offset.zero & size),
-    );
     canvas.save();
     canvas.clipRect(Offset.zero & size);
     // A soft vanilla spotlight keeps the play area readable.
@@ -1445,82 +1405,4 @@ class _SweetBackground extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SweetBackground oldDelegate) => false;
-}
-
-class _SweetBurstPainter extends CustomPainter {
-  final SweetFrame frame;
-  final double t;
-  _SweetBurstPainter(this.frame, this.t);
-  @override
-  void paint(Canvas canvas, Size size) {
-    final unit = (size.width - 10) / 9;
-    Offset center(int i) =>
-        Offset(5 + (i % 9 + .5) * unit, 5 + (i ~/ 9 + .5) * unit);
-    final special = frame.effect != SweetEffect.match;
-    final alpha = math.sin(t * math.pi).clamp(0.0, 1.0);
-    final beam = Paint()
-      ..color = const Color(0xffffefad).withValues(alpha: alpha * .8)
-      ..strokeWidth = unit * .25
-      ..strokeCap = StrokeCap.round;
-    for (final i in frame.affected) {
-      final c = frame.cells[i];
-      final at = center(i);
-      if (c.special == SweetSpecial.row || c.special == SweetSpecial.column) {
-        if (c.special == SweetSpecial.row) {
-          canvas.drawLine(Offset(0, at.dy), Offset(size.width, at.dy), beam);
-        } else {
-          canvas.drawLine(Offset(at.dx, 0), Offset(at.dx, size.height), beam);
-        }
-      }
-      if (frame.phase == SweetPhase.clear ||
-          frame.phase == SweetPhase.enchant) {
-        for (var n = 0; n < (special ? 6 : 3); n++) {
-          final angle = n * math.pi / 3 + i;
-          final radius = unit * (.3 + t * (special ? 1.8 : 1));
-          final point = at + Offset(math.cos(angle), math.sin(angle)) * radius;
-          canvas.drawCircle(
-            point,
-            (special ? 3.0 : 2.0) * (1 - t),
-            Paint()..color = _sweetColors[(i + n) % 6].withValues(alpha: 1 - t),
-          );
-        }
-      }
-    }
-    for (final i in frame.celebrations) {
-      final at = center(i);
-      if (special) {
-        canvas.drawCircle(
-          at,
-          unit * (.5 + t * 2),
-          Paint()
-            ..color = const Color(0xffffe895).withValues(alpha: 1 - t)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 4 * (1 - t),
-        );
-        if (frame.effect == SweetEffect.bomb ||
-            frame.effect == SweetEffect.fusion) {
-          for (var n = 0; n < 6; n++) {
-            final angle = n * math.pi / 3 + t * math.pi * 2;
-            canvas.drawLine(
-              at,
-              at +
-                  Offset(math.cos(angle), math.sin(angle)) * unit * (1 + t * 2),
-              Paint()
-                ..color = _sweetColors[n].withValues(alpha: alpha)
-                ..strokeWidth = 3,
-            );
-          }
-        }
-      }
-      _paintPaw(
-        canvas,
-        at + Offset(0, -t * unit * 2),
-        1 + t,
-        const Color(0xfffff4d3).withValues(alpha: 1 - t),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _SweetBurstPainter oldDelegate) => true;
 }

@@ -48,4 +48,21 @@ class BathFoam {
       }
     }
   }
+
+  /// Dissolves foam patches around a rubbing towel contact point.
+  void dryBrush(Offset point, double amount) {
+    if (amount <= 0) return;
+    for (var i = _patches.length - 1; i >= 0; i--) {
+      final patch = _patches[i];
+      if ((patch.position - point).distance > .22) continue;
+      final lost = amount.clamp(0.0, patch.strength);
+      removed += lost;
+      final remaining = patch.strength - lost;
+      if (remaining < .0001) {
+        _patches.removeAt(i);
+      } else {
+        _patches[i] = FoamPatch(patch.position, remaining);
+      }
+    }
+  }
 }

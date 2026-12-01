@@ -33,7 +33,11 @@ import 'game_leaderboard.dart';
 import 'menu_swipe.dart';
 import 'collection_album.dart';
 import 'pack_opening.dart';
+import 'motion_accents.dart';
 import 'game_audio.dart';
+import 'progress_sync.dart';
+import 'progress_review_dialog.dart';
+import 'tablet_board.dart';
 import 'audio_settings_panel.dart';
 import 'app_updates.dart';
 import 'cat_care_screen.dart';
@@ -87,21 +91,45 @@ class CoinIcon extends StatelessWidget {
   );
 }
 
-class RinconApp extends StatelessWidget {
+class RinconApp extends StatefulWidget {
   final GameStore store;
   const RinconApp({super.key, required this.store});
+
+  @override
+  State<RinconApp> createState() => _RinconAppState();
+}
+
+class _RinconAppState extends State<RinconApp> {
+  final _audioRoute = GameAudioRouteObserver();
+  final _routeAccent = _RouteAccent();
+  GameStore get store => widget.store;
+
+  @override
+  void dispose() {
+    _routeAccent.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
     title: 'Anivermaru',
-    navigatorObservers: [GameAudioRouteObserver()],
+    navigatorObservers: [_audioRoute, _routeAccent],
     builder: (context, child) => CatCareScope(
       care: store.catCare,
       child: Listener(
         onPointerDown: (_) => GameAudio.instance.unlock(),
         child: MaruversaryDay(
-          builder: (context, celebrating) =>
-              MaruversaryEntrance(enabled: celebrating, child: child!),
+          builder: (context, celebrating) => MaruversaryEntrance(
+            enabled: celebrating,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                child!,
+                _RouteAccentLayer(accent: _routeAccent),
+              ],
+            ),
+          ),
         ),
       ),
     ),
@@ -128,9 +156,101 @@ class RinconApp extends StatelessWidget {
   );
 }
 
+typedef _RouteAccentEvent = ({int serial, String? route, bool back});
+
+class _RouteAccent extends NavigatorObserver {
+  final event = ValueNotifier<_RouteAccentEvent?>(null);
+  int _serial = 0;
+
+  void _play(
+    Route<dynamic> route,
+    Route<dynamic>? previous, {
+    required bool back,
+  }) {
+    if (route is! PageRoute || previous is! PageRoute) return;
+    final serial = ++_serial;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_serial == serial) {
+        event.value = (serial: serial, route: route.settings.name, back: back);
+      }
+    });
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _play(route, previousRoute, back: false);
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _play(route, previousRoute, back: true);
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    if (newRoute != null) _play(newRoute, oldRoute, back: false);
+  }
+
+  void dispose() {
+    _serial++;
+    event.dispose();
+  }
+}
+
+class _RouteAccentLayer extends StatelessWidget {
+  const _RouteAccentLayer({required this.accent});
+
+  final _RouteAccent accent;
+
+  @override
+  Widget build(BuildContext context) =>
+      ValueListenableBuilder<_RouteAccentEvent?>(
+        valueListenable: accent.event,
+        builder: (context, event, _) {
+          if (event == null) {
+            return const SizedBox.shrink();
+          }
+          final (motif, color) = switch (event.route) {
+            '/patio' ||
+            '/goal' ||
+            '/uncanny-golf' => (MotionMotif.leaf, const Color(0xff389c75)),
+            '/wordle' => (MotionMotif.ribbon, const Color(0xff6c57a4)),
+            '/sweet' => (MotionMotif.bubble, const Color(0xffce648f)),
+            '/leap' || '/bomber' => (MotionMotif.ring, const Color(0xff4298ba)),
+            '/lucky-palace' ||
+            '/lucky-palace/scratch' ||
+            '/lucky-palace/prizes' => (
+              MotionMotif.glint,
+              const Color(0xffb68843),
+            ),
+            _ => (MotionMotif.paw, const Color(0xff7c68ac)),
+          };
+          return Positioned(
+            top: MediaQuery.paddingOf(context).top + 4,
+            left: event.back ? 0 : null,
+            right: event.back ? null : 0,
+            width: 96,
+            height: 80,
+            child: MotionPulse(
+              key: const ValueKey('route-motion-accent'),
+              event: event.serial,
+              motif: motif,
+              color: color,
+              variant: event.serial,
+              origin: Alignment(event.back ? -.20 : .20, .55),
+            ),
+          );
+        },
+      );
+}
+
 class RinconHome extends StatefulWidget {
   final GameStore store;
-  const RinconHome({super.key, required this.store});
+  final Future<Map<String, dynamic>?> Function(bool, Future<String?> Function())
+  authorizeSharing;
+  const RinconHome({
+    super.key,
+    required this.store,
+    this.authorizeSharing = Backend.authorizeSharing,
+  });
   @override
   State<RinconHome> createState() => _RinconHomeState();
 }
@@ -141,8 +261,17 @@ class _RinconHomeState extends State<RinconHome>
   bool _refreshingCloud = false;
   final _blocKey = GlobalKey<BlocBoardState>();
   int page = 0;
+  int _sharedRequest = 0;
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _accessNotice;
+  void _invalidateSharedRequest() {
+    _sharedRequest++;
+    _accessNotice?.close();
+    _accessNotice = null;
+  }
+
   void _selectPage(int next) {
     if (next == page || _openingPack) return;
+    _invalidateSharedRequest();
     setState(() => page = next);
     MaruversaryEntrance.replay(context);
   }
@@ -180,6 +309,9 @@ class _RinconHomeState extends State<RinconHome>
   Map<String, dynamic>? _cloudMember;
   String? _cloudError;
   bool _cloudBusy = false;
+  bool _progressQueued = false;
+  bool _progressDialogOpen = false;
+  ({String? user, int revision, String payload})? _shownProgress;
   Timer? _collectionPlayTimer;
   int _collectionShuffle = 0;
   bool _inspectingCollection = false;
@@ -191,7 +323,9 @@ class _RinconHomeState extends State<RinconHome>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    s.cloud.addListener(_queueProgressReview);
     _cloudRetry = Timer.periodic(const Duration(seconds: 12), (_) {
+      _queueProgressReview();
       if (Backend.uid != null &&
           (_cloudMember == null || _cloudError != null)) {
         unawaited(_refreshCloud());
@@ -210,51 +344,68 @@ class _RinconHomeState extends State<RinconHome>
     });
   }
 
+  Map<String, dynamic>? _localMembership(String? uid) {
+    if (uid == null) return null;
+    bool valid(Object? member) =>
+        member is Map<String, dynamic> &&
+        member['user_id'] == uid &&
+        Backend.validSpaceId(member['space_id']);
+    if (valid(_cloudMember)) return _cloudMember;
+    final saved = s.prefs.getString('firebase.membership.$uid');
+    if (saved != null) {
+      try {
+        final member = jsonDecode(saved);
+        return valid(member) ? member as Map<String, dynamic> : null;
+      } on FormatException {
+        return null;
+      }
+    }
+    final room = s.prefs.getString('firebase.noteSpace');
+    if (s.prefs.getString('firebase.owner') != uid ||
+        !Backend.validSpaceId(room)) {
+      return null;
+    }
+    return {
+      'user_id': uid,
+      'space_id': room,
+      'nickname': Backend.auth.currentUser?.displayName ?? 'Jugador',
+    };
+  }
+
   Future<void> _refreshCloud() async {
     if (!Backend.configured || _refreshingCloud || !mounted) return;
+    final uid = Backend.uid;
+    bool currentAccount() => mounted && Backend.uid == uid;
     _refreshingCloud = true;
     try {
       // A remembered login and room must work even on a fully offline launch.
       await s.cloud.start();
-      final uid = Backend.uid;
-      final cached = uid == null
-          ? null
-          : s.prefs.getString('firebase.membership.$uid') ??
-                (s.prefs.getString('firebase.owner') == uid &&
-                        s.prefs.getString('firebase.noteSpace') != null
-                    ? jsonEncode({
-                        'user_id': uid,
-                        'space_id': s.prefs.getString('firebase.noteSpace'),
-                        'nickname':
-                            Backend.auth.currentUser?.displayName ?? 'Jugador',
-                      })
-                    : null);
-      if (cached != null && _cloudMember == null) {
-        final member = jsonDecode(cached) as Map<String, dynamic>;
-        if (member['user_id'] == uid && member['space_id'] is String) {
-          await s.connectCloud(member['space_id'] as String);
-          if (mounted) setState(() => _cloudMember = member);
-        }
+      if (!currentAccount()) return;
+      final cached = _localMembership(uid);
+      if (cached != null && !identical(cached, _cloudMember)) {
+        await s.connectCloud(cached['space_id'] as String);
+        if (!currentAccount()) return;
+        setState(() => _cloudMember = cached);
       }
       final member = await Backend.membership();
+      if (!currentAccount()) return;
       if (member != null) {
-        await s.prefs.setString(
-          'firebase.membership.${member['user_id']}',
-          jsonEncode(member),
-        );
+        if (member['user_id'] != uid) return;
+        await s.prefs.setString('firebase.membership.$uid', jsonEncode(member));
+        if (!currentAccount()) return;
         await s.connectCloud(member['space_id'] as String);
       }
-      if (mounted) {
+      if (currentAccount()) {
         setState(() {
           _cloudMember = member;
           _cloudError = null;
         });
       }
     } catch (_) {
-      if (mounted) {
+      if (currentAccount()) {
         setState(
           () => _cloudError =
-              'No pudimos sincronizar con Firebase. El guardado local se conserva.',
+              'No pudimos sincronizar. Tu progreso sigue guardado aquí.',
         );
       }
     } finally {
@@ -280,12 +431,110 @@ class _RinconHomeState extends State<RinconHome>
       await Backend.activate('', '', chooseNickname: _chooseNickname);
       await _refreshCloud();
     } catch (error) {
+      final message = Backend.loginErrorMessage(error);
       if (mounted) {
-        setState(() => _cloudError = Backend.loginErrorMessage(error));
+        setState(() => _cloudError = message);
       }
     } finally {
       if (mounted) setState(() => _cloudBusy = false);
+      _queueProgressReview();
     }
+  }
+
+  void _queueProgressReview() {
+    final review = s.cloud.review;
+    if (!mounted ||
+        _progressQueued ||
+        _progressDialogOpen ||
+        review == null ||
+        _reviewId(review) == _shownProgress) {
+      return;
+    }
+    _progressQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _progressQueued = false;
+      if (!mounted ||
+          _cloudBusy ||
+          _openingPack ||
+          _gameRouteOpen ||
+          _selectedCollection != null ||
+          ModalRoute.of(context)?.isCurrent != true ||
+          !identical(review, s.cloud.review)) {
+        return;
+      }
+      unawaited(_openProgressReview(review));
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  ({String? user, int revision, String payload}) _reviewId(
+    ProgressReview review,
+  ) => (
+    user: Backend.uid,
+    revision: review.revision,
+    payload: review.remotePayload,
+  );
+
+  Future<void> _openProgressReview(ProgressReview review) async {
+    if (_progressDialogOpen ||
+        _gameRouteOpen ||
+        !identical(s.cloud.review, review)) {
+      return;
+    }
+    _progressDialogOpen = true;
+    _shownProgress = _reviewId(review);
+    try {
+      final choice = await showProgressReview(
+        context,
+        review,
+        apply: (choice) async {
+          final saved = await s.cloud.resolve(
+            review,
+            keepLocal: choice == ProgressChoice.keepLocal,
+          );
+          if (saved) return null;
+          return identical(s.cloud.review, review)
+              ? s.cloud.status
+              : 'Los guardados cambiaron. Cierra este menú y vuelve a revisarlos.';
+        },
+      );
+      if (!mounted || choice == null) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            choice == ProgressChoice.recover
+                ? 'Recuperamos el guardado de tu cuenta.'
+                : s.cloud.status,
+          ),
+        ),
+      );
+    } finally {
+      _progressDialogOpen = false;
+      if (mounted) _queueProgressReview();
+    }
+  }
+
+  void _previewProgressReview() {
+    String example(int cards, int candy, int zombies, int wins, int record) =>
+        jsonEncode({
+          'rincon.v1': jsonEncode({
+            'cards': {for (var i = 0; i < cards; i++) '$i': 1},
+            'best': record,
+          }),
+          'sweet.v1': jsonEncode({'level': candy}),
+          'marusZombies.v1': jsonEncode({
+            'stars': {for (var i = 0; i < zombies; i++) '$i': 3},
+          }),
+          'wordle.v1': jsonEncode({'wins': wins}),
+        });
+    showProgressReview(
+      context,
+      ProgressReview(
+        localPayload: example(8, 2, 1, 1, 620),
+        remotePayload: example(34, 7, 5, 4, 1840),
+        revision: 1,
+      ),
+    );
   }
 
   Future<String?> _chooseNickname() async {
@@ -399,7 +648,8 @@ class _RinconHomeState extends State<RinconHome>
     try {
       await Backend.joinSpace(invitation);
       await _refreshCloud();
-    } catch (_) {
+    } catch (error) {
+      AccessFailure.capture('unirse-con-codigo', error);
       if (mounted) {
         setState(
           () => _cloudError =
@@ -425,12 +675,24 @@ class _RinconHomeState extends State<RinconHome>
       _gameRouteOpen = false;
       s.cloud.allowRestore = true;
       await s.cloud.sync();
+      _queueProgressReview();
     }
+  }
+
+  @override
+  void didUpdateWidget(covariant RinconHome oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.store == s) return;
+    oldWidget.store.cloud.removeListener(_queueProgressReview);
+    s.cloud.addListener(_queueProgressReview);
+    _shownProgress = null;
+    _queueProgressReview();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    s.cloud.removeListener(_queueProgressReview);
     _cloudRetry?.cancel();
     _collectionPlayTimer?.cancel();
     _packAnimation.dispose();
@@ -446,10 +708,7 @@ class _RinconHomeState extends State<RinconHome>
       onStep: (step) => _selectPage((page + step).clamp(0, 3)),
       child: Scaffold(
         appBar: AppBar(
-          title: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: BrandTitle(prefs: s.prefs),
-          ),
+          title: SizedBox(height: 48, child: BrandTitle(prefs: s.prefs)),
           actions: [
             IconButton(
               tooltip: 'Logros y recompensas',
@@ -524,6 +783,7 @@ class _RinconHomeState extends State<RinconHome>
           ],
         ),
         body: PawBackground(
+          startPalette: page,
           child: SafeArea(
             child: Column(
               children: [
@@ -554,8 +814,33 @@ class _RinconHomeState extends State<RinconHome>
                             : const Duration(milliseconds: 180),
                         curve: Curves.easeOutCubic,
                         tween: Tween(begin: 0, end: 1),
-                        builder: (context, t, child) =>
-                            Opacity(opacity: .84 + .16 * t, child: child),
+                        builder: (context, t, child) {
+                          final (motif, color) = switch (page) {
+                            0 => (MotionMotif.leaf, const Color(0xff3c9876)),
+                            1 => (MotionMotif.glint, const Color(0xffb4873d)),
+                            2 => (MotionMotif.ribbon, const Color(0xff9270b0)),
+                            _ => (MotionMotif.paw, const Color(0xffad7481)),
+                          };
+                          return Stack(
+                            children: [
+                              Opacity(opacity: .84 + .16 * t, child: child),
+                              if (t > 0 && t < 1)
+                                Positioned(
+                                  right: 10,
+                                  top: 4,
+                                  width: 96,
+                                  height: 76,
+                                  child: MotionAccent(
+                                    progress: t,
+                                    motif: motif,
+                                    color: color,
+                                    variant: page,
+                                    origin: const Alignment(0, .6),
+                                  ),
+                                ),
+                            ],
+                          );
+                        },
                         child: switch (page) {
                           0 => home(),
                           1 => packs(),
@@ -612,17 +897,119 @@ class _RinconHomeState extends State<RinconHome>
         label: const Text('Ver clasificación'),
       );
 
-  Future<void> _shareBloc() async {
-    if (_cloudMember == null) await _activateCloud();
-    if (mounted && _cloudMember != null) {
-      final joined = await showModalBottomSheet<bool>(
-        context: context,
-        isScrollControlled: true,
-        showDragHandle: true,
-        builder: (_) => BlocPeopleSheet(onCode: _joinSpace),
-      );
-      if (joined == true) await _refreshCloud();
+  void _showAccessNotice(String message, String action, VoidCallback onAction) {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.removeCurrentSnackBar();
+    final notice = messenger.showSnackBar(
+      SnackBar(
+        content: Text(message),
+        action: SnackBarAction(label: action, onPressed: onAction),
+      ),
+    );
+    _accessNotice = notice;
+    unawaited(
+      notice.closed.then((_) {
+        if (identical(_accessNotice, notice)) _accessNotice = null;
+      }),
+    );
+  }
+
+  Future<void> _openSharedFeature({
+    required bool trade,
+    bool signIn = false,
+  }) async {
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    final uid = Backend.uid;
+    final local = trade ? null : _localMembership(uid);
+    if (local != null) {
+      _invalidateSharedRequest();
+      Backend.space = local['space_id'] as String;
+      await _showBlocPeople();
+      return;
     }
+    if (_cloudBusy) return;
+    final request = ++_sharedRequest;
+    final origin = page;
+    final album = _selectedCollection;
+    bool current() =>
+        mounted &&
+        request == _sharedRequest &&
+        page == origin &&
+        _selectedCollection == album &&
+        (uid == null || Backend.uid == uid) &&
+        ModalRoute.of(context)?.isCurrent == true;
+    void retry() {
+      if (current()) _openSharedFeature(trade: trade, signIn: true);
+    }
+
+    if (!signIn && uid == null) {
+      _showAccessNotice(
+        trade
+            ? 'Necesitas iniciar sesión para intercambiar'
+            : 'Necesitas iniciar sesión para compartir',
+        'Iniciar sesión',
+        retry,
+      );
+      return;
+    }
+    setState(() => _cloudBusy = true);
+    try {
+      final member = await widget.authorizeSharing(
+        !trade,
+        () async => current() ? await _chooseNickname() : null,
+      );
+      if (!current()) return;
+      if (member != null) {
+        final memberUid = Backend.uid;
+        if (memberUid == null || member['user_id'] != memberUid) return;
+        await s.prefs.setString(
+          'firebase.membership.$memberUid',
+          jsonEncode(member),
+        );
+        if (!current() || Backend.uid != memberUid) return;
+        await s.connectCloud(member['space_id'] as String);
+        if (!current() || Backend.uid != memberUid) return;
+        setState(() {
+          _cloudMember = member;
+          _cloudError = null;
+        });
+      }
+    } catch (error) {
+      final failure = AccessFailure.capture(
+        trade ? 'intercambiar' : 'compartir',
+        error,
+      );
+      if (current()) {
+        _showAccessNotice(
+          failure.message,
+          failure == AccessFailure.cancelled ? 'Iniciar sesión' : 'Reintentar',
+          retry,
+        );
+      }
+      return;
+    } finally {
+      if (mounted) setState(() => _cloudBusy = false);
+    }
+    if (!mounted || !current()) return;
+    if (trade) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(builder: (_) => CardTradeScreen(store: s)),
+      );
+    } else {
+      await _showBlocPeople();
+    }
+    if (mounted) _queueProgressReview();
+  }
+
+  Future<void> _showBlocPeople() async {
+    final joined = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => BlocPeopleSheet(onCode: _joinSpace),
+    );
+    if (joined == true) await _refreshCloud();
   }
 
   Widget _gameSpotlight({
@@ -671,32 +1058,7 @@ class _RinconHomeState extends State<RinconHome>
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: .16),
-                        borderRadius: BorderRadius.circular(15),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: .22),
-                        ),
-                      ),
-                      child: Icon(icon, color: accent, size: 29),
-                    ),
-                    const Spacer(),
-                    Text(
-                      eyebrow,
-                      style: TextStyle(
-                        color: accent,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 1.6,
-                      ),
-                    ),
-                  ],
-                ),
+                _GameCardHeading(icon: icon, accent: accent, label: eyebrow),
                 const SizedBox(height: 16),
                 Text(
                   title,
@@ -786,6 +1148,27 @@ class _RinconHomeState extends State<RinconHome>
         ownedCards: s.cards.keys.toList(),
         cardBuilder: (id) => _CardArt(cardId: id, thumbnail: true),
       ),
+      if (const bool.fromEnvironment('ANIVERMARU_LOCAL_PREVIEW'))
+        TextButton.icon(
+          onPressed: _previewProgressReview,
+          icon: const Icon(Icons.cloud_download_outlined),
+          label: const Text('Probar menú de recuperación'),
+        ),
+      ListenableBuilder(
+        listenable: s.cloud,
+        builder: (context, _) {
+          final review = s.cloud.review;
+          if (review == null) return const SizedBox.shrink();
+          return Card(
+            child: ListTile(
+              leading: const Icon(Icons.cloud_download_outlined),
+              title: const Text('Revisar los guardados'),
+              subtitle: Text(s.cloud.status),
+              onTap: () => _openProgressReview(review),
+            ),
+          );
+        },
+      ),
       if (Backend.initializationError != null)
         ListTile(
           leading: const Icon(Icons.cloud_off_outlined),
@@ -795,9 +1178,12 @@ class _RinconHomeState extends State<RinconHome>
                 ? null
                 : () async {
                     setState(() => _cloudBusy = true);
-                    await Backend.initialize();
-                    await _refreshCloud();
-                    if (mounted) setState(() => _cloudBusy = false);
+                    try {
+                      await Backend.initialize();
+                      await _refreshCloud();
+                    } finally {
+                      if (mounted) setState(() => _cloudBusy = false);
+                    }
                   },
             child: const Text('Reintentar'),
           ),
@@ -867,24 +1253,6 @@ class _RinconHomeState extends State<RinconHome>
                         },
                   child: const Text('Cerrar sesión'),
                 ),
-                if (s.cloud.conflict != null)
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      TextButton(
-                        onPressed: () async {
-                          await s.cloud.resolve(keepLocal: true);
-                        },
-                        child: const Text('Conservar este dispositivo'),
-                      ),
-                      TextButton(
-                        onPressed: () async {
-                          await s.cloud.resolve(keepLocal: false);
-                        },
-                        child: const Text('Recuperar el de mi cuenta'),
-                      ),
-                    ],
-                  ),
               ],
             ),
           ),
@@ -1251,7 +1619,7 @@ class _RinconHomeState extends State<RinconHome>
           );
       if (!ten) {
         if (await reveal(0) == PackDestination.album && mounted) {
-          _openRewardAlbum(collectionId, results.single.cardId);
+          _selectAlbum(collectionId, results.single.cardId);
         }
       } else {
         for (var index = 0; index < results.length && mounted; index++) {
@@ -1338,14 +1706,15 @@ class _RinconHomeState extends State<RinconHome>
             ),
           ),
         );
-        if (focus != null && mounted) _openRewardAlbum(collectionId, focus);
+        if (focus != null && mounted) _selectAlbum(collectionId, focus);
       }
     } finally {
       if (mounted) setState(() => _openingPack = false);
     }
   }
 
-  void _openRewardAlbum(String volume, int cardId) {
+  void _selectAlbum(String? volume, [int? cardId]) {
+    _invalidateSharedRequest();
     setState(() {
       _selectedCollection = volume;
       _albumFocus = cardId;
@@ -1696,10 +2065,7 @@ class _RinconHomeState extends State<RinconHome>
         cardIds: ids,
         focusCard: _albumFocus,
         ownedIds: s.cards.keys.toSet(),
-        onClose: () => setState(() {
-          _selectedCollection = null;
-          _albumFocus = null;
-        }),
+        onClose: () => _selectAlbum(null),
         cardBuilder: (id, companions, active) =>
             _collectionCard(id, companions, animate: active),
       );
@@ -1791,12 +2157,8 @@ class _RinconHomeState extends State<RinconHome>
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 12),
                       child: InkWell(
-                        onTap: () => setState(() {
-                          _selectedCollection = volumeSelected
-                              ? null
-                              : volumeId;
-                          _albumFocus = null;
-                        }),
+                        onTap: () =>
+                            _selectAlbum(volumeSelected ? null : volumeId),
                         borderRadius: BorderRadius.circular(22),
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 250),
@@ -1968,8 +2330,7 @@ class _RinconHomeState extends State<RinconHome>
                       ),
                     ),
                     TextButton(
-                      onPressed: () =>
-                          setState(() => _selectedCollection = null),
+                      onPressed: () => _selectAlbum(null),
                       child: const Text('Ver todas'),
                     ),
                   ],
@@ -1987,7 +2348,7 @@ class _RinconHomeState extends State<RinconHome>
                   title: const Text('Última carta obtenida'),
                   subtitle: Text(cardName(id)),
                   trailing: const Icon(Icons.menu_book),
-                  onTap: () => _openRewardAlbum(
+                  onTap: () => _selectAlbum(
                     s.cardCollections[id] ?? anniversaryCollectionId,
                     id,
                   ),
@@ -1996,18 +2357,13 @@ class _RinconHomeState extends State<RinconHome>
                 Align(
                   alignment: Alignment.centerLeft,
                   child: OutlinedButton.icon(
-                    onPressed: () async {
-                      if (Backend.uid == null) await _activateCloud();
-                      if (Backend.uid == null || !mounted) return;
-                      await Navigator.push(
-                        context,
-                        MaterialPageRoute<void>(
-                          builder: (_) => CardTradeScreen(store: s),
-                        ),
-                      );
-                    },
+                    onPressed: _cloudBusy
+                        ? null
+                        : () => _openSharedFeature(trade: true),
                     icon: const Icon(Icons.swap_horiz_rounded),
-                    label: const Text('Intercambiar cartas'),
+                    label: Text(
+                      _cloudBusy ? 'Conectando…' : 'Intercambiar cartas',
+                    ),
                   ),
                 ),
               if (s.cards.isEmpty)
@@ -2173,6 +2529,7 @@ class _RinconHomeState extends State<RinconHome>
     final result = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: Text(note == null ? 'Déjale algo bonito' : 'Editar nota'),
         content: TextFormField(
           initialValue: draft,
@@ -2328,7 +2685,7 @@ class _RinconHomeState extends State<RinconHome>
     onAdd: () => editNote(),
     onDraw: _drawNote,
     onPhoto: _choosePhotoSource,
-    onShare: _shareBloc,
+    onShare: () => _openSharedFeature(trade: false),
     onEdit: (n) => _isDrawing(n) ? _drawNote(n) : editNote(n),
     status:
         _cloudError ??
@@ -2615,6 +2972,7 @@ class _BlockScreenState extends State<BlockScreen>
   late final AnimationController _juice;
   Timer? _comboTimer;
   bool _showCombo = false;
+  late bool _wide = store.prefs.getBool('ui.blocks.wide') ?? false;
   bool _gameOverShown = false;
   CatKind _clearCat = CatKind.lady;
   int _clearVariation = 0;
@@ -2821,8 +3179,27 @@ class _BlockScreenState extends State<BlockScreen>
     listenable: store,
     builder: (context, _) {
       final g = store.game;
-      final boardStep =
-          (math.min(MediaQuery.sizeOf(context).width, 520.0) - 50) / 8;
+      final size = MediaQuery.sizeOf(context);
+      final safe = MediaQuery.paddingOf(context);
+      final wide = canExpandBoard(context) && _wide;
+      final width = math.min(
+        size.width - safe.horizontal,
+        wide ? 1180.0 : 520.0,
+      );
+      final split = wide && width >= TabletBoardLayout.minimumSplitWidth;
+      final available =
+          width -
+          32 -
+          (split ? TabletBoardLayout.panelWidth + TabletBoardLayout.gap : 0);
+      final heightBudget = size.height - safe.vertical - (split ? 96 : 210);
+      final boardSize = wide
+          ? math.min(
+              math.min(700.0, available),
+              // The single-column layout can scroll on shorter tablets.
+              split ? heightBudget : math.max(520.0, heightBudget),
+            )
+          : available;
+      final boardStep = (boardSize - 18) / 8;
       return Scaffold(
         backgroundColor: const Color(0xff211342),
         appBar: AppBar(
@@ -2834,17 +3211,28 @@ class _BlockScreenState extends State<BlockScreen>
               color: Colors.white,
             ),
           ),
-          actions: const [AudioSettingsButton(color: Colors.white)],
+          actions: [
+            if (canExpandBoard(context))
+              TabletBoardToggle(
+                expanded: _wide,
+                onToggle: () {
+                  setState(() => _wide = !_wide);
+                  store.prefs.setBool('ui.blocks.wide', _wide);
+                },
+              ),
+            const AudioSettingsButton(color: Colors.white),
+          ],
           backgroundColor: const Color(0xff38206c),
           foregroundColor: Colors.white,
         ),
         body: BlockBlasterBackground(
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
-              child: ListView(
+              constraints: BoxConstraints(maxWidth: width),
+              child: TabletBoardLayout(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                children: [
+                split: split,
+                header: [
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -2952,325 +3340,364 @@ class _BlockScreenState extends State<BlockScreen>
                     ),
                   ),
                   const SizedBox(height: 14),
-                  AnimatedBuilder(
-                    animation: _juice,
-                    builder: (context, child) {
-                      final t = _juice.value;
-                      return Transform.translate(
-                        offset: Offset(
-                          math.sin(t * math.pi * 10) *
-                              (1 - t) *
-                              (g.lastClearedCount > 0 ? 7 : 3),
-                          0,
-                        ),
-                        child: child,
-                      );
-                    },
-                    child: AspectRatio(
-                      aspectRatio: 1,
-                      child: Container(
-                        padding: const EdgeInsets.all(7),
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              Color(0xff5840a3),
-                              Color(0xff26305f),
-                              Color(0xff17456c),
+                ],
+                board: Center(
+                  child: SizedBox.square(
+                    key: const ValueKey('block-board-area'),
+                    dimension: boardSize,
+                    child: AnimatedBuilder(
+                      animation: _juice,
+                      builder: (context, child) {
+                        final t = _juice.value;
+                        return Transform.translate(
+                          offset: Offset(
+                            math.sin(t * math.pi * 10) *
+                                (1 - t) *
+                                (g.lastClearedCount > 0 ? 7 : 3),
+                            0,
+                          ),
+                          child: child,
+                        );
+                      },
+                      child: AspectRatio(
+                        aspectRatio: 1,
+                        child: Container(
+                          padding: const EdgeInsets.all(7),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                Color(0xff5840a3),
+                                Color(0xff26305f),
+                                Color(0xff17456c),
+                              ],
+                            ),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: const Color(0xff8d73ff),
+                              width: 2,
+                            ),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x994d22c8),
+                                blurRadius: 22,
+                                offset: Offset(0, 9),
+                              ),
+                              BoxShadow(
+                                color: Color(0x5545ddff),
+                                blurRadius: 15,
+                                spreadRadius: -4,
+                              ),
                             ],
                           ),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                            color: const Color(0xff8d73ff),
-                            width: 2,
-                          ),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x994d22c8),
-                              blurRadius: 22,
-                              offset: Offset(0, 9),
-                            ),
-                            BoxShadow(
-                              color: Color(0x5545ddff),
-                              blurRadius: 15,
-                              spreadRadius: -4,
-                            ),
-                          ],
-                        ),
-                        child: Stack(
-                          children: [
-                            GridView.builder(
-                              physics: const NeverScrollableScrollPhysics(),
-                              itemCount: 64,
-                              gridDelegate:
-                                  const SliverGridDelegateWithFixedCrossAxisCount(
-                                    crossAxisCount: 8,
-                                    crossAxisSpacing: 0,
-                                    mainAxisSpacing: 0,
-                                  ),
-                              itemBuilder: (context, i) {
-                                final x = i % 8,
-                                    y = i ~/ 8,
-                                    selected = g.selected;
-                                final canGhost =
-                                    _hover != null &&
-                                    selected != null &&
-                                    g.tray[selected] != null &&
-                                    g.fits(
-                                      g.tray[selected]!,
-                                      _hover! % 8,
-                                      _hover! ~/ 8,
-                                    );
-                                final ghost =
-                                    canGhost &&
-                                    BlockGame.shapes[g.tray[selected]!].any(
-                                      (c) =>
-                                          _hover! % 8 + c.x == x &&
-                                          _hover! ~/ 8 + c.y == y,
-                                    );
-                                return DragTarget<int>(
-                                  onWillAcceptWithDetails: (details) {
-                                    final slot = details.data;
-                                    if (slot < 0 ||
-                                        slot >= 3 ||
-                                        g.tray[slot] == null) {
-                                      return false;
-                                    }
-                                    store.selectPiece(slot);
-                                    setState(() => _hover = i);
-                                    return g.fits(g.tray[slot]!, x, y);
-                                  },
-                                  onLeave: (_) {
-                                    if (_hover == i) {
+                          child: Stack(
+                            children: [
+                              GridView.builder(
+                                physics: const NeverScrollableScrollPhysics(),
+                                itemCount: 64,
+                                gridDelegate:
+                                    const SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: 8,
+                                      crossAxisSpacing: 0,
+                                      mainAxisSpacing: 0,
+                                    ),
+                                itemBuilder: (context, i) {
+                                  final x = i % 8,
+                                      y = i ~/ 8,
+                                      selected = g.selected;
+                                  final canGhost =
+                                      _hover != null &&
+                                      selected != null &&
+                                      g.tray[selected] != null &&
+                                      g.fits(
+                                        g.tray[selected]!,
+                                        _hover! % 8,
+                                        _hover! ~/ 8,
+                                      );
+                                  final ghost =
+                                      canGhost &&
+                                      BlockGame.shapes[g.tray[selected]!].any(
+                                        (c) =>
+                                            _hover! % 8 + c.x == x &&
+                                            _hover! ~/ 8 + c.y == y,
+                                      );
+                                  return DragTarget<int>(
+                                    onWillAcceptWithDetails: (details) {
+                                      final slot = details.data;
+                                      if (slot < 0 ||
+                                          slot >= 3 ||
+                                          g.tray[slot] == null) {
+                                        return false;
+                                      }
+                                      store.selectPiece(slot);
+                                      setState(() => _hover = i);
+                                      return g.fits(g.tray[slot]!, x, y);
+                                    },
+                                    onLeave: (_) {
+                                      if (_hover == i) {
+                                        setState(() => _hover = null);
+                                      }
+                                    },
+                                    onAcceptWithDetails: (details) {
+                                      store.selectPiece(details.data);
+                                      _place(x, y);
                                       setState(() => _hover = null);
-                                    }
-                                  },
-                                  onAcceptWithDetails: (details) {
-                                    store.selectPiece(details.data);
-                                    _place(x, y);
-                                    setState(() => _hover = null);
-                                  },
-                                  builder: (context, candidates, rejected) => Semantics(
-                                    label:
-                                        'Casilla ${x + 1}, ${y + 1}${g.board[i] > 0 ? ', ocupada' : ''}',
-                                    button: true,
-                                    child: GestureDetector(
-                                      behavior: HitTestBehavior.opaque,
-                                      onTap: () => _place(x, y),
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(1.5),
-                                        child: AnimatedContainer(
-                                          key: ValueKey(
-                                            'tile-$i-${g.board[i]}-${ghost ? 1 : 0}',
-                                          ),
-                                          duration: const Duration(
-                                            milliseconds: 155,
-                                          ),
-                                          curve: Curves.easeOutBack,
-                                          decoration: BoxDecoration(
-                                            gradient: ghost
-                                                ? const LinearGradient(
-                                                    begin: Alignment.topLeft,
-                                                    end: Alignment.bottomRight,
-                                                    colors: [
-                                                      Color(0xff92fff4),
-                                                      Color(0xff32d9ff),
-                                                      Color(0xff536cff),
-                                                    ],
-                                                  )
-                                                : g.board[i] > 0
-                                                ? _gemGradient(g.board[i])
-                                                : const LinearGradient(
-                                                    begin: Alignment.topLeft,
-                                                    end: Alignment.bottomRight,
-                                                    colors: [
-                                                      Color(0xff292249),
-                                                      Color(0xff302650),
-                                                    ],
-                                                  ),
-                                            borderRadius: BorderRadius.circular(
-                                              5,
+                                    },
+                                    builder: (context, candidates, rejected) => Semantics(
+                                      label:
+                                          'Casilla ${x + 1}, ${y + 1}${g.board[i] > 0 ? ', ocupada' : ''}',
+                                      button: true,
+                                      child: GestureDetector(
+                                        behavior: HitTestBehavior.opaque,
+                                        onTap: () => _place(x, y),
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(1.5),
+                                          child: AnimatedContainer(
+                                            key: ValueKey(
+                                              'tile-$i-${g.board[i]}-${ghost ? 1 : 0}',
                                             ),
-                                            border: Border.all(
-                                              color: ghost
-                                                  ? Colors.white
-                                                  : g.board[i] > 0
-                                                  ? Colors.white.withValues(
-                                                      alpha: .84,
+                                            duration: const Duration(
+                                              milliseconds: 155,
+                                            ),
+                                            curve: Curves.easeOutBack,
+                                            decoration: BoxDecoration(
+                                              gradient: ghost
+                                                  ? const LinearGradient(
+                                                      begin: Alignment.topLeft,
+                                                      end:
+                                                          Alignment.bottomRight,
+                                                      colors: [
+                                                        Color(0xff92fff4),
+                                                        Color(0xff32d9ff),
+                                                        Color(0xff536cff),
+                                                      ],
                                                     )
-                                                  : const Color(0xff473a71),
-                                              width: ghost ? 2 : 1.2,
-                                            ),
-                                            boxShadow: ghost || g.board[i] > 0
-                                                ? [
-                                                    BoxShadow(
-                                                      color:
-                                                          (ghost
-                                                                  ? const Color(
-                                                                      0xff3affeb,
-                                                                    )
-                                                                  : tileColors[g
-                                                                        .board[i]])
-                                                              .withValues(
-                                                                alpha: .42,
-                                                              ),
-                                                      blurRadius: ghost
-                                                          ? 12
-                                                          : 7,
-                                                      spreadRadius: ghost
-                                                          ? 1
-                                                          : 0,
-                                                      offset: const Offset(
-                                                        0,
-                                                        2,
-                                                      ),
+                                                  : g.board[i] > 0
+                                                  ? _gemGradient(g.board[i])
+                                                  : const LinearGradient(
+                                                      begin: Alignment.topLeft,
+                                                      end:
+                                                          Alignment.bottomRight,
+                                                      colors: [
+                                                        Color(0xff292249),
+                                                        Color(0xff302650),
+                                                      ],
                                                     ),
-                                                  ]
+                                              borderRadius:
+                                                  BorderRadius.circular(5),
+                                              border: Border.all(
+                                                color: ghost
+                                                    ? Colors.white
+                                                    : g.board[i] > 0
+                                                    ? Colors.white.withValues(
+                                                        alpha: .84,
+                                                      )
+                                                    : const Color(0xff473a71),
+                                                width: ghost ? 2 : 1.2,
+                                              ),
+                                              boxShadow: ghost || g.board[i] > 0
+                                                  ? [
+                                                      BoxShadow(
+                                                        color:
+                                                            (ghost
+                                                                    ? const Color(
+                                                                        0xff3affeb,
+                                                                      )
+                                                                    : tileColors[g
+                                                                          .board[i]])
+                                                                .withValues(
+                                                                  alpha: .42,
+                                                                ),
+                                                        blurRadius: ghost
+                                                            ? 12
+                                                            : 7,
+                                                        spreadRadius: ghost
+                                                            ? 1
+                                                            : 0,
+                                                        offset: const Offset(
+                                                          0,
+                                                          2,
+                                                        ),
+                                                      ),
+                                                    ]
+                                                  : null,
+                                            ),
+                                            child: g.board[i] > 0
+                                                ? Center(
+                                                    child: Icon(
+                                                      Icons.pets,
+                                                      size: 13,
+                                                      color: Colors.white
+                                                          .withValues(
+                                                            alpha: .48,
+                                                          ),
+                                                    ),
+                                                  )
+                                                : ghost
+                                                ? const Center(
+                                                    child: Icon(
+                                                      Icons.pets,
+                                                      size: 13,
+                                                      color: Color(0xff294078),
+                                                    ),
+                                                  )
                                                 : null,
                                           ),
-                                          child: g.board[i] > 0
-                                              ? Center(
-                                                  child: Icon(
-                                                    Icons.pets,
-                                                    size: 13,
-                                                    color: Colors.white
-                                                        .withValues(alpha: .48),
-                                                  ),
-                                                )
-                                              : ghost
-                                              ? const Center(
-                                                  child: Icon(
-                                                    Icons.pets,
-                                                    size: 13,
-                                                    color: Color(0xff294078),
-                                                  ),
-                                                )
-                                              : null,
                                         ),
                                       ),
                                     ),
-                                  ),
-                                );
-                              },
-                            ),
-                            Positioned.fill(
-                              child: IgnorePointer(
-                                child: AnimatedBuilder(
-                                  animation: _juice,
-                                  builder: (context, _) => CustomPaint(
-                                    painter: _ClearingTilesPainter(
-                                      progress: _juice.value,
-                                      tiles: g.lastClearedTiles,
-                                      rows: g.lastClearedRows,
-                                      columns: g.lastClearedColumns,
-                                    ),
-                                    foregroundPainter: BoardSparkPainter(
-                                      progress: _juice.value,
-                                      seed: g.score,
-                                      active:
-                                          _juice.value > 0 && _juice.value < 1,
-                                    ),
-                                  ),
-                                ),
+                                  );
+                                },
                               ),
-                            ),
-                            if (g.lastClearedCount > 0)
                               Positioned.fill(
                                 child: IgnorePointer(
                                   child: AnimatedBuilder(
                                     animation: _juice,
-                                    builder: (context, _) {
-                                      final t = _juice.value;
-                                      final swipe = ((t - .15) / .51).clamp(
-                                        0.0,
-                                        1.0,
-                                      );
-                                      final opacity =
-                                          (t / .13).clamp(0.0, 1.0) *
-                                          (1 -
-                                              ((t - .78) / .22).clamp(
-                                                0.0,
-                                                1.0,
-                                              ));
-                                      return LayoutBuilder(
-                                        builder: (context, c) {
-                                          final catSize = (c.maxWidth / 5)
-                                              .clamp(68.0, 90.0);
-                                          final row =
-                                              g.lastClearedRows.isNotEmpty
-                                              ? g.lastClearedRows.first
-                                              : null;
-                                          final col =
-                                              g.lastClearedColumns.isNotEmpty
-                                              ? g.lastClearedColumns.first
-                                              : null;
-                                          final left = row != null
-                                              ? swipe * (c.maxWidth + catSize) -
-                                                    catSize
-                                              : (col! + .5) * c.maxWidth / 8 -
-                                                    catSize * .5;
-                                          final top = row != null
-                                              ? (row + .5) * c.maxHeight / 8 -
-                                                    catSize * .55
-                                              : swipe *
-                                                        (c.maxHeight +
-                                                            catSize) -
-                                                    catSize;
-                                          return Stack(
-                                            children: [
-                                              if (g.lastClearedCount == 1)
-                                                Positioned(
-                                                  left: left,
-                                                  top: top,
-                                                  child: Opacity(
-                                                    opacity: opacity.clamp(
-                                                      0.0,
-                                                      1.0,
+                                    builder: (context, _) => CustomPaint(
+                                      painter: _ClearingTilesPainter(
+                                        progress: _juice.value,
+                                        tiles: g.lastClearedTiles,
+                                        rows: g.lastClearedRows,
+                                        columns: g.lastClearedColumns,
+                                      ),
+                                      foregroundPainter: BoardSparkPainter(
+                                        progress: _juice.value,
+                                        seed: g.score,
+                                        active:
+                                            _juice.value > 0 &&
+                                            _juice.value < 1,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (g.lastClearedCount > 0)
+                                Positioned.fill(
+                                  child: IgnorePointer(
+                                    child: AnimatedBuilder(
+                                      animation: _juice,
+                                      builder: (context, _) {
+                                        final t = _juice.value;
+                                        final swipe = ((t - .15) / .51).clamp(
+                                          0.0,
+                                          1.0,
+                                        );
+                                        final opacity =
+                                            (t / .13).clamp(0.0, 1.0) *
+                                            (1 -
+                                                ((t - .78) / .22).clamp(
+                                                  0.0,
+                                                  1.0,
+                                                ));
+                                        return LayoutBuilder(
+                                          builder: (context, c) {
+                                            final catSize = (c.maxWidth / 5)
+                                                .clamp(68.0, 90.0);
+                                            final row =
+                                                g.lastClearedRows.isNotEmpty
+                                                ? g.lastClearedRows.first
+                                                : null;
+                                            final col =
+                                                g.lastClearedColumns.isNotEmpty
+                                                ? g.lastClearedColumns.first
+                                                : null;
+                                            final left = row != null
+                                                ? swipe *
+                                                          (c.maxWidth +
+                                                              catSize) -
+                                                      catSize
+                                                : (col! + .5) * c.maxWidth / 8 -
+                                                      catSize * .5;
+                                            final top = row != null
+                                                ? (row + .5) * c.maxHeight / 8 -
+                                                      catSize * .55
+                                                : swipe *
+                                                          (c.maxHeight +
+                                                              catSize) -
+                                                      catSize;
+                                            return Stack(
+                                              children: [
+                                                Positioned.fill(
+                                                  child: MotionAccent(
+                                                    progress: ((t - .25) / .70)
+                                                        .clamp(0.0, 1.0),
+                                                    motif:
+                                                        g.lastClearedCount > 1
+                                                        ? MotionMotif.ribbon
+                                                        : _clearVariation.isEven
+                                                        ? MotionMotif.glint
+                                                        : MotionMotif.paw,
+                                                    color: const Color(
+                                                      0xffffeab0,
                                                     ),
-                                                    child: CatActor(
-                                                      cat: _clearCat,
-                                                      size: catSize,
-                                                      action: CatAction.blocks,
-                                                      active: true,
-                                                      showLabel: false,
+                                                    variant: _clearVariation,
+                                                    origin: Alignment(
+                                                      col == null
+                                                          ? .1
+                                                          : (col + .5) / 4 - 1,
+                                                      row == null
+                                                          ? .22
+                                                          : (row + .5) / 4 - 1,
                                                     ),
                                                   ),
                                                 ),
-                                              if (g.lastClearedCount >= 2)
-                                                ..._catClearParty(
-                                                  c.biggest,
-                                                  catSize,
-                                                  t,
-                                                  opacity.clamp(0.0, 1.0),
-                                                  g.lastClearedRows,
-                                                  g.lastClearedColumns,
-                                                ),
-                                            ],
-                                          );
-                                        },
-                                      );
-                                    },
+                                                if (g.lastClearedCount == 1)
+                                                  Positioned(
+                                                    left: left,
+                                                    top: top,
+                                                    child: Opacity(
+                                                      opacity: opacity.clamp(
+                                                        0.0,
+                                                        1.0,
+                                                      ),
+                                                      child: CatActor(
+                                                        cat: _clearCat,
+                                                        size: catSize,
+                                                        action:
+                                                            CatAction.blocks,
+                                                        active: true,
+                                                        showLabel: false,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                if (g.lastClearedCount >= 2)
+                                                  ..._catClearParty(
+                                                    c.biggest,
+                                                    catSize,
+                                                    t,
+                                                    opacity.clamp(0.0, 1.0),
+                                                    g.lastClearedRows,
+                                                    g.lastClearedColumns,
+                                                  ),
+                                              ],
+                                            );
+                                          },
+                                        );
+                                      },
+                                    ),
                                   ),
                                 ),
-                              ),
-                            if (_showCombo)
-                              Positioned(
-                                top: 9,
-                                left: 0,
-                                right: 0,
-                                child: Center(
-                                  child: _ComboBanner(
-                                    lines: g.lastClearedCount,
-                                    combo: g.combo,
+                              if (_showCombo)
+                                Positioned(
+                                  top: 9,
+                                  left: 0,
+                                  right: 0,
+                                  child: Center(
+                                    child: _ComboBanner(
+                                      lines: g.lastClearedCount,
+                                      combo: g.combo,
+                                    ),
                                   ),
                                 ),
-                              ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
+                ),
+                controls: [
                   const SizedBox(height: 13),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -4532,7 +4959,7 @@ class _InspectCardDialogState extends State<_InspectCardDialog>
         ),
       ),
       Padding(
-        padding: const EdgeInsets.fromLTRB(22, 22, 22, 18),
+        padding: const EdgeInsets.all(12),
         child: Column(
           children: [
             const Row(
@@ -4540,42 +4967,53 @@ class _InspectCardDialogState extends State<_InspectCardDialog>
               children: [
                 Icon(Icons.auto_awesome, color: Color(0xffa8edff), size: 13),
                 SizedBox(width: 7),
-                Text(
-                  'SOBRE SORPRESA',
-                  style: TextStyle(
-                    color: Color(0xffbdefff),
-                    fontSize: 10,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 1.5,
+                Flexible(
+                  child: Text(
+                    'SOBRE SORPRESA',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Color(0xffbdefff),
+                      fontSize: 10,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1.5,
+                    ),
                   ),
                 ),
                 SizedBox(width: 7),
                 Icon(Icons.auto_awesome, color: Color(0xffa8edff), size: 13),
               ],
             ),
-            const SizedBox(height: 18),
-            Container(
-              width: 82,
-              height: 82,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: const LinearGradient(
-                  colors: [Color(0xffff80d7), Color(0xff8c65ff)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
+            Expanded(
+              child: Center(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Container(
+                    width: 82,
+                    height: 82,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: const LinearGradient(
+                        colors: [Color(0xffff80d7), Color(0xff8c65ff)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      border: Border.all(
+                        color: const Color(0xffffed9c),
+                        width: 2,
+                      ),
+                      boxShadow: const [
+                        BoxShadow(color: Color(0x88dc56ff), blurRadius: 22),
+                      ],
+                    ),
+                    child: const Icon(
+                      Icons.pets_rounded,
+                      color: Colors.white,
+                      size: 48,
+                    ),
+                  ),
                 ),
-                border: Border.all(color: const Color(0xffffed9c), width: 2),
-                boxShadow: const [
-                  BoxShadow(color: Color(0x88dc56ff), blurRadius: 22),
-                ],
-              ),
-              child: const Icon(
-                Icons.pets_rounded,
-                color: Colors.white,
-                size: 48,
               ),
             ),
-            const SizedBox(height: 19),
             Text(
               _collectionTitle,
               textAlign: TextAlign.center,
@@ -4599,7 +5037,7 @@ class _InspectCardDialogState extends State<_InspectCardDialog>
                 letterSpacing: 1.1,
               ),
             ),
-            const Spacer(),
+            const SizedBox(height: 6),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
               decoration: BoxDecoration(
@@ -4618,15 +5056,18 @@ class _InspectCardDialogState extends State<_InspectCardDialog>
                     size: 14,
                   ),
                   const SizedBox(width: 6),
-                  Text(
-                    widget.opener == null
-                        ? 'DESCUBIERTA POR MARU & LADY'
-                        : 'LA ABRIÓ ${_openerName.toUpperCase()}',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 9,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: .7,
+                  Flexible(
+                    child: Text(
+                      widget.opener == null
+                          ? 'DESCUBIERTA POR MARU & LADY'
+                          : 'LA ABRIÓ ${_openerName.toUpperCase()}',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 9,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: .7,
+                      ),
                     ),
                   ),
                 ],
@@ -4687,14 +5128,17 @@ class _InspectCardDialogState extends State<_InspectCardDialog>
                 else
                   const Icon(Icons.pets, color: Color(0xffffe79b), size: 20),
                 const SizedBox(width: 5),
-                Text(
-                  widget.opener == null
-                      ? 'Descubierta por $_openerName'
-                      : 'La abrió $_openerName',
-                  style: const TextStyle(
-                    color: Color(0xffffedbe),
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
+                Flexible(
+                  child: Text(
+                    widget.opener == null
+                        ? 'Descubierta por $_openerName'
+                        : 'La abrió $_openerName',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Color(0xffffedbe),
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
               ],
@@ -4767,6 +5211,10 @@ class _InspectCardDialogState extends State<_InspectCardDialog>
 
   @override
   Widget build(BuildContext context) {
+    const actionStyle = ButtonStyle(
+      minimumSize: WidgetStatePropertyAll(Size(48, 48)),
+      visualDensity: VisualDensity.standard,
+    );
     final front = math.cos(_turn) >= 0;
     final card = Container(
       width: 270,
@@ -4798,7 +5246,7 @@ class _InspectCardDialogState extends State<_InspectCardDialog>
       insetPadding: const EdgeInsets.all(16),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 400),
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(12, 16, 12, 14),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -4808,8 +5256,6 @@ class _InspectCardDialogState extends State<_InspectCardDialog>
                   Expanded(
                     child: Text(
                       '${_activeRarity.label} · ${cardNames[widget.cardId]}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: 20,
@@ -4818,6 +5264,7 @@ class _InspectCardDialogState extends State<_InspectCardDialog>
                     ),
                   ),
                   IconButton(
+                    style: actionStyle,
                     onPressed: () => Navigator.pop(context),
                     icon: const Icon(Icons.close, color: Colors.white),
                     tooltip: 'Cerrar',
@@ -4867,6 +5314,7 @@ class _InspectCardDialogState extends State<_InspectCardDialog>
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     IconButton(
+                      style: actionStyle,
                       tooltip: 'Carta acumulada anterior',
                       onPressed: () => setState(() {
                         _variantIndex =
@@ -4879,14 +5327,18 @@ class _InspectCardDialogState extends State<_InspectCardDialog>
                         color: Colors.white,
                       ),
                     ),
-                    Text(
-                      'Carta ${_variantIndex + 1} de ${widget.variantKeys.length}',
-                      style: const TextStyle(
-                        color: Color(0xffffe79b),
-                        fontWeight: FontWeight.w800,
+                    Flexible(
+                      child: Text(
+                        'Carta ${_variantIndex + 1} de ${widget.variantKeys.length}',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Color(0xffffe79b),
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ),
                     IconButton(
+                      style: actionStyle,
                       tooltip: 'Carta acumulada siguiente',
                       onPressed: () => setState(() {
                         _variantIndex =
@@ -4919,6 +5371,7 @@ class _InspectCardDialogState extends State<_InspectCardDialog>
               ),
               const SizedBox(height: 4),
               TextButton.icon(
+                style: actionStyle,
                 onPressed: _arBusy ? null : _openAr,
                 icon: const Icon(Icons.view_in_ar, color: Color(0xffffe79b)),
                 label: Text(
@@ -4928,12 +5381,15 @@ class _InspectCardDialogState extends State<_InspectCardDialog>
               ),
               const Text(
                 'Desliza para girar · pellizca para acercar',
+                textAlign: TextAlign.center,
                 style: TextStyle(color: Color(0xffffe79b), fontSize: 12),
               ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+              Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   IconButton(
+                    style: actionStyle,
                     onPressed: () {
                       _touch();
                       setState(() => _turn -= math.pi / 2);
@@ -4942,6 +5398,7 @@ class _InspectCardDialogState extends State<_InspectCardDialog>
                     tooltip: 'Girar a la izquierda',
                   ),
                   IconButton(
+                    style: actionStyle,
                     onPressed: () {
                       _touch();
                       setState(() => _zoom = (_zoom - .15).clamp(.72, 1.5));
@@ -4958,6 +5415,7 @@ class _InspectCardDialogState extends State<_InspectCardDialog>
                     ),
                   ),
                   IconButton(
+                    style: actionStyle,
                     onPressed: () {
                       _touch();
                       setState(() => _zoom = (_zoom + .15).clamp(.72, 1.5));
@@ -4966,6 +5424,7 @@ class _InspectCardDialogState extends State<_InspectCardDialog>
                     tooltip: 'Acercar',
                   ),
                   IconButton(
+                    style: actionStyle,
                     onPressed: () {
                       _touch();
                       setState(() => _turn += math.pi / 2);
@@ -5117,110 +5576,221 @@ class _CardRevealDialogState extends State<CardRevealDialog>
       );
     }
     final bonus = total == 6 || total == 9;
+    final v =
+        (cardId * 37 +
+                copies * 13 +
+                total * 5 +
+                widget.finish.index * 3 +
+                widget.rarity.index +
+                (widget.queuePosition ?? 0) * 11)
+            .abs() %
+        4;
+    final rarityAccent = rarityColor(widget.rarity);
+    final dialogTop = Color.lerp(
+      switch (v) {
+        1 => const Color(0xff2c387a),
+        2 => const Color(0xff672768),
+        3 => const Color(0xff1e4959),
+        _ => const Color(0xff49277c),
+      },
+      _palette.primary,
+      .16,
+    )!;
+    final dialogBottom = Color.lerp(
+      switch (v) {
+        1 => const Color(0xff12193d),
+        2 => const Color(0xff281137),
+        3 => const Color(0xff102235),
+        _ => const Color(0xff201447),
+      },
+      _palette.secondary,
+      .14,
+    )!;
+    final openerAction = switch (v) {
+      1 => CatAction.collection,
+      2 => CatAction.blocks,
+      3 => CatAction.notes,
+      _ => CatAction.pack,
+    };
+    final openerMood = switch (v) {
+      1 => '¡Qué suerte!',
+      2 => '¡Brilla hermoso!',
+      3 => '¡Tesoro del sobre!',
+      _ => '¡Recién abierto!',
+    };
     return Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.all(18),
-      child: Container(
-        width: 340,
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xff49277c), Color(0xff201447)],
-          ),
-          borderRadius: BorderRadius.circular(27),
-          border: Border.all(color: const Color(0xffffdf78), width: 2),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0xbb9f39ff),
-              blurRadius: 35,
-              spreadRadius: 3,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(27),
+        child: Container(
+          width: 340,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: v.isEven ? Alignment.topLeft : Alignment.topRight,
+              end: v.isEven ? Alignment.bottomRight : Alignment.bottomLeft,
+              colors: [dialogTop, dialogBottom],
             ),
-          ],
-        ),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+            borderRadius: BorderRadius.circular(27),
+            border: Border.all(
+              color: Color.lerp(const Color(0xffffdf78), rarityAccent, .45)!,
+              width: 2,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Color.lerp(
+                  const Color(0xbb9f39ff),
+                  rarityAccent,
+                  .38,
+                )!.withValues(alpha: .72),
+                blurRadius: 35,
+                spreadRadius: 3,
+              ),
+            ],
+          ),
+          child: Stack(
             children: [
-              Text(
-                '¡${widget.rarity.label.toUpperCase()}!',
-                style: TextStyle(
-                  color: rarityColor(widget.rarity),
-                  fontWeight: FontWeight.w900,
-                  fontSize: 19,
-                  letterSpacing: 2,
-                  shadows: [Shadow(color: Color(0xfffc57e5), blurRadius: 12)],
-                ),
-              ),
-              const SizedBox(height: 5),
-              Text(
-                widget.finish.label,
-                style: const TextStyle(
-                  color: Color(0xffffedbe),
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  CatActor(
-                    cat: widget.opener,
-                    size: 54,
-                    action: CatAction.pack,
-                    active: true,
-                    showLabel: false,
-                  ),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      textAlign: TextAlign.center,
-                      'La abrió ${widget.opener == CatKind.lady ? 'Lady' : 'Maru'}',
-                      style: const TextStyle(
-                        color: Color(0xffffedbe),
-                        fontWeight: FontWeight.w700,
-                        fontSize: 12,
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: AnimatedBuilder(
+                    animation: _foil,
+                    builder: (context, _) => CustomPaint(
+                      painter: _CardRevealBackdropPainter(
+                        variant: v,
+                        progress: reduced ? .22 : _foil.value,
+                        accent: rarityAccent,
+                        paletteAccent: _palette.accent,
                       ),
                     ),
                   ),
-                ],
+                ),
               ),
-              const SizedBox(height: 10),
-              _RewardTurn(
-                reduced: reduced,
-                rarity: widget.rarity,
-                volume: widget.collectionId,
-                child: MouseRegion(
-                  onHover: reduced
-                      ? null
-                      : (event) => _tiltCard(event.localPosition),
-                  onExit: (_) => _resetTilt(),
-                  child: Listener(
-                    onPointerMove: reduced
-                        ? null
-                        : (event) => _tiltCard(event.localPosition),
-                    onPointerCancel: (_) => _resetTilt(),
-                    onPointerUp: (_) => _resetTilt(),
-                    child: AnimatedBuilder(
-                      animation: _foil,
-                      builder: (context, child) {
-                        if (reduced) return child!;
-                        final orbit = _foil.value * math.pi * 2;
-                        final breathe =
-                            1 + math.sin(orbit - math.pi / 2) * .018;
-                        final float = math.sin(orbit * 2) * 3;
-                        return Transform(
-                          alignment: Alignment.center,
-                          transform: Matrix4.identity()
-                            ..setEntry(3, 2, .0018)
-                            ..translateByDouble(0, float, 0, 1)
-                            ..scaleByDouble(breathe, breathe, breathe, 1)
-                            ..rotateX(_pointerX + math.sin(orbit) * .05)
-                            ..rotateY(_pointerY + math.cos(orbit) * .085)
-                            ..rotateZ(math.sin(orbit * 2 + .8) * .018),
-                          child: child,
-                        );
-                      },
+              SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '¡${widget.rarity.label.toUpperCase()}!',
+                      style: TextStyle(
+                        color: rarityAccent,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 19,
+                        letterSpacing: 2,
+                        shadows: [
+                          Shadow(
+                            color: Color.lerp(
+                              const Color(0xfffc57e5),
+                              rarityAccent,
+                              .4,
+                            )!,
+                            blurRadius: 12,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: .1),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: rarityAccent.withValues(alpha: .35),
+                        ),
+                      ),
+                      child: Text(
+                        widget.finish.label,
+                        style: const TextStyle(
+                          color: Color(0xffffedbe),
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        CatActor(
+                          cat: widget.opener,
+                          size: 54,
+                          action: openerAction,
+                          active: true,
+                          showLabel: false,
+                          turn: v.isEven ? -.16 : .16,
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'La abrió ${widget.opener == CatKind.lady ? 'Lady' : 'Maru'}',
+                                style: const TextStyle(
+                                  color: Color(0xffffedbe),
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12,
+                                ),
+                              ),
+                              Text(
+                                openerMood,
+                                style: TextStyle(
+                                  color: rarityAccent.withValues(alpha: .95),
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 10.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    _RewardTurn(
+                      reduced: reduced,
+                      rarity: widget.rarity,
+                      volume: widget.collectionId,
+                      child: MouseRegion(
+                        onHover: reduced
+                            ? null
+                            : (event) => _tiltCard(event.localPosition),
+                        onExit: (_) => _resetTilt(),
+                        child: Listener(
+                          onPointerMove: reduced
+                              ? null
+                              : (event) => _tiltCard(event.localPosition),
+                          onPointerCancel: (_) => _resetTilt(),
+                          onPointerUp: (_) => _resetTilt(),
+                          child: AnimatedBuilder(
+                            animation: _foil,
+                            builder: (context, child) {
+                              if (reduced) return child!;
+                              final orbit =
+                                  _foil.value * math.pi * 2 + v * (math.pi / 4);
+                              final breathe =
+                                  1 +
+                                  math.sin(orbit - math.pi / 2) *
+                                      (v == 3 ? .026 : .018);
+                              final float =
+                                  math.sin(orbit * 2) * (v == 1 ? 4.2 : 3.0);
+                              final swayZ =
+                                  math.sin(orbit * 2 + .8) *
+                                  (v == 2 ? .026 : .018);
+                              return Transform(
+                                alignment: Alignment.center,
+                                transform: Matrix4.identity()
+                                  ..setEntry(3, 2, .0018)
+                                  ..translateByDouble(0, float, 0, 1)
+                                  ..scaleByDouble(breathe, breathe, breathe, 1)
+                                  ..rotateX(_pointerX + math.sin(orbit) * .055)
+                                  ..rotateY(_pointerY + math.cos(orbit) * .09)
+                                  ..rotateZ(swayZ),
+                                child: child,
+                              );
+                            },
                       child: _RarityFrame(
                         rarity: widget.rarity,
                         child: Container(
@@ -5395,8 +5965,13 @@ class _CardRevealDialogState extends State<CardRevealDialog>
               const SizedBox(height: 12),
               FilledButton.icon(
                 style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xffffdc70),
+                  backgroundColor: Color.lerp(
+                    const Color(0xffffdc70),
+                    rarityAccent,
+                    v == 1 ? .22 : 0,
+                  )!,
                   foregroundColor: const Color(0xff452278),
+                  minimumSize: const Size(0, 48),
                 ),
                 onPressed: () => Navigator.pop(
                   context,
@@ -5409,13 +5984,16 @@ class _CardRevealDialogState extends State<CardRevealDialog>
                   widget.queuePosition == null
                       ? 'Ver en el álbum'
                       : 'SIGUIENTE · ${widget.queuePosition}/${widget.queueCount}',
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontWeight: FontWeight.w900,
                     letterSpacing: 1,
                   ),
                 ),
               ),
               TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 48),
+                ),
                 onPressed: () => Navigator.pop(
                   context,
                   widget.queuePosition == null
@@ -5432,9 +6010,156 @@ class _CardRevealDialogState extends State<CardRevealDialog>
             ],
           ),
         ),
+            ],
+          ),
+        ),
       ),
     );
   }
+}
+
+class _CardRevealBackdropPainter extends CustomPainter {
+  final int variant;
+  final double progress;
+  final Color accent;
+  final Color paletteAccent;
+  const _CardRevealBackdropPainter({
+    required this.variant,
+    required this.progress,
+    required this.accent,
+    required this.paletteAccent,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width * .5, size.height * .46);
+    final pulse = math.sin(progress * math.pi * 2);
+    canvas.drawCircle(
+      center,
+      size.width * .48,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            paletteAccent.withValues(alpha: .16),
+            accent.withValues(alpha: .06),
+            Colors.transparent,
+          ],
+          stops: const [0.0, 0.55, 1.0],
+        ).createShader(
+          Rect.fromCircle(center: center, radius: size.width * .48),
+        ),
+    );
+
+    final starPaint = Paint()..color = accent.withValues(alpha: .28);
+    final softPaint = Paint()..color = Colors.white.withValues(alpha: .09);
+    final strokePaint = Paint()
+      ..color = Colors.white.withValues(alpha: .10)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.3;
+
+    if (variant == 0) {
+      // Rayos orbitales estelares
+      for (var i = 0; i < 8; i++) {
+        final angle = i * math.pi / 4 + progress * math.pi * .25;
+        final p1 = center + Offset(math.cos(angle) * 58, math.sin(angle) * 58);
+        final p2 = center + Offset(math.cos(angle) * 145, math.sin(angle) * 145);
+        canvas.drawLine(p1, p2, strokePaint);
+      }
+      for (final pos in [
+        Offset(size.width * .14, size.height * .16 + pulse * 3),
+        Offset(size.width * .86, size.height * .20 - pulse * 3),
+        Offset(size.width * .18, size.height * .80 - pulse * 2),
+        Offset(size.width * .84, size.height * .76 + pulse * 2),
+      ]) {
+        _star(canvas, pos, 5.5, starPaint);
+      }
+    } else if (variant == 1) {
+      // Anillos orbitales + destellos
+      for (final r in [72.0, 108.0, 146.0]) {
+        canvas.drawCircle(center, r + pulse * 2.5, strokePaint);
+      }
+      for (var i = 0; i < 6; i++) {
+        final angle = i * math.pi / 3 + progress * math.pi * 2;
+        final at = center + Offset(math.cos(angle) * 108, math.sin(angle) * 108);
+        _star(canvas, at, i.isEven ? 5.0 : 3.5, starPaint);
+      }
+    } else if (variant == 2) {
+      // Constelacion de patitas y chispas
+      final spots = [
+        Offset(size.width * .16, size.height * .18),
+        Offset(size.width * .84, size.height * .18),
+        Offset(size.width * .14, size.height * .72),
+        Offset(size.width * .86, size.height * .74),
+      ];
+      for (var i = 0; i < spots.length; i++) {
+        _paw(
+          canvas,
+          spots[i] + Offset(0, pulse * (i.isEven ? 3 : -3)),
+          i.isEven ? -.25 : .25,
+          softPaint,
+        );
+      }
+      _star(canvas, Offset(size.width * .5, size.height * .1), 4.5, starPaint);
+    } else {
+      // Rombo celestial + lluvia de confeti suave
+      for (var i = 0; i < 10; i++) {
+        final angle = i * .628 + progress * math.pi;
+        final dist = 82.0 + (i % 3) * 28.0;
+        final at = center + Offset(math.cos(angle) * dist, math.sin(angle) * dist);
+        canvas.drawPath(
+          Path()
+            ..moveTo(at.dx, at.dy - 5)
+            ..lineTo(at.dx + 4, at.dy)
+            ..lineTo(at.dx, at.dy + 5)
+            ..lineTo(at.dx - 4, at.dy)
+            ..close(),
+          i.isEven ? starPaint : softPaint,
+        );
+      }
+    }
+  }
+
+  void _star(Canvas canvas, Offset at, double r, Paint paint) {
+    canvas.drawPath(
+      Path()
+        ..moveTo(at.dx, at.dy - r)
+        ..lineTo(at.dx + r * .34, at.dy - r * .34)
+        ..lineTo(at.dx + r, at.dy)
+        ..lineTo(at.dx + r * .34, at.dy + r * .34)
+        ..lineTo(at.dx, at.dy + r)
+        ..lineTo(at.dx - r * .34, at.dy + r * .34)
+        ..lineTo(at.dx - r, at.dy)
+        ..lineTo(at.dx - r * .34, at.dy - r * .34)
+        ..close(),
+      paint,
+    );
+  }
+
+  void _paw(Canvas canvas, Offset at, double angle, Paint paint) {
+    canvas.save();
+    canvas.translate(at.dx, at.dy);
+    canvas.rotate(angle);
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset.zero, width: 12, height: 10),
+      paint,
+    );
+    for (final toe in const [
+      Offset(-7, -8),
+      Offset(-2.4, -10),
+      Offset(2.4, -10),
+      Offset(7, -8),
+    ]) {
+      canvas.drawCircle(toe, 2.4, paint);
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_CardRevealBackdropPainter old) =>
+      old.variant != variant ||
+      old.progress != progress ||
+      old.accent != accent ||
+      old.paletteAccent != paletteAccent;
 }
 
 /// The artwork turns over while the reward actions stay still and tappable.
@@ -5770,4 +6495,46 @@ class _RealMousePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _GameCardHeading extends StatelessWidget {
+  const _GameCardHeading({
+    required this.icon,
+    required this.accent,
+    required this.label,
+  });
+  final IconData icon;
+  final Color accent;
+  final String label;
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: double.infinity,
+    child: Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        Container(
+          width: 48,
+          height: 48,
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: .16),
+            borderRadius: BorderRadius.circular(15),
+            border: Border.all(color: Colors.white.withValues(alpha: .22)),
+          ),
+          child: Icon(icon, color: accent, size: 29),
+        ),
+        Text(
+          label,
+          style: TextStyle(
+            color: accent,
+            fontSize: 10,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 1.6,
+          ),
+        ),
+      ],
+    ),
+  );
 }

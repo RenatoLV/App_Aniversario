@@ -3,7 +3,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'cat_care.dart';
 
-enum BathTool { soap, shower }
+enum BathTool { soap, sponge, shower, towel }
+
+enum FeedingStyle { bowl, hand, toss }
 
 class FridgePainter extends CustomPainter {
   final double open;
@@ -337,11 +339,16 @@ void paintFood(Canvas c, CatFood food) {
   }
 }
 
-/// One meal prop, paced bites and a gentle approach/finish, without flying food.
+/// One meal prop with selectable feeding style (bowl, hand, or playful toss).
 class FeedingScenePainter extends CustomPainter {
   final CatFood food;
   final double phase;
-  const FeedingScenePainter({required this.food, required this.phase});
+  final FeedingStyle style;
+  const FeedingScenePainter({
+    required this.food,
+    required this.phase,
+    this.style = FeedingStyle.bowl,
+  });
   @override
   void paint(Canvas c, Size size) {
     c.save();
@@ -351,7 +358,8 @@ class FeedingScenePainter extends CustomPainter {
     final finish = Curves.easeInOut.transform(((t - .8) / .2).clamp(0.0, 1.0));
     final eating = approach * (1 - finish);
     final cycle = ((t - .2) / .6).clamp(0.0, 1.0) * 3;
-    final bite = math.sin((cycle % 1) * math.pi);
+    final bitePhase = cycle % 1;
+    final bite = math.sin(bitePhase * math.pi);
     final liquid = food == CatFood.churu || food == CatFood.broth;
     void prop(Offset at, double span, {double rotation = 0}) {
       c.save();
@@ -363,8 +371,102 @@ class FeedingScenePainter extends CustomPainter {
       c.restore();
     }
 
-    if (food == CatFood.churu) {
-      // A single tube held beside the muzzle; its tip follows the lean.
+    void drawHeart(Offset at, double r, double alpha) {
+      if (alpha <= 0) return;
+      final p = Path()
+        ..moveTo(at.dx, at.dy + r * .55)
+        ..cubicTo(
+          at.dx - r * 1.1,
+          at.dy - r * .25,
+          at.dx - r * .55,
+          at.dy - r * 1.1,
+          at.dx,
+          at.dy - r * .45,
+        )
+        ..cubicTo(
+          at.dx + r * .55,
+          at.dy - r * 1.1,
+          at.dx + r * 1.1,
+          at.dy - r * .25,
+          at.dx,
+          at.dy + r * .55,
+        )
+        ..close();
+      c.drawPath(p, _p(const Color(0xffff7ea8).withValues(alpha: alpha)));
+    }
+
+    final morselColor = switch (food) {
+      CatFood.egg => const Color(0xffffda73),
+      CatFood.tuna => const Color(0xffc79489),
+      CatFood.chicken => const Color(0xffe3b382),
+      _ => food.color,
+    };
+
+    if (style == FeedingStyle.hand) {
+      // Hand / cozy mitt feeding close to the muzzle with floating love hearts.
+      final holdY = 74.0 - eating * 5.0 + bite * 1.5;
+      c.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(center: Offset(66, holdY + 3), width: 17, height: 10),
+          const Radius.circular(5),
+        ),
+        _p(const Color(0xfff4c9a8)),
+      );
+      c.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(center: Offset(73, holdY + 3), width: 10, height: 11),
+          const Radius.circular(4),
+        ),
+        _p(const Color(0xff92c7bc)),
+      );
+      prop(
+        Offset(59, holdY),
+        food == CatFood.churu ? 30 : 22,
+        rotation: food == CatFood.churu ? -.62 : -.18,
+      );
+      if (t > .18 && t < .85) {
+        drawHeart(
+          Offset(49 + math.sin(t * math.pi * 6) * 4, 57 - bite * 8),
+          4.2,
+          (1 - bite * .3) * .88,
+        );
+        drawHeart(
+          Offset(60, 50 - ((t * 3) % 1) * 9),
+          3.1,
+          (1 - ((t * 3) % 1)) * .75,
+        );
+      }
+    } else if (style == FeedingStyle.toss) {
+      // Dish rests low while treats hop in cheerful arcs up to the muzzle!
+      prop(Offset(70, 89), 23, rotation: -.1);
+      if (t > .15 && t < .88) {
+        final arc = Curves.easeOut.transform(bitePhase);
+        final mx = 70 + (50 - 70) * arc;
+        final my = 86 - math.sin(bitePhase * math.pi) * 26 - arc * 15;
+        c.drawCircle(Offset(mx, my), 3.4, _p(morselColor));
+        c.drawCircle(
+          Offset(mx - 1, my - 1),
+          1.2,
+          _p(Colors.white.withValues(alpha: .8)),
+        );
+        if (bitePhase > .68) {
+          final spark = (bitePhase - .68) / .32;
+          for (var i = 0; i < 4; i++) {
+            final ang = i * math.pi / 2 + .4;
+            final at = Offset(
+              50 + math.cos(ang) * (4 + spark * 7),
+              65 + math.sin(ang) * (4 + spark * 7),
+            );
+            c.drawCircle(
+              at,
+              1.6 * (1 - spark),
+              _p(const Color(0xffffd46e).withValues(alpha: 1 - spark)),
+            );
+          }
+        }
+      }
+    } else if (food == CatFood.churu) {
+      // Classic: tube held beside the muzzle; its tip follows the lean.
       prop(Offset(60, 80 - eating * 4), 32, rotation: -.55);
       if (t > .2 && t < .8) {
         c.drawOval(
@@ -415,19 +517,13 @@ class FeedingScenePainter extends CustomPainter {
           final x = food == CatFood.chicken || food == CatFood.salmon
               ? 54.0
               : 47.0;
-          final color = switch (food) {
-            CatFood.egg => const Color(0xffffda73),
-            CatFood.tuna => const Color(0xffc79489),
-            CatFood.chicken => const Color(0xffe3b382),
-            _ => food.color,
-          };
           c.drawOval(
             Rect.fromCenter(
               center: Offset(x + (50 - x) * lift, 84 - 15 * lift),
               width: 3.5 * (1 - lift * .5),
               height: 2.5 * (1 - lift * .5),
             ),
-            _p(color),
+            _p(morselColor),
           );
         }
       }
@@ -453,7 +549,7 @@ class FeedingScenePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(FeedingScenePainter old) =>
-      food != old.food || phase != old.phase;
+      food != old.food || phase != old.phase || style != old.style;
 }
 
 class BathPropIcon extends StatelessWidget {
@@ -499,6 +595,66 @@ class BathPropPainter extends CustomPainter {
         c.drawCircle(p, 7, _p(const Color(0xffe4f7f6)));
         c.drawCircle(p - const Offset(2, 2), 2, _p(Colors.white));
       }
+    } else if (tool == BathTool.sponge) {
+      // Plush honeycomb bath sponge + bubbles.
+      c.drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(14, 34, 72, 42),
+          const Radius.circular(18),
+        ),
+        _p(const Color(0xffe19c3f)),
+      );
+      c.drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(14, 26, 72, 41),
+          const Radius.circular(18),
+        ),
+        _p(const Color(0xffffd46e)),
+      );
+      for (final hole in const [
+        Offset(30, 41),
+        Offset(48, 37),
+        Offset(67, 45),
+        Offset(39, 55),
+        Offset(59, 57),
+      ]) {
+        c.drawCircle(hole, 4.2, _p(const Color(0xffe6a346)));
+      }
+      for (final b in const [
+        (Offset(23, 21), 6.0, Color(0xffe6fbff)),
+        (Offset(41, 16), 4.5, Color(0xffffebf5)),
+        (Offset(73, 20), 6.5, Color(0xffe6fbff)),
+      ]) {
+        c.drawCircle(b.$1, b.$2, _p(b.$3));
+        c.drawCircle(b.$1 - const Offset(1.5, 1.5), 1.6, _p(Colors.white));
+      }
+    } else if (tool == BathTool.towel) {
+      // Soft folded fluffy towel with mint & coral stripe.
+      c.drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(16, 40, 68, 38),
+          const Radius.circular(12),
+        ),
+        _p(const Color(0xff92cbbd)),
+      );
+      c.drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(14, 26, 72, 34),
+          const Radius.circular(13),
+        ),
+        _p(const Color(0xffbce8dc)),
+      );
+      c.drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(17, 44, 66, 8),
+          const Radius.circular(4),
+        ),
+        _p(const Color(0xfff7b6c4)),
+      );
+      c.drawOval(
+        const Rect.fromLTWH(38, 30, 24, 11),
+        _p(const Color(0xfffdfaf2)),
+      );
     } else {
       c.drawPath(
         Path()
@@ -545,6 +701,7 @@ class BathScenePainter extends CustomPainter {
   final Offset? hand;
   final double soapAngle;
   final List<FoamPatch> patches;
+  final double dryGlow;
   const BathScenePainter({
     required this.foam,
     required this.rinse,
@@ -553,9 +710,15 @@ class BathScenePainter extends CustomPainter {
     this.hand,
     this.soapAngle = 0,
     this.patches = const [],
+    this.dryGlow = 0,
   });
   @override
   void paint(Canvas c, Size size) {
+    const tints = [
+      Color(0xffe5f9ff),
+      Color(0xffffeff7),
+      Color(0xffe8fff6),
+    ];
     for (var n = 0; n < patches.length; n++) {
       final patch = patches[n];
       for (var i = 0; i < 7; i++) {
@@ -575,12 +738,12 @@ class BathScenePainter extends CustomPainter {
         c.drawCircle(
           at,
           r,
-          _p(const Color(0xffe5f9ff).withValues(alpha: opacity)),
+          _p(tints[(n + i) % tints.length].withValues(alpha: opacity)),
         );
         c.drawCircle(
           at,
           r,
-          _p(Colors.white.withValues(alpha: opacity * .8), 1),
+          _p(Colors.white.withValues(alpha: opacity * .82), 1),
         );
         c.drawCircle(
           at - Offset(r * .3, r * .3),
@@ -589,23 +752,43 @@ class BathScenePainter extends CustomPainter {
         );
       }
     }
+    if (dryGlow > 0 && dryGlow < 1) {
+      final puff = Curves.easeOut.transform(dryGlow);
+      for (var i = 0; i < 10; i++) {
+        final ang = i * math.pi / 5 + puff * .4;
+        final dist = size.width * (.22 + puff * .22);
+        final at = Offset(
+          size.width * .5 + math.cos(ang) * dist,
+          size.height * .52 + math.sin(ang) * dist * .78 - puff * 10,
+        );
+        final r = size.width * .022 * (1 - puff * .5);
+        c.drawCircle(
+          at,
+          r,
+          _p(const Color(0xffffe9a3).withValues(alpha: (1 - puff) * .9)),
+        );
+      }
+    }
     if (hand != null) {
-      if (tool == BathTool.soap) {
-        // Turn the soap with the rubbing gesture and emit bubbles at contact.
-        for (var i = 0; i < 9; i++) {
-          final age = (phase * 2 + i / 9) % 1;
-          final angle = i * 2.4 + soapAngle * .3;
+      if (tool == BathTool.soap || tool == BathTool.sponge) {
+        final count = tool == BathTool.sponge ? 12 : 9;
+        // Turn the soap/sponge with the rubbing gesture and emit iridescent bubbles at contact.
+        for (var i = 0; i < count; i++) {
+          final age = (phase * 2 + i / count) % 1;
+          final angle = i * 2.1 + soapAngle * .3;
           final at =
               hand! +
               Offset(
-                math.cos(angle) * size.width * .1 * age,
-                math.sin(angle) * size.height * .04 - age * size.height * .16,
+                math.cos(angle) * size.width * .12 * age,
+                math.sin(angle) * size.height * .04 - age * size.height * .18,
               );
-          final r = size.width * (.012 + age * .018);
+          final r =
+              size.width *
+              ((tool == BathTool.sponge ? .015 : .012) + age * .018);
           c.drawCircle(
             at,
             r,
-            _p(const Color(0xffe6fbff).withValues(alpha: (1 - age) * .65)),
+            _p(tints[i % tints.length].withValues(alpha: (1 - age) * .72)),
           );
           c.drawCircle(
             at - Offset(r * .3, r * .3),
@@ -619,33 +802,70 @@ class BathScenePainter extends CustomPainter {
         c.translate(-size.width * .11, -size.width * .11);
         BathPropPainter(tool).paint(c, Size.square(size.width * .22));
         c.restore();
+      } else if (tool == BathTool.towel) {
+        // Gentle towel breeze arcs + fluffy sparkles around the contact point.
+        final ink = _p(const Color(0xfffff2d4).withValues(alpha: .85), 2);
+        for (var i = 0; i < 6; i++) {
+          final age = (phase * 2.5 + i / 6) % 1;
+          final ang = i * math.pi / 3 + soapAngle * .25;
+          final at =
+              hand! +
+              Offset(
+                math.cos(ang) * size.width * (.07 + age * .11),
+                math.sin(ang) * size.height * (.05 + age * .07),
+              );
+          c.drawCircle(
+            at,
+            size.width * .016 * (1 - age),
+            _p(const Color(0xfffff6d6).withValues(alpha: 1 - age)),
+          );
+          if (i.isEven) {
+            c.drawArc(
+              Rect.fromCenter(
+                center: hand!,
+                width: size.width * (.18 + age * .08),
+                height: size.height * (.12 + age * .06),
+              ),
+              ang,
+              .8,
+              false,
+              ink,
+            );
+          }
+        }
+        c.save();
+        c.translate(hand!.dx, hand!.dy);
+        c.rotate(math.sin(soapAngle) * .28);
+        c.translate(-size.width * .11, -size.width * .11);
+        BathPropPainter(tool).paint(c, Size.square(size.width * .22));
+        c.restore();
       } else {
         // Nozzle follows the finger freely; drops fall only below its position.
         final x = hand!.dx.clamp(0.0, size.width);
         final top = hand!.dy - size.width * .24 * .4;
         final span = size.width * .24;
         final ink = _p(
-          const Color(0xff76cfe5).withValues(alpha: .8),
+          const Color(0xff76cfe5).withValues(alpha: .82),
           size.width * .007,
         );
-        for (var i = 0; i < 18; i++) {
+        for (var i = 0; i < 20; i++) {
           final age = (phase * 4 + i * .137) % 1;
-          final dx = (i % 6 - 2.5) * size.width * .017;
+          final dx = (i % 6 - 2.5) * size.width * .018;
           final y =
               top +
               span * .4 +
               age * (size.height - hand!.dy).clamp(0.0, size.height);
           c.drawLine(
             Offset(x + dx, y),
-            Offset(x + dx, y + size.height * .035),
+            Offset(x + dx, y + size.height * .038),
             ink,
           );
-          if (age > .85) {
+          if (age > .84) {
             c.drawArc(
               Rect.fromCenter(
                 center: Offset(x + dx, size.height * .88),
-                width: size.width * .04,
-                height: size.height * .014,
+                width: size.width * .045,
+                height: size.height * .015,
               ),
               0,
               math.pi,
@@ -670,5 +890,6 @@ class BathScenePainter extends CustomPainter {
       tool != old.tool ||
       soapAngle != old.soapAngle ||
       patches != old.patches ||
-      hand != old.hand;
+      hand != old.hand ||
+      dryGlow != old.dryGlow;
 }

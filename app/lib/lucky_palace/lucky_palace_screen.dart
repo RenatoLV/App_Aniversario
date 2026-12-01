@@ -10,6 +10,7 @@ import 'lucky_demo.dart';
 import 'lucky_responsive_layout.dart';
 import 'lucky_console_controls.dart';
 import 'lucky_machine_audio.dart';
+import '../motion_accents.dart';
 import 'scratch/scratch_screen.dart';
 import 'scratch/scratch_local_repository.dart';
 import 'scratch/scratch_engine.dart';
@@ -1571,15 +1572,37 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
                       onPressed: _activateSpin,
                       enabled: _spinEnabled,
                     ),
-              builder: (context, button) => LuckyCabinetArt(
-                portrait: portrait,
-                integrated: financial,
-
-                frame: frame,
-                onPull: pull,
-                onRelease: release,
-                onLeverTap: start,
-                spinButton: button!,
+              builder: (context, button) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  LuckyCabinetArt(
+                    portrait: portrait,
+                    integrated: financial,
+                    frame: frame,
+                    onPull: pull,
+                    onRelease: release,
+                    onLeverTap: start,
+                    spinButton: button!,
+                  ),
+                  if (presentationActive && visualSettled)
+                    Positioned(
+                      right: size.width * .10,
+                      top: size.height * .16,
+                      width: 64,
+                      height: 68,
+                      child: MotionAccent(
+                        progress:
+                            ((clock.value * LuckyDemoFrame.duration - 3.35) /
+                                    .52)
+                                .clamp(0.0, 1.0),
+                        motif: portrait
+                            ? MotionMotif.glint
+                            : MotionMotif.ribbon,
+                        color: const Color(0xffeac882),
+                        origin: const Alignment(0, .65),
+                      ),
+                    ),
+                ],
               ),
             );
           },

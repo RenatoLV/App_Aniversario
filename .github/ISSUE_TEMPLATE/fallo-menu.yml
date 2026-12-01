@@ -1,0 +1,22 @@
+name: Fallo de menú
+description: Registrar un fallo reproducible en Anivermaru
+body:
+  - type: textarea
+    id: reproducir
+    attributes:
+      label: Cómo reproducirlo
+      description: Indica versión, pantalla, tamaño, escala de texto y pasos.
+    validations:
+      required: true
+  - type: textarea
+    id: observado
+    attributes:
+      label: Qué ocurre
+    validations:
+      required: true
+  - type: textarea
+    id: cierre
+    attributes:
+      label: Cómo darlo por corregido
+    validations:
+      required: true

@@ -1,7 +1,26 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'cat_character.dart';
+import 'motion_accents.dart';
 
 enum ResultTheme { blocks, sweet, wordle, leap }
+
+int _computeResultVariant({
+  required ResultTheme game,
+  required bool victory,
+  required String title,
+  required String detail,
+  required String stat,
+  String? word,
+}) {
+  var hash = 2166136261 ^ game.index;
+  hash = (hash * 16777619) ^ (victory ? 131 : 257);
+  for (final codeUnit in '$title|$detail|$stat|${word ?? ''}'.codeUnits) {
+    hash ^= codeUnit;
+    hash = (hash * 16777619) & 0x7fffffff;
+  }
+  return hash & 0x7fffffff;
+}
 
 /// Game-specific end card, also usable inside the leap game's paused overlay.
 class GameResultCard extends StatelessWidget {
@@ -11,6 +30,7 @@ class GameResultCard extends StatelessWidget {
   final String? word;
   final Widget? objective;
   final VoidCallback onAgain, onHome;
+  final int? variant;
   const GameResultCard({
     super.key,
     required this.game,
@@ -24,15 +44,122 @@ class GameResultCard extends StatelessWidget {
     required this.onHome,
     this.word,
     this.objective,
+    this.variant,
   });
+
+  int get _resolvedVariant =>
+      (variant ??
+              _computeResultVariant(
+                game: game,
+                victory: victory,
+                title: title,
+                detail: detail,
+                stat: stat,
+                word: word,
+              ))
+          .abs();
 
   @override
   Widget build(BuildContext context) {
-    final color = switch (game) {
+    final v = _resolvedVariant % 4;
+    final baseColor = switch (game) {
       ResultTheme.blocks => const Color(0xff6141a8),
       ResultTheme.sweet => const Color(0xffad5183),
       ResultTheme.wordle => const Color(0xff258066),
       ResultTheme.leap => const Color(0xff365f99),
+    };
+    final accentTint = switch (v) {
+      0 => const Color(0xff1f2246),
+      1 => const Color(0xff3c234d),
+      2 => const Color(0xff193c46),
+      _ => const Color(0xff422d26),
+    };
+    final color = Color.lerp(baseColor, accentTint, v == 0 ? 0.0 : .12)!;
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    final motif = switch ((game, v % 3)) {
+      (ResultTheme.blocks, 0) => MotionMotif.glint,
+      (ResultTheme.blocks, 1) => MotionMotif.paw,
+      (ResultTheme.blocks, _) => MotionMotif.ribbon,
+      (ResultTheme.sweet, 0) => MotionMotif.bubble,
+      (ResultTheme.sweet, 1) => MotionMotif.glint,
+      (ResultTheme.sweet, _) => MotionMotif.ribbon,
+      (ResultTheme.wordle, 0) => MotionMotif.ribbon,
+      (ResultTheme.wordle, 1) => MotionMotif.glint,
+      (ResultTheme.wordle, _) => MotionMotif.leaf,
+      (ResultTheme.leap, 0) => MotionMotif.paw,
+      (ResultTheme.leap, 1) => MotionMotif.glint,
+      (ResultTheme.leap, _) => MotionMotif.bubble,
+    };
+    final revealDuration = switch ((game, victory)) {
+      (_, false) => 240,
+      (ResultTheme.blocks, true) => 350,
+      (ResultTheme.sweet, true) => 460,
+      (ResultTheme.wordle, true) => 380,
+      (ResultTheme.leap, true) => 430,
+    };
+    final maruAction = switch ((game, v)) {
+      (ResultTheme.sweet, _) =>
+        v.isEven ? CatAction.blocks : CatAction.collection,
+      (ResultTheme.wordle, _) => v.isEven ? CatAction.notes : CatAction.pack,
+      (ResultTheme.leap, _) => v.isEven ? CatAction.blocks : CatAction.idle,
+      (ResultTheme.blocks, _) => v.isEven ? CatAction.blocks : CatAction.pack,
+    };
+    final ladyAction = switch ((game, v)) {
+      (ResultTheme.sweet, _) => v.isEven ? CatAction.pack : CatAction.blocks,
+      (ResultTheme.wordle, _) =>
+        v.isEven ? CatAction.collection : CatAction.notes,
+      (ResultTheme.leap, _) => v.isEven ? CatAction.collection : CatAction.pack,
+      (ResultTheme.blocks, _) => v.isEven ? CatAction.notes : CatAction.blocks,
+    };
+    final maruTurn = switch (v) {
+      0 => 0.0,
+      1 => 0.22,
+      2 => -0.18,
+      _ => 0.14,
+    };
+    final ladyTurn = switch (v) {
+      0 => 0.0,
+      1 => -0.22,
+      2 => 0.18,
+      _ => -0.14,
+    };
+    final moodLabel = victory
+        ? const [
+            '¡Patitas brillantes!',
+            '¡Súper dúo!',
+            '¡Estrella del rincón!',
+            '¡Pura energía felina!',
+          ][v]
+        : const [
+            '¡Un intento más!',
+            '¡Maru y Lady confían!',
+            '¡Casi casi!',
+            '¡A recargar bigotes!',
+          ][v];
+    final moodIcon = victory
+        ? const [
+            Icons.auto_awesome_rounded,
+            Icons.pets_rounded,
+            Icons.workspace_premium_rounded,
+            Icons.celebration_rounded,
+          ][v]
+        : const [
+            Icons.favorite_border_rounded,
+            Icons.pets_rounded,
+            Icons.bolt_rounded,
+            Icons.coffee_rounded,
+          ][v];
+    final beginAlign = switch (v) {
+      0 => Alignment.topLeft,
+      1 => Alignment.topRight,
+      2 => Alignment.topCenter,
+      _ => Alignment.centerLeft,
+    };
+    final endAlign = switch (v) {
+      0 => Alignment.bottomRight,
+      1 => Alignment.bottomLeft,
+      2 => Alignment.bottomCenter,
+      _ => Alignment.bottomRight,
     };
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 380),
@@ -44,80 +171,147 @@ class GameResultCard extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
+                DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
+                      begin: beginAlign,
+                      end: endAlign,
                       colors: [
                         color,
-                        Color.lerp(color, const Color(0xff1f2246), .45)!,
+                        Color.lerp(color, accentTint, .48)!,
                       ],
                     ),
                   ),
-                  child: Column(
+                  child: Stack(
                     children: [
-                      Text(
-                        title,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 25,
-                          fontWeight: FontWeight.w900,
+                      Positioned.fill(
+                        child: CustomPaint(
+                          painter: _ResultBackdropPainter(
+                            variant: v,
+                            victory: victory,
+                            accent: baseColor,
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      Text(
-                        detail,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: Color(0xfff2e8ff)),
-                      ),
-                      const SizedBox(height: 16),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                        children: [
-                          CatActor(
-                            cat: CatKind.maru,
-                            size: 76,
-                            action: CatAction.blocks,
-                            showLabel: false,
-                            active: victory,
-                            crying: !victory,
-                          ),
-                          Flexible(
-                            child: TweenAnimationBuilder<double>(
-                              tween: Tween(begin: 0, end: 1),
-                              duration: MediaQuery.disableAnimationsOf(context)
-                                  ? Duration.zero
-                                  : Duration(milliseconds: victory ? 420 : 220),
-                              curve: victory
-                                  ? Curves.easeOutBack
-                                  : Curves.easeOutCubic,
-                              builder: (_, t, child) => Transform.scale(
-                                scale:
-                                    (victory ? .8 : .96) +
-                                    t * (victory ? .2 : .04),
-                                child: child,
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
+                        child: Column(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 4,
                               ),
-                              child: _ResultEmblem(
-                                game: game,
-                                word: word,
-                                victory: victory,
-                                color: color,
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: .16),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: .28),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    moodIcon,
+                                    size: 14,
+                                    color: const Color(0xffffe6a3),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Flexible(
+                                    child: Text(
+                                      moodLabel,
+                                      style: const TextStyle(
+                                        color: Color(0xfffff2cf),
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                          ),
-                          CatActor(
-                            cat: CatKind.lady,
-                            size: 76,
-                            action: CatAction.blocks,
-                            showLabel: false,
-                            active: victory,
-                            crying: !victory,
-                          ),
-                        ],
+                            const SizedBox(height: 8),
+                            Text(
+                              title,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 25,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              detail,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: Color(0xfff2e8ff)),
+                            ),
+                            const SizedBox(height: 15),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                              children: [
+                                CatActor(
+                                  cat: CatKind.maru,
+                                  size: 76,
+                                  action: maruAction,
+                                  showLabel: false,
+                                  active: victory,
+                                  munching: victory && v == 2,
+                                  crying: !victory,
+                                  turn: maruTurn,
+                                ),
+                                Flexible(
+                                  child: TweenAnimationBuilder<double>(
+                                    tween: Tween(begin: 0, end: 1),
+                                    duration: reducedMotion
+                                        ? Duration.zero
+                                        : Duration(
+                                            milliseconds: revealDuration,
+                                          ),
+                                    builder: (_, t, child) => Stack(
+                                      clipBehavior: Clip.none,
+                                      children: [
+                                        _reveal(reducedMotion ? 1 : t, child!),
+                                        if (!reducedMotion)
+                                          Positioned.fill(
+                                            child: MotionAccent(
+                                              progress: t,
+                                              motif: victory
+                                                  ? motif
+                                                  : MotionMotif.ring,
+                                              color: victory
+                                                  ? const Color(0xffffe2a0)
+                                                  : const Color(0x88f1dcf4),
+                                              origin: const Alignment(.16, .56),
+                                              variant: _resolvedVariant,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                    child: _ResultEmblem(
+                                      game: game,
+                                      word: word,
+                                      victory: victory,
+                                      color: color,
+                                      variant: v,
+                                    ),
+                                  ),
+                                ),
+                                CatActor(
+                                  cat: CatKind.lady,
+                                  size: 76,
+                                  action: ladyAction,
+                                  showLabel: false,
+                                  active: victory || v == 3,
+                                  munching: victory && v == 1,
+                                  crying: !victory && v != 3,
+                                  turn: ladyTurn,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -126,15 +320,39 @@ class GameResultCard extends StatelessWidget {
                   padding: const EdgeInsets.all(20),
                   child: Column(
                     children: [
-                      Text(
-                        stat,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: color,
-                          fontSize: 22,
-                          fontWeight: FontWeight.w900,
+                      if (v.isOdd)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: color.withValues(alpha: .1),
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color: color.withValues(alpha: .22),
+                            ),
+                          ),
+                          child: Text(
+                            stat,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: color,
+                              fontSize: 21,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        )
+                      else
+                        Text(
+                          stat,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: color,
+                            fontSize: 22,
+                            fontWeight: FontWeight.w900,
+                          ),
                         ),
-                      ),
                       const SizedBox(height: 9),
                       if (objective != null) ...[
                         objective!,
@@ -180,6 +398,34 @@ class GameResultCard extends StatelessWidget {
       ),
     );
   }
+
+  Widget _reveal(double t, Widget emblem) {
+    final remaining = 1 - Curves.easeOutCubic.transform(t);
+    if (!victory) {
+      return Opacity(opacity: 1 - remaining * .35, child: emblem);
+    }
+    return switch (game) {
+      ResultTheme.blocks => Transform.translate(
+        offset: Offset(0, -12 * remaining),
+        child: Transform.scale(scale: 1 - .16 * remaining, child: emblem),
+      ),
+      ResultTheme.sweet => Transform.rotate(
+        angle: -.2 * remaining,
+        child: Transform.scale(
+          scale: .68 + .32 * Curves.easeOutBack.transform(t),
+          child: emblem,
+        ),
+      ),
+      ResultTheme.wordle => Transform.translate(
+        offset: Offset(-12 * remaining, 0),
+        child: Opacity(opacity: 1 - .7 * remaining, child: emblem),
+      ),
+      ResultTheme.leap => Transform.translate(
+        offset: Offset(0, 20 * (1 - Curves.easeOutBack.transform(t))),
+        child: emblem,
+      ),
+    };
+  }
 }
 
 class _ResultEmblem extends StatelessWidget {
@@ -187,16 +433,31 @@ class _ResultEmblem extends StatelessWidget {
   final String? word;
   final Color color;
   final bool victory;
+  final int variant;
   const _ResultEmblem({
     required this.game,
     required this.word,
     required this.color,
     required this.victory,
+    required this.variant,
   });
   @override
   Widget build(BuildContext context) {
     if (game == ResultTheme.wordle) {
       final answer = word ?? 'GATOS';
+      final roundRadius = variant == 1 ? 10.0 : (variant == 3 ? 4.0 : 6.0);
+      final tileBg = victory
+          ? switch (variant) {
+              1 => const Color(0xff2d8267),
+              2 => const Color(0xff357359),
+              3 => const Color(0xff226d5c),
+              _ => const Color(0xff327659),
+            }
+          : switch (variant) {
+              1 => const Color(0xff5b4a70),
+              2 => const Color(0xff6b4d63),
+              _ => const Color(0xff62506c),
+            };
       return Semantics(
         label: 'Palabra: $answer',
         excludeSemantics: true,
@@ -205,32 +466,42 @@ class _ResultEmblem extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              for (final letter in answer.split(''))
+              for (var i = 0; i < answer.length; i++)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 1.5),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: victory
-                          ? const Color(0xff327659)
-                          : const Color(0xff62506c),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(
-                        color: victory
-                            ? const Color(0xff9ee2bc)
-                            : const Color(0xffead9ef),
+                  child: Transform.rotate(
+                    angle: variant == 2 ? (i.isEven ? -.045 : .045) : 0,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: tileBg,
+                        borderRadius: BorderRadius.circular(roundRadius),
+                        border: Border.all(
+                          color: victory
+                              ? const Color(0xff9ee2bc)
+                              : const Color(0xffead9ef),
+                        ),
+                        boxShadow: variant == 3
+                            ? const [
+                                BoxShadow(
+                                  color: Color(0x33000000),
+                                  blurRadius: 4,
+                                  offset: Offset(0, 2),
+                                ),
+                              ]
+                            : null,
                       ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 5,
-                        horizontal: 6,
-                      ),
-                      child: Text(
-                        letter,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w900,
-                          fontSize: 19,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 5,
+                          horizontal: 6,
+                        ),
+                        child: Text(
+                          answer[i],
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w900,
+                            fontSize: 19,
+                          ),
                         ),
                       ),
                     ),
@@ -242,6 +513,18 @@ class _ResultEmblem extends StatelessWidget {
       );
     }
     if (game == ResultTheme.blocks) {
+      final darkCells = switch (variant) {
+        1 => const {0, 2, 6, 8},
+        2 => const {1, 3, 5, 7},
+        3 => const {0, 4, 8},
+        _ => const {2, 5},
+      };
+      final centerIcon = switch (variant) {
+        1 => Icons.star_rounded,
+        2 => Icons.auto_awesome_rounded,
+        3 => Icons.favorite_rounded,
+        _ => Icons.pets,
+      };
       return SizedBox(
         width: 80,
         height: 80,
@@ -254,15 +537,17 @@ class _ResultEmblem extends StatelessWidget {
             for (var i = 0; i < 9; i++)
               Container(
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(5),
+                  borderRadius: BorderRadius.circular(variant == 1 ? 8 : 5),
                   gradient: LinearGradient(
-                    colors: i == 2 || i == 5
+                    colors: darkCells.contains(i)
                         ? [const Color(0xff756090), const Color(0xff44355b)]
+                        : variant == 2
+                        ? [const Color(0xff9cf2d6), const Color(0xff4fc4a6)]
                         : [const Color(0xffffdc7f), const Color(0xffefa457)],
                   ),
                 ),
                 child: i == 4
-                    ? const Icon(Icons.pets, size: 19, color: Colors.white)
+                    ? Icon(centerIcon, size: 19, color: Colors.white)
                     : null,
               ),
           ],
@@ -270,24 +555,55 @@ class _ResultEmblem extends StatelessWidget {
       );
     }
     if (game == ResultTheme.sweet) {
-      return const SizedBox(
+      return SizedBox(
         width: 80,
         height: 90,
-        child: CustomPaint(painter: _SweetEmblem()),
+        child: CustomPaint(painter: _SweetEmblem(variant: variant)),
       );
     }
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: .13),
-        borderRadius: BorderRadius.circular(25),
-      ),
-      child: Icon(
-        game == ResultTheme.sweet
-            ? Icons.catching_pokemon
-            : Icons.rocket_launch,
-        size: 48,
-        color: const Color(0xffffdd8c),
+    final leapIcon = victory
+        ? switch (variant) {
+            1 => Icons.stars_rounded,
+            2 => Icons.cloud_done_rounded,
+            3 => Icons.workspace_premium_rounded,
+            _ => Icons.rocket_launch_rounded,
+          }
+        : switch (variant) {
+            1 => Icons.cloud_queue_rounded,
+            2 => Icons.terrain_rounded,
+            3 => Icons.auto_awesome_rounded,
+            _ => Icons.rocket_launch_rounded,
+          };
+    final badgeShape = variant == 1 ? BoxShape.circle : BoxShape.rectangle;
+    return Transform.rotate(
+      angle: variant == 3 ? -.08 : 0,
+      child: Container(
+        padding: const EdgeInsets.all(13),
+        decoration: BoxDecoration(
+          shape: badgeShape,
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Colors.white.withValues(alpha: .22),
+              Colors.white.withValues(alpha: .09),
+            ],
+          ),
+          borderRadius: badgeShape == BoxShape.circle
+              ? null
+              : BorderRadius.circular(variant == 2 ? 16 : 25),
+          border: Border.all(
+            color: const Color(0xffffe29e).withValues(alpha: .42),
+            width: 1.5,
+          ),
+        ),
+        child: Icon(
+          leapIcon,
+          size: 46,
+          color: variant == 2
+              ? const Color(0xffbdeeff)
+              : const Color(0xffffdd8c),
+        ),
       ),
     );
   }
@@ -304,6 +620,7 @@ Future<bool?> showGameResult(
   required String again,
   String? word,
   Widget? objective,
+  int? variant,
 }) => showDialog<bool>(
   context: context,
   barrierDismissible: false,
@@ -322,6 +639,7 @@ Future<bool?> showGameResult(
         again: again,
         word: word,
         objective: objective,
+        variant: variant,
         onAgain: () => Navigator.pop(context, true),
         onHome: () => Navigator.pop(context, false),
       ),
@@ -329,16 +647,192 @@ Future<bool?> showGameResult(
   ),
 );
 
+class _ResultBackdropPainter extends CustomPainter {
+  final int variant;
+  final bool victory;
+  final Color accent;
+  const _ResultBackdropPainter({
+    required this.variant,
+    required this.victory,
+    required this.accent,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final softWhite = Paint()..color = Colors.white.withValues(alpha: .09);
+    final sparkleGold = Paint()
+      ..color = (victory ? const Color(0xffffe599) : const Color(0xffdce9ff))
+          .withValues(alpha: .24);
+    final ringPaint = Paint()
+      ..color = Colors.white.withValues(alpha: .11)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4;
+
+    // Soft radial highlight shifted per variant.
+    final center = switch (variant) {
+      1 => Offset(size.width * .18, size.height * .26),
+      2 => Offset(size.width * .82, size.height * .22),
+      3 => Offset(size.width * .5, size.height * .15),
+      _ => Offset(size.width * .5, size.height * .55),
+    };
+    canvas.drawCircle(
+      center,
+      size.width * .36,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            Colors.white.withValues(alpha: .14),
+            accent.withValues(alpha: 0),
+          ],
+        ).createShader(Rect.fromCircle(center: center, radius: size.width * .36)),
+    );
+
+    if (variant == 0) {
+      // Constelacion estelar
+      final stars = [
+        Offset(size.width * .12, size.height * .24),
+        Offset(size.width * .88, size.height * .26),
+        Offset(size.width * .16, size.height * .78),
+        Offset(size.width * .84, size.height * .76),
+        Offset(size.width * .5, size.height * .12),
+      ];
+      for (var i = 0; i < stars.length; i++) {
+        _drawStar(canvas, stars[i], 4.0 + (i % 2) * 2.5, sparkleGold);
+      }
+      canvas.drawCircle(Offset(size.width * .5, size.height * .56), 54, ringPaint);
+    } else if (variant == 1) {
+      // Huellitas de patitas diagonales
+      final paws = [
+        Offset(size.width * .13, size.height * .28),
+        Offset(size.width * .86, size.height * .22),
+        Offset(size.width * .18, size.height * .78),
+        Offset(size.width * .82, size.height * .78),
+      ];
+      for (var i = 0; i < paws.length; i++) {
+        _drawMiniPaw(canvas, paws[i], i.isEven ? -.32 : .32, softWhite);
+      }
+    } else if (variant == 2) {
+      // Serpentinas / gotitas suaves
+      final ribbonPaint = Paint()
+        ..color = Colors.white.withValues(alpha: .13)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2
+        ..strokeCap = StrokeCap.round;
+      canvas.drawPath(
+        Path()
+          ..moveTo(size.width * .06, size.height * .22)
+          ..quadraticBezierTo(
+            size.width * .18,
+            size.height * .12,
+            size.width * .28,
+            size.height * .26,
+          ),
+        ribbonPaint,
+      );
+      canvas.drawPath(
+        Path()
+          ..moveTo(size.width * .72, size.height * .24)
+          ..quadraticBezierTo(
+            size.width * .84,
+            size.height * .11,
+            size.width * .94,
+            size.height * .25,
+          ),
+        ribbonPaint,
+      );
+      for (var i = 0; i < 6; i++) {
+        final angle = i * math.pi / 3;
+        canvas.drawCircle(
+          Offset(
+            size.width * .5 + math.cos(angle) * (size.width * .36),
+            size.height * .55 + math.sin(angle) * (size.height * .28),
+          ),
+          3 + (i % 2) * 1.5,
+          sparkleGold,
+        );
+      }
+    } else {
+      // Aura prismatica y rombos
+      for (var r = 34.0; r <= 78.0; r += 22.0) {
+        canvas.drawCircle(Offset(size.width * .5, size.height * .58), r, ringPaint);
+      }
+      final diamonds = [
+        Offset(size.width * .14, size.height * .32),
+        Offset(size.width * .86, size.height * .32),
+        Offset(size.width * .22, size.height * .76),
+        Offset(size.width * .78, size.height * .76),
+      ];
+      for (final d in diamonds) {
+        canvas.drawPath(
+          Path()
+            ..moveTo(d.dx, d.dy - 6)
+            ..lineTo(d.dx + 5, d.dy)
+            ..lineTo(d.dx, d.dy + 6)
+            ..lineTo(d.dx - 5, d.dy)
+            ..close(),
+          sparkleGold,
+        );
+      }
+    }
+  }
+
+  void _drawStar(Canvas canvas, Offset at, double r, Paint paint) {
+    final p = Path()
+      ..moveTo(at.dx, at.dy - r)
+      ..lineTo(at.dx + r * .35, at.dy - r * .35)
+      ..lineTo(at.dx + r, at.dy)
+      ..lineTo(at.dx + r * .35, at.dy + r * .35)
+      ..lineTo(at.dx, at.dy + r)
+      ..lineTo(at.dx - r * .35, at.dy + r * .35)
+      ..lineTo(at.dx - r, at.dy)
+      ..lineTo(at.dx - r * .35, at.dy - r * .35)
+      ..close();
+    canvas.drawPath(p, paint);
+  }
+
+  void _drawMiniPaw(Canvas canvas, Offset at, double angle, Paint paint) {
+    canvas.save();
+    canvas.translate(at.dx, at.dy);
+    canvas.rotate(angle);
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset.zero, width: 11, height: 9),
+      paint,
+    );
+    for (final toe in const [
+      Offset(-6.5, -7),
+      Offset(-2.2, -9),
+      Offset(2.2, -9),
+      Offset(6.5, -7),
+    ]) {
+      canvas.drawCircle(toe, 2.3, paint);
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_ResultBackdropPainter old) =>
+      old.variant != variant || old.victory != victory || old.accent != accent;
+}
+
 class _SweetEmblem extends CustomPainter {
-  const _SweetEmblem();
+  final int variant;
+  const _SweetEmblem({this.variant = 0});
   @override
   void paint(Canvas c, Size size) {
     c.save();
     c.scale(size.width / 80, size.height / 90);
     final ink = Paint();
+    final bagColor = switch (variant) {
+      1 => const Color(0xff9dd2ee),
+      2 => const Color(0xfff1a4c6),
+      3 => const Color(0xffa7d9b0),
+      _ => const Color(0xffce90d9),
+    };
+    final bagInner = Color.lerp(bagColor, Colors.white, .45)!;
+    final bagDark = Color.lerp(bagColor, const Color(0xff422959), .32)!;
     c.drawOval(
       const Rect.fromLTWH(2, 7, 30, 22),
-      ink..color = const Color(0xffffb764),
+      ink..color = variant == 2 ? const Color(0xffff9a76) : const Color(0xffffb764),
     );
     c.drawPath(
       Path()
@@ -354,14 +848,14 @@ class _SweetEmblem extends CustomPainter {
         const Rect.fromLTWH(15, 40, 46, 43),
         const Radius.circular(13),
       ),
-      ink..color = const Color(0xffce90d9),
+      ink..color = bagColor,
     );
     c.drawRRect(
       RRect.fromRectAndRadius(
         const Rect.fromLTWH(20, 44, 35, 27),
         const Radius.circular(9),
       ),
-      ink..color = const Color(0xffeec5f3),
+      ink..color = bagInner,
     );
     c.drawPath(
       Path()
@@ -370,7 +864,7 @@ class _SweetEmblem extends CustomPainter {
         ..quadraticBezierTo(38, 71, 45, 65)
         ..quadraticBezierTo(50, 59, 40, 46)
         ..close(),
-      ink..color = const Color(0xffa85cbd),
+      ink..color = bagDark,
     );
     for (final at in [
       const Offset(28, 51),
@@ -381,13 +875,16 @@ class _SweetEmblem extends CustomPainter {
       c.drawCircle(at, 2.5, ink);
     }
     c.translate(59, 18);
-    c.rotate(.3);
+    c.rotate(variant.isEven ? .3 : -.25);
     c.drawRRect(
       RRect.fromRectAndRadius(
         const Rect.fromLTWH(-6, -13, 12, 39),
         const Radius.circular(4),
       ),
-      ink..color = const Color(0xffff94b4),
+      ink
+        ..color = variant == 1
+            ? const Color(0xff84d8d8)
+            : const Color(0xffff94b4),
     );
     c.drawRect(
       const Rect.fromLTWH(-5, 5, 10, 6),
@@ -404,5 +901,6 @@ class _SweetEmblem extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_SweetEmblem oldDelegate) => false;
+  bool shouldRepaint(_SweetEmblem oldDelegate) =>
+      oldDelegate.variant != variant;
 }

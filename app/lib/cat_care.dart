@@ -524,6 +524,45 @@ CatClothing? clothingById(String? id) {
   return null;
 }
 
+/// Concise Chilean Spanish description shown in the wardrobe item inspector.
+String clothingDescription(CatClothing item) {
+  const byId = <String, String>{
+    'casino_starlight': 'Brillo nocturno de Lucky Palace para miradas estelares.',
+    'casino_love': 'Medallón especial ganado en los premios de Lucky Palace.',
+    'casino_confetti': 'Traje festivo exclusivo de las noches de Lucky Palace.',
+    'casino_charm': 'Amuleto brillante de la suerte exclusivo de Lucky Palace.',
+    'casino_suit': 'Conjunto real de gala de Lucky Palace.',
+    'casino_crown': 'Corona dorada de campeón obtenida en Lucky Palace.',
+    'collar_heart': 'Collar tierno con dije de corazón para todo el día.',
+    'collar_bell': 'Suena suavecito con cada pasito por La casita.',
+    'bandana': 'Pañuelo clásico rojo para tardes llenas de energía.',
+    'beanie': 'Tejido suave y abrigador para orejitas cómodas.',
+    'explorer': 'Ideal para buscar tesoros y aventuras por el patio.',
+    'glasses': 'Diseño redondo clásico con aire curioso y estudioso.',
+    'shirt_stripes': 'Estilo marinero fresco para días soleados.',
+    'shirt_star': 'Cómoda y tierna, con una estrella luminosa al centro.',
+    'shirt_hoodie': 'Polerón suave con bolsillo delantero muy acogedor.',
+    'shirt_honey': 'Rayitas dulces inspiradas en abejitas trabajadoras.',
+    'shirt_dragon': 'Polerón divertido con capucha de escamas suaves.',
+    'shirt_galaxy': 'Tonos cósmicos con destellos de nebulosa.',
+    'crown': 'Corona dorada digna de la realeza de nuestro rincón.',
+    'wizard': 'Sombrero puntiagudo con chispas de magia gatuna.',
+    'halo': 'Aro dorado luminoso que flota sobre la cabeza.',
+    'astronaut': 'Casco espacial listo para explorar nuevas galaxias.',
+    'frog': 'Gorrito suave y simpático con ojitos de ranita.',
+    'glasses_rainbow': 'Cristales coloridos que alegran cualquier paseo.',
+    'glasses_cyber': 'Visor futurista con brillo neón lavanda.',
+  };
+  final exact = byId[item.id];
+  if (exact != null) return exact;
+  return switch (item.slot) {
+    ClothingSlot.neck => 'Accesorio cómodo para lucir en el cuello.',
+    ClothingSlot.head => 'Detalle ligero pensado para acomodarse entre orejas.',
+    ClothingSlot.eyes => 'Lentes livianos con mucho estilo felino.',
+    ClothingSlot.body => 'Prenda suave y cómoda, ideal para cualquier aventura.',
+  };
+}
+
 @immutable
 class CatOutfit {
   final String? neck, head, eyes, body;
@@ -782,6 +821,22 @@ class CatCare extends ChangeNotifier {
       item.slot,
       p.outfit.at(item.slot) == item.id ? null : item.id,
     );
+    await _changed();
+  }
+
+  /// Atomically applies a validated outfit composed only of owned items or nulls.
+  Future<void> applyOutfit(CatKind cat, CatOutfit outfit) async {
+    var validated = const CatOutfit();
+    for (final slot in ClothingSlot.values) {
+      final id = outfit.at(slot);
+      if (id == null) continue;
+      final item = clothingById(id);
+      if (item != null && item.slot == slot && ownsClothing(item)) {
+        validated = validated.withItem(slot, id);
+      }
+    }
+    if (_profiles[cat]!.outfit == validated) return;
+    _profiles[cat]!.outfit = validated;
     await _changed();
   }
 

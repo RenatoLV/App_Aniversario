@@ -12,12 +12,24 @@ void main() {
       'Inicio de sesión cancelado.',
     );
   });
-  test('Firebase authentication exposes the actionable error code', () {
+  test('Firebase authentication shows a player-facing message', () {
     expect(
       Backend.loginErrorMessage(
         FirebaseAuthException(code: 'invalid-credential'),
       ),
-      contains('invalid-credential'),
+      'No pudimos completar el acceso.',
+    );
+  });
+  test('Offline and unknown errors never disclose provider details', () {
+    expect(
+      Backend.loginErrorMessage(
+        FirebaseAuthException(code: 'network-request-failed'),
+      ),
+      'No hay conexión ahora mismo',
+    );
+    expect(
+      Backend.loginErrorMessage(StateError('internal transport detail')),
+      'No pudimos completar el acceso.',
     );
   });
   test(
@@ -26,7 +38,7 @@ void main() {
       final message = Backend.loginErrorMessage(
         FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied'),
       );
-      expect(message, contains('cloud_firestore: permission-denied'));
+      expect(message, 'Tu cuenta no tiene permiso para esta acción.');
       expect(message, isNot(contains('Google esté habilitado')));
     },
   );

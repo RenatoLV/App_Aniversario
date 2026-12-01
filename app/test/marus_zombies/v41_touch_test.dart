@@ -231,7 +231,7 @@ void main() {
       await t.pump();
       await t.pump(const Duration(milliseconds: 30));
       final checkpoint = p.resume()!.toJson();
-      await t.tapAt(point(t, 5.5));
+      await t.tapAt(point(t, .25));
       await t.pump();
       expect(p.resume()!.toJson(), checkpoint);
       expect(s.catnip, balance);

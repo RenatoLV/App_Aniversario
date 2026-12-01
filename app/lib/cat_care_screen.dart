@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'cat_character.dart';
-import 'cat_clothing.dart';
 import 'store.dart';
 import 'game_audio.dart';
 import 'audio_settings_panel.dart';
@@ -12,6 +11,8 @@ import 'bath_foam.dart';
 import 'house_day_cycle.dart';
 import 'cat_bedroom.dart';
 import 'care_space_art.dart';
+import 'motion_accents.dart';
+import 'wardrobe_studio.dart';
 
 enum _CareRoom { food, bath, wardrobe, bedroom }
 
@@ -34,10 +35,12 @@ class _CatCareScreenState extends State<CatCareScreen>
   late CatKind _cat = widget.initialCat;
   _CareRoom _room = _CareRoom.food;
   CatFood _food = CatFood.kibble;
+  FeedingStyle _feedingStyle = FeedingStyle.bowl;
   bool _busy = false;
   String _message = 'Un ratito de cariño para tus compañeros';
-  late final AnimationController _action, _dress;
+  late final AnimationController _action, _dress, _bathGlow;
   final _stageKey = GlobalKey();
+  final _wardrobeStageKey = GlobalKey();
   CatOutfit? _previousOutfit;
   double _scrub = 0;
   double _rinse = 0;
@@ -52,12 +55,15 @@ class _CatCareScreenState extends State<CatCareScreen>
   late final Timer _needsRefresh;
   Offset? _lastScrub;
 
-  // Interactive 360° wardrobe turntable and real-time stage try-on state.
+  // Interactive 360° wardrobe turntable and real-time fitting-room state.
+  _CareRoom _lastHouseRoom = _CareRoom.food;
   double _wardrobeTurn = 0;
-  ClothingSlot? _wardrobeFilter;
+  WardrobeCategory _wardrobeCategory = WardrobeCategory.allClothes;
   bool _onlyOwnedFilter = false;
   final Map<CatKind, CatOutfit> _liveTryOutfits = {};
+  final Map<CatKind, CatOutfit> _wardrobeBaseline = {};
   CatClothing? _liveTryItem;
+  CatClothing? _selectedWardrobeItem;
 
   CatCare get care => widget.store.catCare;
   String get name => _cat == CatKind.maru ? 'Maru' : 'Lady';
@@ -65,36 +71,256 @@ class _CatCareScreenState extends State<CatCareScreen>
   CatOutfit _displayedWardrobeOutfit(CatKind cat) =>
       _liveTryOutfits[cat] ?? care.outfit(cat);
 
-  void _tryOnStage(CatClothing item, [CatKind? target]) {
+  bool _hasUnsavedTrial(CatKind cat) {
+    final preview = _liveTryOutfits[cat];
+    if (preview == null) return false;
+    final saved = care.outfit(cat);
+    for (final slot in ClothingSlot.values) {
+      final id = preview.at(slot);
+      if (id != null && id != saved.at(slot)) {
+        final item = clothingById(id);
+        if (item != null && !care.ownsClothing(item)) return true;
+      }
+    }
+    return false;
+  }
+
+  bool _hasPendingWardrobeChanges(CatKind cat) {
+    final base = _wardrobeBaseline[cat];
+    if (base != null && base != care.outfit(cat)) return true;
+    return _hasUnsavedTrial(cat);
+  }
+
+  CatClothing? _initialSelectedFor(CatKind cat) {
+    final current = care.outfit(cat);
+    for (final slot in ClothingSlot.values) {
+      final item = clothingById(current.at(slot));
+      if (item != null) return item;
+    }
+    return null;
+  }
+
+  void _openWardrobe() {
     setState(() {
-      _cat = target ?? _cat;
-      final base = _liveTryOutfits[_cat] ?? care.outfit(_cat);
-      final alreadyTrying =
-          base.at(item.slot) == item.id && _liveTryItem?.id == item.id;
-      if (alreadyTrying) {
-        _liveTryOutfits.remove(_cat);
-        _liveTryItem = null;
-        _message = 'Volviste al conjunto guardado de $name.';
+      if (_room != _CareRoom.wardrobe) {
+        _lastHouseRoom = _room;
+      }
+      _room = _CareRoom.wardrobe;
+      _dress.reset();
+      _hand = null;
+      _lastWaterTick = null;
+      _action.stop();
+      _wardrobeTurn = 0;
+      _liveTryOutfits.clear();
+      _liveTryItem = null;
+      for (final kind in CatKind.values) {
+        _wardrobeBaseline[kind] = care.outfit(kind);
+      }
+      _selectedWardrobeItem = _initialSelectedFor(_cat);
+      _message =
+          'Combina prendas y desliza sobre $name para girarlo en 360°.';
+    });
+  }
+
+  void _exitWardrobe() {
+    setState(() {
+      _room = _lastHouseRoom == _CareRoom.wardrobe
+          ? _CareRoom.food
+          : _lastHouseRoom;
+      _dress.reset();
+      _wardrobeTurn = 0;
+      _liveTryOutfits.clear();
+      _liveTryItem = null;
+      _selectedWardrobeItem = null;
+      if (_room == _CareRoom.bath) {
+        _action.repeat();
       } else {
-        _previousOutfit = _displayedWardrobeOutfit(_cat);
+        _action.stop();
+      }
+      _message = switch (_room) {
+        _CareRoom.food => 'Elige su comida o arrástrala hasta $name',
+        _CareRoom.bath => 'Jabón para hacer espuma, regadera para enjuagar',
+        _CareRoom.bedroom =>
+          'Su camita, sus colores y una carta favorita en la pared.',
+        _CareRoom.wardrobe => '',
+      };
+    });
+  }
+
+  Future<void> _onTapWardrobeItem(CatClothing item) async {
+    _previousOutfit = _displayedWardrobeOutfit(_cat);
+    if (care.ownsClothing(item)) {
+      final existingTry = _liveTryOutfits[_cat];
+      setState(() {
+        _selectedWardrobeItem = item;
+        if (existingTry != null && existingTry.at(item.slot) != null) {
+          _liveTryOutfits[_cat] = existingTry.withItem(
+            item.slot,
+            care.outfit(_cat).at(item.slot) == item.id ? null : item.id,
+          );
+          if (_liveTryItem?.slot == item.slot) _liveTryItem = null;
+        }
+      });
+      _animateDressing();
+      await care.equip(_cat, item);
+      if (mounted) {
+        GameAudio.instance.play(GameSfx.kitten);
+        final equipped = care.outfit(_cat).at(item.slot) == item.id;
+        setState(() {
+          _message = equipped
+              ? '${item.name} equipada en $name.'
+              : '${item.name} guardada en el armario.';
+        });
+      }
+      return;
+    }
+
+    // Unowned item: immediately show live preview without altering ownership or coins.
+    setState(() {
+      _selectedWardrobeItem = item;
+      final base = _liveTryOutfits[_cat] ?? care.outfit(_cat);
+      final alreadyTrying = base.at(item.slot) == item.id;
+      if (alreadyTrying) {
+        _liveTryOutfits[_cat] = base.withItem(
+          item.slot,
+          care.outfit(_cat).at(item.slot),
+        );
+        if (_liveTryItem?.id == item.id) _liveTryItem = null;
+        if (!_hasUnsavedTrial(_cat)) _liveTryOutfits.remove(_cat);
+        _message = 'Quitaste la vista previa de ${item.name}.';
+      } else {
         _liveTryOutfits[_cat] = base.withItem(item.slot, item.id);
         _liveTryItem = item;
-        _animateDressing();
         _message = item.casinoExclusive
-            ? 'Probando ${item.name} en vivo · Gira a $name para verlo desde todos los ángulos.'
-            : 'Probando ${item.name} en vivo (${item.price} 🪙) · Gira a $name en la tarima.';
+            ? 'Probando ${item.name} en vivo · Exclusiva de Premios de Lucky Palace.'
+            : 'Probando ${item.name} en vivo (${item.price} monedas).';
       }
     });
-    _showStage();
+    _animateDressing();
+  }
+
+  Future<void> _buySingleWardrobeItem(CatClothing item) async {
+    if (item.casinoExclusive || care.ownsClothing(item)) return;
+    if (widget.store.coins < item.price) {
+      setState(() {
+        _message =
+            'Te faltan ${item.price - widget.store.coins} monedas para ${item.name}.';
+      });
+      return;
+    }
+    final target = _cat;
+    if (!await widget.store.buyCatClothing(item) || !mounted) return;
+    _previousOutfit = _displayedWardrobeOutfit(target);
+    setState(() {
+      final preview = _liveTryOutfits[target];
+      if (preview != null) {
+        _liveTryOutfits[target] = preview.withItem(item.slot, item.id);
+      }
+      if (_liveTryItem?.id == item.id) _liveTryItem = null;
+      if (!_hasUnsavedTrial(target)) _liveTryOutfits.remove(target);
+      _selectedWardrobeItem = item;
+    });
+    _animateDressing();
+    await care.equip(target, item);
+    if (mounted) {
+      GameAudio.instance.play(GameSfx.kitten);
+      setState(() {
+        _wardrobeBaseline[target] = care.outfit(target);
+        _message = '¡Compraste y equipaste ${item.name} en $name!';
+      });
+    }
   }
 
   void _clearStageTry() {
     setState(() {
-      _liveTryOutfits.clear();
+      final selected = _selectedWardrobeItem;
+      final preview = _liveTryOutfits[_cat];
+      if (selected != null &&
+          !care.ownsClothing(selected) &&
+          preview != null &&
+          preview.at(selected.slot) == selected.id) {
+        _liveTryOutfits[_cat] = preview.withItem(
+          selected.slot,
+          care.outfit(_cat).at(selected.slot),
+        );
+        if (_liveTryItem?.id == selected.id) _liveTryItem = null;
+        if (!_hasUnsavedTrial(_cat)) _liveTryOutfits.remove(_cat);
+      } else {
+        _liveTryOutfits.remove(_cat);
+        _liveTryItem = null;
+      }
+      _message = 'Volviste al equipamiento anterior de $name.';
+    });
+    _animateDressing();
+  }
+
+  Future<void> _applyWardrobeChanges() async {
+    final target = _cat;
+    final preview = _liveTryOutfits[target];
+    if (preview != null) {
+      final toBuy = <CatClothing>[];
+      for (final slot in ClothingSlot.values) {
+        final id = preview.at(slot);
+        if (id == null || id == care.outfit(target).at(slot)) continue;
+        final item = clothingById(id);
+        if (item == null || care.ownsClothing(item)) continue;
+        if (item.casinoExclusive) {
+          setState(() {
+            _message =
+                '${item.name} es exclusiva de Lucky Palace: quítala o gánala primero.';
+          });
+          return;
+        }
+        toBuy.add(item);
+      }
+      final totalCost = toBuy.fold<int>(0, (sum, e) => sum + e.price);
+      if (totalCost > widget.store.coins) {
+        setState(() {
+          _message =
+              'Te faltan ${totalCost - widget.store.coins} monedas para aplicar la prueba.';
+        });
+        return;
+      }
+      for (final item in toBuy) {
+        if (!await widget.store.buyCatClothing(item) || !mounted) return;
+      }
+      var nextOutfit = care.outfit(target);
+      for (final slot in ClothingSlot.values) {
+        final id = preview.at(slot);
+        final item = clothingById(id);
+        if (id == null) {
+          nextOutfit = nextOutfit.withItem(slot, null);
+        } else if (item != null && care.ownsClothing(item)) {
+          nextOutfit = nextOutfit.withItem(slot, id);
+        }
+      }
+      await care.applyOutfit(target, nextOutfit);
+    }
+    if (!mounted) return;
+    _previousOutfit = _displayedWardrobeOutfit(target);
+    setState(() {
+      _liveTryOutfits.remove(target);
+      _liveTryItem = null;
+      _wardrobeBaseline[target] = care.outfit(target);
+      _message = '¡Conjunto aplicado a $name!';
+    });
+    _animateDressing();
+    GameAudio.instance.play(GameSfx.kitten);
+  }
+
+  Future<void> _resetWardrobeChanges() async {
+    final target = _cat;
+    final baseline = _wardrobeBaseline[target] ?? care.outfit(target);
+    _previousOutfit = _displayedWardrobeOutfit(target);
+    setState(() {
+      _liveTryOutfits.remove(target);
       _liveTryItem = null;
       _wardrobeTurn = 0;
-      _message = 'Conjunto guardado de $name.';
+      _selectedWardrobeItem = _initialSelectedFor(target);
+      _message = 'Se restableció la configuración anterior de $name.';
     });
+    await care.applyOutfit(target, baseline);
+    if (mounted) _animateDressing();
   }
 
   void _animateDressing() {
@@ -130,6 +356,10 @@ class _CatCareScreenState extends State<CatCareScreen>
       vsync: this,
       duration: const Duration(milliseconds: 650),
     );
+    _bathGlow = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 780),
+    );
     _action.addListener(() {
       final stamp = _action.lastElapsedDuration ?? Duration.zero;
       final previous = _lastWaterTick;
@@ -153,6 +383,7 @@ class _CatCareScreenState extends State<CatCareScreen>
   void dispose() {
     _action.dispose();
     _dress.dispose();
+    _bathGlow.dispose();
     _needsRefresh.cancel();
     super.dispose();
   }
@@ -164,7 +395,11 @@ class _CatCareScreenState extends State<CatCareScreen>
       _busy = true;
       _food = meal;
       _fridgeOpen = false;
-      _message = '$name: ${meal.reaction}';
+      _message = switch (_feedingStyle) {
+        FeedingStyle.hand => '$name disfruta ${meal.label.toLowerCase()} de tu manito',
+        FeedingStyle.toss => '¡$name atrapa ${meal.label.toLowerCase()} en el aire!',
+        FeedingStyle.bowl => '$name: ${meal.reaction}',
+      };
     });
     if (!await care.feedFromStock(target, meal)) {
       if (mounted) {
@@ -212,6 +447,9 @@ class _CatCareScreenState extends State<CatCareScreen>
         _hand = null;
         _message = '¡$name quedó limpio y esponjoso!';
       });
+      if (!MediaQuery.disableAnimationsOf(context)) {
+        _bathGlow.forward(from: 0);
+      }
     }
     GameAudio.instance.play(GameSfx.kitten);
   }
@@ -244,21 +482,36 @@ class _CatCareScreenState extends State<CatCareScreen>
   void _applyTool(double amount) {
     if (_busy) return;
     setState(() {
-      if (_tool == BathTool.soap) {
-        if (_hand != null) _foam.soap(_hand! / _bathSize, amount);
-        _scrub = (_scrub + amount).clamp(0.0, 1.0);
+      if (_tool == BathTool.soap || _tool == BathTool.sponge) {
+        final mult = _tool == BathTool.sponge ? 1.55 : 1.0;
+        if (_hand != null) _foam.soap(_hand! / _bathSize, amount * mult);
+        _scrub = (_scrub + amount * mult).clamp(0.0, 1.0);
         _message = _scrub >= .8
-            ? '¡Qué espuma! Ahora usa la regadera para enjuagar.'
+            ? '¡Qué espuma! Ahora usa la regadera o la toalla para terminar.'
+            : _tool == BathTool.sponge
+            ? '¡Muchas burbujas! Frota con la esponja a $name'
             : 'Pasa el jabón por el pelaje de $name';
+      } else if (_tool == BathTool.towel) {
+        if (_foam.deposited > 0) {
+          if (_hand != null) _foam.dryBrush(_hand! / _bathSize, amount * 2.2);
+          _rinse = _foam.progress;
+          _message = 'Seca y limpia suavemente el pelaje de $name';
+        } else {
+          _message =
+              '¡Qué suavecito! Primero usa jabón o esponja si quieres baño con espuma.';
+        }
       } else if (_foam.deposited > 0) {
         if (_hand != null) _foam.water(_hand! / _bathSize, amount * 2);
         _rinse = _foam.progress;
         _message = 'Enjuaga a $name hasta quitar toda la espuma y el lodo';
       } else {
-        _message = 'Primero frota con el jabón para hacer espuma';
+        _message = 'Primero frota con el jabón o la esponja para hacer espuma';
       }
     });
-    if (_foam.finished && _tool == BathTool.shower) _finishBath();
+    if (_foam.finished &&
+        (_tool == BathTool.shower || _tool == BathTool.towel)) {
+      _finishBath();
+    }
   }
 
   void _selectTool(BathTool tool) {
@@ -266,17 +519,32 @@ class _CatCareScreenState extends State<CatCareScreen>
     setState(() {
       _tool = tool;
       _hand = null;
-      _message = tool == BathTool.soap
-          ? 'Frota el jabón sobre el gato. También puedes tocar su pelaje.'
-          : 'Mantén la regadera sobre el gato: el agua quitará la espuma';
+      _message = switch (tool) {
+        BathTool.soap =>
+          'Frota el jabón sobre el gato. También puedes tocar su pelaje.',
+        BathTool.sponge =>
+          'Frota la esponja para crear burbujas extra esponjosas.',
+        BathTool.shower =>
+          'Mantén la regadera sobre el gato: el agua quitará la espuma',
+        BathTool.towel =>
+          'Pasa la toalla tibia sobre el pelaje para secar y dar brillo.',
+      };
     });
   }
 
   Offset _mealMovement(double t) {
     if (!_busy || _room != _CareRoom.food) return Offset.zero;
-    // Stay seated: breathing and tiny chewing shifts settle at both endpoints.
     final envelope = math.sin(t * math.pi);
     final gentle = math.sin(t * math.pi * 6) * envelope;
+    if (_feedingStyle == FeedingStyle.toss) {
+      final catchWave = ((t - .15) / .7).clamp(0.0, 1.0) * 3;
+      final hop = math.sin((catchWave % 1) * math.pi).abs();
+      return Offset(gentle * .7, -hop * 5.0 * envelope);
+    }
+    if (_feedingStyle == FeedingStyle.hand) {
+      return Offset(gentle * 1.8, -1.6 * envelope);
+    }
+    // Stay seated: breathing and tiny chewing shifts settle at both endpoints.
     final sway = switch (_food) {
       CatFood.churu || CatFood.broth => .35,
       CatFood.chicken || CatFood.shrimp => .8,
@@ -316,32 +584,35 @@ class _CatCareScreenState extends State<CatCareScreen>
               selected: _room == room,
               onSelected: _busy
                   ? null
-                  : (_) => setState(() {
-                      _room = room;
-                      _dress.reset();
-                      _hand = null;
-                      _lastWaterTick = null;
-                      if (room != _CareRoom.wardrobe) {
+                  : (_) {
+                      if (room == _CareRoom.wardrobe) {
+                        _openWardrobe();
+                        return;
+                      }
+                      setState(() {
+                        _room = room;
+                        _dress.reset();
+                        _hand = null;
+                        _lastWaterTick = null;
                         _wardrobeTurn = 0;
                         _liveTryOutfits.clear();
                         _liveTryItem = null;
-                      }
-                      if (room == _CareRoom.bath) {
-                        _action.repeat();
-                      } else {
-                        _action.stop();
-                      }
-                      _message = switch (room) {
-                        _CareRoom.food =>
-                          'Elige su comida o arrástrala hasta $name',
-                        _CareRoom.bath =>
-                          'Jabón para hacer espuma, regadera para enjuagar',
-                        _CareRoom.wardrobe =>
-                          'Combina accesorios y desliza sobre $name para girarlo en 360°.',
-                        _CareRoom.bedroom =>
-                          'Su camita, sus colores y una carta favorita en la pared.',
-                      };
-                    }),
+                        if (room == _CareRoom.bath) {
+                          _action.repeat();
+                        } else {
+                          _action.stop();
+                        }
+                        _message = switch (room) {
+                          _CareRoom.food =>
+                            'Elige su comida o arrástrala hasta $name',
+                          _CareRoom.bath =>
+                            'Jabón para hacer espuma, regadera para enjuagar',
+                          _CareRoom.wardrobe => '',
+                          _CareRoom.bedroom =>
+                            'Su camita, sus colores y una carta favorita en la pared.',
+                        };
+                      });
+                    },
             ),
           ),
       ],
@@ -355,129 +626,272 @@ class _CatCareScreenState extends State<CatCareScreen>
       animation: care,
       builder: (context, _) {
         final needs = care.needs(_cat);
+        final reduced = MediaQuery.disableAnimationsOf(context);
+        final screen = MediaQuery.sizeOf(context);
+        final wideTablet = screen.width >= 720 && screen.height >= 520;
+        final isWardrobe = _room == _CareRoom.wardrobe;
+
+        Widget buildWardrobe({required bool embedInOuterScroll}) => WardrobeStudio(
+          store: widget.store,
+          cat: _cat,
+          turn: _wardrobeTurn,
+          displayedOutfit: _displayedWardrobeOutfit(_cat),
+          savedOutfit: care.outfit(_cat),
+          hasLiveTrial: _hasUnsavedTrial(_cat),
+          hasPendingChanges: _hasPendingWardrobeChanges(_cat),
+          selectedItem: _selectedWardrobeItem,
+          category: _wardrobeCategory,
+          onlyOwned: _onlyOwnedFilter,
+          dressAnimation: _dress,
+          previousOutfit: _previousOutfit,
+          statusMessage: _message,
+          stageKey: _wardrobeStageKey,
+          clock: widget.clock,
+          embedInOuterScroll: embedInOuterScroll,
+          onBackToHouse: _exitWardrobe,
+          onSelectCat: (next) => setState(() {
+            _dress.reset();
+            _cat = next;
+            _selectedWardrobeItem = _initialSelectedFor(next);
+            _message = 'Ahora vistes a $name.';
+          }),
+          onTurnChanged: (next) => setState(() => _wardrobeTurn = next),
+          onCategoryChanged: (next) =>
+              setState(() => _wardrobeCategory = next),
+          onOnlyOwnedChanged: (next) =>
+              setState(() => _onlyOwnedFilter = next),
+          onTapItem: _onTapWardrobeItem,
+          onBuyItem: _buySingleWardrobeItem,
+          onClearTrial: _clearStageTry,
+          onApply: _applyWardrobeChanges,
+          onReset: _resetWardrobeChanges,
+          onUndress: () {
+            _liveTryOutfits.remove(_cat);
+            _liveTryItem = null;
+            _previousOutfit = care.outfit(_cat);
+            _animateDressing();
+            care.undress(_cat);
+            setState(() {
+              _selectedWardrobeItem = null;
+              _message = '$name quedó sin ropa ni accesorios.';
+            });
+          },
+          onPetCat: () => care.pet(_cat),
+        );
+
+        if (wideTablet && isWardrobe) {
+          return Scaffold(
+            key: const ValueKey('care-wardrobe-tablet-scaffold'),
+            backgroundColor: const Color(0xfffaf3eb),
+            body: buildWardrobe(embedInOuterScroll: false),
+          );
+        }
+
         return Scaffold(
-          backgroundColor: const Color(0xfffaf6ed),
-          appBar: AppBar(
-            title: const Text('La casita'),
-            actions: const [AudioSettingsButton()],
-          ),
-          body: PawBackground(
-            child: SafeArea(
-              child: _CareScroll(
-                header: Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 8, 18, 8),
-                  child: _roomButtons(),
+          backgroundColor: isWardrobe
+              ? const Color(0xfffaf3eb)
+              : const Color(0xfffaf6ed),
+          appBar: isWardrobe
+              ? null
+              : AppBar(
+                  title: const Text('La casita'),
+                  actions: const [AudioSettingsButton()],
                 ),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 720),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(18, 8, 18, 28),
-                      child: Column(
-                        children: [
-                          const Text(
-                            'Comida, cuidados y un estilo propio',
-                            style: TextStyle(color: Color(0xff63796d)),
-                          ),
-                          const SizedBox(height: 16),
-                          SegmentedButton<CatKind>(
-                            segments: const [
-                              ButtonSegment(
-                                value: CatKind.maru,
-                                label: Text('Maru'),
-                                icon: Icon(Icons.pets),
+          body: PawBackground(
+            startPalette: 1,
+            child: SafeArea(
+              child: Column(
+                children: [
+                  Expanded(
+                    child: _CareScroll(
+                      header: AnimatedSwitcher(
+                        duration: reduced
+                            ? Duration.zero
+                            : const Duration(milliseconds: 220),
+                        child: isWardrobe
+                            ? WardrobeTopBar(
+                                key: const ValueKey('wardrobe-topbar'),
+                                needs: needs,
+                                onBack: _exitWardrobe,
+                              )
+                            : Padding(
+                                key: const ValueKey('house-room-buttons'),
+                                padding: const EdgeInsets.fromLTRB(
+                                  18,
+                                  8,
+                                  18,
+                                  8,
+                                ),
+                                child: _roomButtons(),
                               ),
-                              ButtonSegment(
-                                value: CatKind.lady,
-                                label: Text('Lady'),
-                                icon: Icon(Icons.pets),
-                              ),
-                            ],
-                            selected: {_cat},
-                            onSelectionChanged: _busy
-                                ? null
-                                : (values) => setState(() {
-                                    _dress.reset();
-                                    _cat = values.first;
-                                    _liveTryOutfits.clear();
-                                    _liveTryItem = null;
-                                    _scrub = 0;
-                                    _foam.clear();
-                                    _rinse = 0;
-                                    _hand = null;
-                                    _message = 'Ahora cuidamos a $name';
-                                  }),
-                          ),
-                          const SizedBox(height: 16),
-                          Row(
-                            children: [
-                              _Need(
-                                label: 'Comida',
-                                value: needs.food,
-                                icon: Icons.restaurant_rounded,
-                                color: const Color(0xffdba855),
-                              ),
-                              const SizedBox(width: 8),
-                              _Need(
-                                label: 'Limpieza',
-                                value: needs.clean,
-                                icon: Icons.water_drop_rounded,
-                                color: const Color(0xff63aebf),
-                              ),
-                              const SizedBox(width: 8),
-                              _Need(
-                                label: 'Cariño',
-                                value: needs.happy,
-                                icon: Icons.favorite_rounded,
-                                color: const Color(0xffce839e),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 16),
-                          if (_room == _CareRoom.bedroom)
-                            CatBedroomScene(
-                              store: widget.store,
-                              cat: _cat,
-                              clock: widget.clock,
-                            )
-                          else
-                            _stage(),
-                          const SizedBox(height: 12),
-                          SizedBox(
-                            width: double.infinity,
-                            child: AnimatedSize(
-                              duration: const Duration(milliseconds: 250),
-                              child: Text(
-                                _message,
-                                key: ValueKey(_message),
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  color: Color(0xff4c6457),
-                                  height: 1.4,
+                      ),
+                      child: AnimatedSwitcher(
+                        duration: reduced
+                            ? Duration.zero
+                            : const Duration(milliseconds: 240),
+                        layoutBuilder: (currentChild, previousChildren) =>
+                            Stack(
+                              alignment: Alignment.topCenter,
+                              children: [
+                                ?currentChild,
+                                for (final prev in previousChildren)
+                                  IgnorePointer(child: prev),
+                              ],
+                            ),
+                        transitionBuilder: (child, anim) =>
+                            FadeTransition(opacity: anim, child: child),
+                        child: isWardrobe
+                            ? KeyedSubtree(
+                                key: const ValueKey('care-wardrobe-view'),
+                                child: buildWardrobe(embedInOuterScroll: true),
+                              )
+                            : Center(
+                                key: const ValueKey('care-house-view'),
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 720,
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      18,
+                                      8,
+                                      18,
+                                      28,
+                                    ),
+                                    child: Column(
+                                      children: [
+                                        const Text(
+                                          'Comida, cuidados y un estilo propio',
+                                          style: TextStyle(
+                                            color: Color(0xff53695c),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 16),
+                                        SegmentedButton<CatKind>(
+                                          segments: const [
+                                            ButtonSegment(
+                                              value: CatKind.maru,
+                                              label: Text('Maru'),
+                                              icon: Icon(Icons.pets),
+                                            ),
+                                            ButtonSegment(
+                                              value: CatKind.lady,
+                                              label: Text('Lady'),
+                                              icon: Icon(Icons.pets),
+                                            ),
+                                          ],
+                                          selected: {_cat},
+                                          onSelectionChanged: _busy
+                                              ? null
+                                              : (values) => setState(() {
+                                                  _dress.reset();
+                                                  _cat = values.first;
+                                                  _liveTryOutfits.clear();
+                                                  _liveTryItem = null;
+                                                  _scrub = 0;
+                                                  _foam.clear();
+                                                  _rinse = 0;
+                                                  _hand = null;
+                                                  _message =
+                                                      'Ahora cuidamos a $name';
+                                                }),
+                                        ),
+                                        const SizedBox(height: 16),
+                                        Row(
+                                          children: [
+                                            _Need(
+                                              label: 'Comida',
+                                              value: needs.food,
+                                              icon: Icons.restaurant_rounded,
+                                              color: const Color(0xffdba855),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            _Need(
+                                              label: 'Limpieza',
+                                              value: needs.clean,
+                                              icon: Icons.water_drop_rounded,
+                                              color: const Color(0xff63aebf),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            _Need(
+                                              label: 'Cariño',
+                                              value: needs.happy,
+                                              icon: Icons.favorite_rounded,
+                                              color: const Color(0xffce839e),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 16),
+                                        if (_room == _CareRoom.bedroom)
+                                          CatBedroomScene(
+                                            store: widget.store,
+                                            cat: _cat,
+                                            clock: widget.clock,
+                                          )
+                                        else
+                                          _stage(),
+                                        const SizedBox(height: 12),
+                                        SizedBox(
+                                          width: double.infinity,
+                                          child: AnimatedSize(
+                                            duration: const Duration(
+                                              milliseconds: 250,
+                                            ),
+                                            child: Text(
+                                              _message,
+                                              key: ValueKey(_message),
+                                              textAlign: TextAlign.center,
+                                              style: const TextStyle(
+                                                color: Color(0xff4c6457),
+                                                height: 1.4,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 18),
+                                        switch (_room) {
+                                          _CareRoom.food => _foodTray(),
+                                          _CareRoom.bath => _bathControls(),
+                                          _CareRoom.bedroom =>
+                                            CatBedroomControls(
+                                              store: widget.store,
+                                              cat: _cat,
+                                            ),
+                                          _CareRoom.wardrobe =>
+                                            const SizedBox.shrink(),
+                                        },
+                                        if (widget.store.saveError != null)
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 12,
+                                            ),
+                                            child: Text(
+                                              widget.store.saveError!,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
-                          ),
-                          const SizedBox(height: 18),
-                          switch (_room) {
-                            _CareRoom.food => _foodTray(),
-                            _CareRoom.bath => _bathControls(),
-                            _CareRoom.wardrobe => _wardrobe(),
-                            _CareRoom.bedroom => CatBedroomControls(
-                              store: widget.store,
-                              cat: _cat,
-                            ),
-                          },
-                          if (widget.store.saveError != null)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 12),
-                              child: Text(widget.store.saveError!),
-                            ),
-                        ],
                       ),
                     ),
                   ),
-                ),
+                  if (isWardrobe)
+                    WardrobeMobileDock(
+                      store: widget.store,
+                      cat: _cat,
+                      displayedOutfit: _displayedWardrobeOutfit(_cat),
+                      selectedItem: _selectedWardrobeItem,
+                      hasLiveTrial: _hasUnsavedTrial(_cat),
+                      hasPendingChanges: _hasPendingWardrobeChanges(_cat),
+                      statusMessage: _message,
+                      onBuyItem: _buySingleWardrobeItem,
+                      onClearTrial: _clearStageTry,
+                      onReset: _resetWardrobeChanges,
+                      onApply: _applyWardrobeChanges,
+                    ),
+                ],
               ),
             ),
           ),
@@ -604,7 +1018,7 @@ class _CatCareScreenState extends State<CatCareScreen>
                   ),
                 ),
                 AnimatedBuilder(
-                  animation: Listenable.merge([_action, _dress]),
+                  animation: Listenable.merge([_action, _dress, _bathGlow]),
                   builder: (context, _) => DragTarget<BathTool>(
                     onWillAcceptWithDetails: (_) =>
                         !_busy && _room == _CareRoom.bath,
@@ -662,10 +1076,22 @@ class _CatCareScreenState extends State<CatCareScreen>
                               offset:
                                   _mealMovement(_action.value) +
                                   Offset(
-                                    0,
-                                    _room == _CareRoom.wardrobe
-                                        ? -math.sin(_dress.value * math.pi) * 5
+                                    _room == _CareRoom.bath &&
+                                            _bathGlow.isAnimating
+                                        ? math.sin(_bathGlow.value * math.pi * 6) *
+                                              (1 - _bathGlow.value) *
+                                              5.5
                                         : 0,
+                                    (_room == _CareRoom.wardrobe
+                                            ? -math.sin(_dress.value * math.pi) * 5
+                                            : 0) +
+                                        (_room == _CareRoom.bath &&
+                                                _bathGlow.isAnimating
+                                            ? -math.sin(
+                                                    _bathGlow.value * math.pi,
+                                                  ) *
+                                                  4.5
+                                            : 0),
                                   ),
                               child: CatActor(
                                 key: ValueKey('care-cat-${_cat.name}'),
@@ -690,14 +1116,18 @@ class _CatCareScreenState extends State<CatCareScreen>
                                         (_room == _CareRoom.bath ? _rinse : 0),
                                 // The meal scene owns food props; legacy feeding draws a churú.
                                 feeding: false,
-                                mealProgress: _busy && _room == _CareRoom.food
+                                mealProgress:
+                                    _busy &&
+                                        _room == _CareRoom.food &&
+                                        _feedingStyle == FeedingStyle.bowl
                                     ? _action.value
                                     : null,
                                 munching:
                                     _busy &&
                                     _room == _CareRoom.food &&
-                                    _food != CatFood.churu &&
-                                    _food != CatFood.broth,
+                                    (_feedingStyle != FeedingStyle.bowl ||
+                                        (_food != CatFood.churu &&
+                                            _food != CatFood.broth)),
                                 onPet: () {
                                   if (!_busy) {
                                     if (_room == _CareRoom.bath) {
@@ -733,6 +1163,9 @@ class _CatCareScreenState extends State<CatCareScreen>
                                     hand: _hand,
                                     soapAngle: _soapAngle,
                                     patches: _foam.patches,
+                                    dryGlow: _bathGlow.isAnimating
+                                        ? _bathGlow.value
+                                        : 0,
                                   ),
                                 ),
                               ),
@@ -745,8 +1178,70 @@ class _CatCareScreenState extends State<CatCareScreen>
                                     painter: FeedingScenePainter(
                                       food: _food,
                                       phase: _action.value,
+                                      style: _feedingStyle,
                                     ),
                                   ),
+                                ),
+                              ),
+                            if (_room == _CareRoom.bath &&
+                                _bathGlow.isAnimating)
+                              Positioned.fill(
+                                child: MotionAccent(
+                                  progress: _bathGlow.value,
+                                  motif: MotionMotif.glint,
+                                  color: const Color(0xffffdc7f),
+                                  origin: const Alignment(.5, .36),
+                                  variant: _cat.index,
+                                ),
+                              ),
+                            if (_room == _CareRoom.wardrobe &&
+                                _dress.isAnimating)
+                              Positioned.fill(
+                                child: MotionAccent(
+                                  progress: _dress.value,
+                                  motif: _cat == CatKind.maru
+                                      ? MotionMotif.ribbon
+                                      : MotionMotif.glint,
+                                  color: const Color(0xff9d73c3),
+                                  origin: const Alignment(.52, .15),
+                                  variant: _cat.index,
+                                ),
+                              ),
+                            if (_hand case final Offset hand
+                                when _room == _CareRoom.bath)
+                              Positioned.fill(
+                                child: MotionAccent(
+                                  progress: _action.value,
+                                  motif:
+                                      _tool == BathTool.soap ||
+                                          _tool == BathTool.sponge
+                                      ? MotionMotif.bubble
+                                      : _tool == BathTool.towel
+                                      ? MotionMotif.glint
+                                      : MotionMotif.ring,
+                                  color: _tool == BathTool.towel
+                                      ? const Color(0xfff0b26c)
+                                      : const Color(0xff479fab),
+                                  origin: Alignment(
+                                    (hand.dx * 2 / size - 1).clamp(-.75, .75),
+                                    (hand.dy * 2 / size - 1).clamp(-.75, .75),
+                                  ),
+                                  variant: _tool.index,
+                                ),
+                              ),
+                            if (_busy && _room == _CareRoom.food)
+                              Positioned.fill(
+                                child: MotionAccent(
+                                  progress: ((_action.value - .22) / .65).clamp(
+                                    0.0,
+                                    1.0,
+                                  ),
+                                  motif: _food == CatFood.broth
+                                      ? MotionMotif.bubble
+                                      : MotionMotif.paw,
+                                  color: const Color(0xffd29757),
+                                  origin: const Alignment(.32, .68),
+                                  variant: _food.index,
                                 ),
                               ),
                             if (candidates.isNotEmpty)
@@ -769,14 +1264,6 @@ class _CatCareScreenState extends State<CatCareScreen>
                     ),
                   ),
                 ),
-                if (_room == _CareRoom.wardrobe)
-                  Positioned(
-                    bottom: 6,
-                    child: _TurntableBar(
-                      turn: _wardrobeTurn,
-                      onChanged: (next) => setState(() => _wardrobeTurn = next),
-                    ),
-                  ),
                 if (_room == _CareRoom.food)
                   Positioned(
                     bottom: 6,
@@ -800,11 +1287,54 @@ class _CatCareScreenState extends State<CatCareScreen>
         '${widget.store.coins} monedas · ${_food.label} en el refri: ${care.stock(_food)}',
       ),
       const SizedBox(height: 8),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        alignment: WrapAlignment.center,
+        children: [
+          for (final style in FeedingStyle.values)
+            ChoiceChip(
+              key: ValueKey('feed-style-${style.name}'),
+              selected: _feedingStyle == style,
+              onSelected: _busy
+                  ? null
+                  : (_) => setState(() => _feedingStyle = style),
+              avatar: Icon(
+                switch (style) {
+                  FeedingStyle.bowl => Icons.rice_bowl_rounded,
+                  FeedingStyle.hand => Icons.volunteer_activism_rounded,
+                  FeedingStyle.toss => Icons.auto_awesome_rounded,
+                },
+                size: 18,
+              ),
+              label: Text(switch (style) {
+                FeedingStyle.bowl => 'En platito',
+                FeedingStyle.hand => 'A mano',
+                FeedingStyle.toss => 'Lanzar premio',
+              }),
+            ),
+        ],
+      ),
+      const SizedBox(height: 10),
       FilledButton.icon(
         key: const ValueKey('care-feed'),
+        style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
         onPressed: _busy || care.stock(_food) == 0 ? null : () => _feed(),
-        icon: const Icon(Icons.restaurant_rounded),
-        label: Text(_busy ? 'Comiendo…' : 'Dar ${_food.label.toLowerCase()}'),
+        icon: Icon(switch (_feedingStyle) {
+          FeedingStyle.bowl => Icons.restaurant_rounded,
+          FeedingStyle.hand => Icons.volunteer_activism_rounded,
+          FeedingStyle.toss => Icons.auto_awesome_rounded,
+        }),
+        label: Text(
+          _busy
+              ? 'Comiendo…'
+              : switch (_feedingStyle) {
+                  FeedingStyle.bowl => 'Dar ${_food.label.toLowerCase()}',
+                  FeedingStyle.hand =>
+                    'Dar ${_food.label.toLowerCase()} a mano',
+                  FeedingStyle.toss => 'Lanzar ${_food.label.toLowerCase()}',
+                },
+        ),
       ),
       const SizedBox(height: 14),
       Container(
@@ -1029,51 +1559,74 @@ class _CatCareScreenState extends State<CatCareScreen>
 
   Widget _bathControls() => Column(
     children: [
-      Row(
-        children: [
-          for (final tool in BathTool.values)
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Draggable<BathTool>(
-                  data: tool,
-                  maxSimultaneousDrags: _busy ? 0 : 1,
-                  feedback: Material(
-                    color: Colors.transparent,
-                    child: BathPropIcon(tool: tool, size: 70),
-                  ),
-                  child: OutlinedButton(
-                    key: ValueKey('bath-${tool.name}'),
-                    onPressed: _busy ? null : () => _selectTool(tool),
-                    style: OutlinedButton.styleFrom(
-                      backgroundColor: _tool == tool
-                          ? const Color(0xffd4eae5)
-                          : Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      side: BorderSide(
-                        color: _tool == tool
-                            ? const Color(0xff418677)
-                            : const Color(0xffb8cfcd),
-                        width: _tool == tool ? 2 : 1,
-                      ),
+      LayoutBuilder(
+        builder: (context, bounds) {
+          final columns = bounds.maxWidth < 430 ? 2 : 4;
+          const gap = 8.0;
+          final itemWidth = (bounds.maxWidth - gap * (columns - 1)) / columns;
+          return Wrap(
+            spacing: gap,
+            runSpacing: gap,
+            children: [
+              for (final tool in BathTool.values)
+                SizedBox(
+                  width: itemWidth,
+                  child: Draggable<BathTool>(
+                    data: tool,
+                    maxSimultaneousDrags: _busy ? 0 : 1,
+                    feedback: Material(
+                      color: Colors.transparent,
+                      child: BathPropIcon(tool: tool, size: 70),
                     ),
-                    child: Column(
-                      children: [
-                        BathPropIcon(tool: tool, size: 44),
-                        Text(tool == BathTool.soap ? 'Jabón' : 'Regadera'),
-                      ],
+                    child: OutlinedButton(
+                      key: ValueKey('bath-${tool.name}'),
+                      onPressed: _busy ? null : () => _selectTool(tool),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 48),
+                        backgroundColor: _tool == tool
+                            ? const Color(0xffd4eae5)
+                            : Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 10,
+                          horizontal: 6,
+                        ),
+                        side: BorderSide(
+                          color: _tool == tool
+                              ? const Color(0xff418677)
+                              : const Color(0xffb8cfcd),
+                          width: _tool == tool ? 2 : 1,
+                        ),
+                      ),
+                      child: Column(
+                        children: [
+                          BathPropIcon(tool: tool, size: 40),
+                          Text(
+                            switch (tool) {
+                              BathTool.soap => 'Jabón',
+                              BathTool.sponge => 'Esponja',
+                              BathTool.shower => 'Regadera',
+                              BathTool.towel => 'Toalla',
+                            },
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ),
-        ],
+            ],
+          );
+        },
       ),
       const SizedBox(height: 16),
       Text(
-        _tool == BathTool.soap
-            ? 'Frota donde quieras hacer espuma'
-            : 'Dirige el agua hacia la espuma',
+        switch (_tool) {
+          BathTool.soap => 'Frota donde quieras hacer espuma',
+          BathTool.sponge => 'Frota la esponja para burbujas extra',
+          BathTool.shower => 'Dirige el agua hacia la espuma',
+          BathTool.towel => 'Seca suavemente y dale brillo al pelaje',
+        },
+        textAlign: TextAlign.center,
         style: const TextStyle(fontWeight: FontWeight.w700),
       ),
       const SizedBox(height: 8),
@@ -1085,351 +1638,12 @@ class _CatCareScreenState extends State<CatCareScreen>
       ),
       const SizedBox(height: 12),
       const Text(
-        'Gira y frota el jabón sobre el pelaje. Después mantén la regadera sobre el gato para enjuagarlo.',
+        'Usa jabón o esponja para hacer espuma, regadera para enjuagar y toalla para secar.',
         textAlign: TextAlign.center,
         style: TextStyle(color: Color(0xff657f75)),
       ),
     ],
   );
-
-  Future<void> _equipPurchased(CatKind target, CatClothing item) async {
-    setState(() {
-      _cat = target;
-      _previousOutfit = care.outfit(target);
-      _liveTryOutfits.clear();
-      _liveTryItem = null;
-    });
-    _showStage();
-    _animateDressing();
-    await care.equip(target, item);
-    if (mounted) {
-      setState(
-        () => _message =
-            '${item.name} equipada en ${target == CatKind.lady ? 'Lady' : 'Maru'}.',
-      );
-    }
-  }
-
-  Widget _wardrobe() {
-    final activeTryItem = _liveTryItem;
-    final visibleSlots = _wardrobeFilter == null
-        ? ClothingSlot.values
-        : [_wardrobeFilter!];
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (activeTryItem != null) ...[
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            margin: const EdgeInsets.only(bottom: 14),
-            decoration: BoxDecoration(
-              color: const Color(0xffe7f5ef),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: const Color(0xff84c5ae), width: 1.5),
-            ),
-            child: Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ClothingPreviewIcon(item: activeTryItem, size: 32),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        'Probando en vivo: ${activeTryItem.name}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xff1f5747),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (!care.ownsClothing(activeTryItem) &&
-                        !activeTryItem.casinoExclusive)
-                      FilledButton.tonalIcon(
-                        onPressed: widget.store.coins < activeTryItem.price
-                            ? null
-                            : () async {
-                                final target = _cat;
-                                if (await widget.store.buyCatClothing(
-                                      activeTryItem,
-                                    ) &&
-                                    mounted) {
-                                  await _equipPurchased(target, activeTryItem);
-                                }
-                              },
-                        icon: const Icon(Icons.shopping_bag_rounded, size: 16),
-                        label: Text(
-                          widget.store.coins < activeTryItem.price
-                              ? 'Faltan ${activeTryItem.price - widget.store.coins} monedas'
-                              : 'Comprar · ${activeTryItem.price} monedas',
-                        ),
-                      ),
-                    const SizedBox(width: 6),
-                    TextButton.icon(
-                      onPressed: _clearStageTry,
-                      icon: const Icon(Icons.close_rounded, size: 16),
-                      label: const Text('Quitar prueba'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'El armario de $name',
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${catWardrobe.length} prendas · ${care.clothesOwned} tuyas · ${widget.store.coins} monedas',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xff6b8075),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            FilterChip(
-              selected: _onlyOwnedFilter,
-              label: const Text('Solo tuyas'),
-              onSelected: (v) => setState(() => _onlyOwnedFilter = v),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            ChoiceChip(
-              label: const Text('Todas'),
-              selected: _wardrobeFilter == null,
-              onSelected: (_) => setState(() => _wardrobeFilter = null),
-            ),
-            for (final slot in ClothingSlot.values)
-              ChoiceChip(
-                label: Text(switch (slot) {
-                  ClothingSlot.neck => 'Collares y pañuelos',
-                  ClothingSlot.head => 'Gorros',
-                  ClothingSlot.eyes => 'Lentes',
-                  ClothingSlot.body => 'Poleras',
-                }),
-                selected: _wardrobeFilter == slot,
-                onSelected: (_) => setState(
-                  () => _wardrobeFilter = _wardrobeFilter == slot ? null : slot,
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        for (final slot in visibleSlots) ...[
-          Text(switch (slot) {
-            ClothingSlot.neck => 'Collares y pañuelos',
-            ClothingSlot.head => 'Gorros',
-            ClothingSlot.eyes => 'Lentes',
-            ClothingSlot.body => 'Poleras',
-          }, style: const TextStyle(fontWeight: FontWeight.w700)),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final item in catWardrobe.where(
-                (i) =>
-                    i.slot == slot &&
-                    (!_onlyOwnedFilter || care.ownsClothing(i)),
-              ))
-                ActionChip(
-                  key: ValueKey('wear-${item.id}'),
-                  avatar: care.outfit(_cat).at(slot) == item.id
-                      ? const Icon(
-                          Icons.check_circle,
-                          color: Color(0xff18775d),
-                          size: 20,
-                        )
-                      : ClothingPreviewIcon(item: item, size: 22),
-                  label: Text(
-                    care.ownsClothing(item)
-                        ? item.name
-                        : item.casinoExclusive
-                        ? '${item.name} · Premio de Lucky Palace'
-                        : '${item.name} · ${item.price} monedas',
-                  ),
-                  backgroundColor: care.outfit(_cat).at(slot) == item.id
-                      ? const Color(0xffdcefe5)
-                      : _displayedWardrobeOutfit(_cat).at(slot) == item.id
-                      ? const Color(0xffedf7f2)
-                      : Colors.white,
-                  onPressed: () async {
-                    var target = _cat;
-                    if (!care.ownsClothing(item)) {
-                      if (item.casinoExclusive) {
-                        _tryOnStage(item);
-                        setState(
-                          () => _message =
-                              'Probando ${item.name} en vivo · Consíguela en Premios de Lucky Palace.',
-                        );
-                        return;
-                      }
-                      final chosen = await showDialog<CatKind>(
-                        context: context,
-                        builder: (context) => _ClothingPurchaseDialog(
-                          item: item,
-                          balance: widget.store.coins,
-                          cat: _cat,
-                          outfits: {
-                            for (final cat in CatKind.values)
-                              cat: care.outfit(cat),
-                          },
-                          onTryOnStage: (cat) => _tryOnStage(item, cat),
-                        ),
-                      );
-                      if (chosen == null || !mounted) return;
-                      target = chosen;
-                      if (!await widget.store.buyCatClothing(item)) {
-                        if (mounted) {
-                          setState(
-                            () => _message =
-                                'Necesitas ${item.price} monedas para esta prenda.',
-                          );
-                        }
-                        return;
-                      }
-                    }
-                    if (mounted) await _equipPurchased(target, item);
-                  },
-                ),
-            ],
-          ),
-          const SizedBox(height: 14),
-        ],
-        TextButton.icon(
-          key: const ValueKey('care-undress'),
-          onPressed: () {
-            _liveTryOutfits.remove(_cat);
-            _liveTryItem = null;
-            _previousOutfit = care.outfit(_cat);
-            _showStage();
-            _animateDressing();
-            care.undress(_cat);
-          },
-          icon: const Icon(Icons.restart_alt_rounded),
-          label: const Text('Sin ropa ni accesorios'),
-        ),
-      ],
-    );
-  }
-}
-
-/// Interactive 360° turntable bar rendered on the wardrobe & showroom stages.
-class _TurntableBar extends StatelessWidget {
-  final double turn;
-  final ValueChanged<double> onChanged;
-  static const bool darkTheme = false;
-  const _TurntableBar({required this.turn, required this.onChanged});
-
-  @override
-  Widget build(BuildContext context) {
-    final bg = darkTheme ? const Color(0xd8251a30) : const Color(0xe6fffdf8);
-    final fg = darkTheme ? const Color(0xffffe7b3) : const Color(0xff355246);
-    final activeBg = darkTheme
-        ? const Color(0xff523868)
-        : const Color(0xffd4ece1);
-
-    Widget angleButton(String label, double target, bool selected) => InkWell(
-      borderRadius: BorderRadius.circular(14),
-      onTap: () => onChanged(target),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: selected ? activeBg : Colors.transparent,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-            color: fg,
-          ),
-        ),
-      ),
-    );
-
-    final isBack = turn.abs() > 0.65;
-    final isProfile = !isBack && turn.abs() >= 0.25;
-    final isFront = !isBack && !isProfile;
-
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: darkTheme
-                ? const Color(0xff806240)
-                : const Color(0xffc9dcd3),
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            InkWell(
-              borderRadius: BorderRadius.circular(14),
-              onTap: () {
-                final next = turn - 0.45;
-                onChanged(next < -1.0 ? 1.0 : next.clamp(-1.0, 1.0));
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                child: Icon(Icons.rotate_left_rounded, size: 17, color: fg),
-              ),
-            ),
-            angleButton('Frente', 0.0, isFront),
-            angleButton('Perfil', 0.48, isProfile),
-            angleButton('Espalda', 1.0, isBack),
-            InkWell(
-              borderRadius: BorderRadius.circular(14),
-              onTap: () {
-                final next = turn + 0.45;
-                onChanged(next > 1.0 ? -1.0 : next.clamp(-1.0, 1.0));
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                child: Icon(Icons.rotate_right_rounded, size: 17, color: fg),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 class _CareScroll extends StatelessWidget {
@@ -1440,159 +1654,6 @@ class _CareScroll extends StatelessWidget {
     children: [
       header,
       Expanded(child: SingleChildScrollView(child: child)),
-    ],
-  );
-}
-
-/// Preview outfits are local to this dialog; they never reach CatCare or storage.
-class _ClothingPurchaseDialog extends StatefulWidget {
-  final CatClothing item;
-  final CatKind cat;
-  final Map<CatKind, CatOutfit> outfits;
-  final int balance;
-  final ValueChanged<CatKind>? onTryOnStage;
-  const _ClothingPurchaseDialog({
-    required this.item,
-    required this.cat,
-    required this.outfits,
-    required this.balance,
-    this.onTryOnStage,
-  });
-  @override
-  State<_ClothingPurchaseDialog> createState() =>
-      _ClothingPurchaseDialogState();
-}
-
-class _ClothingPurchaseDialogState extends State<_ClothingPurchaseDialog> {
-  bool _trying = false;
-  late CatKind _cat = widget.cat;
-  double _turn = 0;
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
-    titleTextStyle: Theme.of(
-      context,
-    ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-    title: Row(
-      children: [
-        ClothingPreviewIcon(item: widget.item, size: 34),
-        const SizedBox(width: 10),
-        Expanded(child: Text(widget.item.name)),
-      ],
-    ),
-    scrollable: true,
-    content: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (_trying) ...[
-          GestureDetector(
-            onHorizontalDragUpdate: (d) => setState(() {
-              _turn = (_turn + d.delta.dx / 90).clamp(-1.0, 1.0);
-            }),
-            child: Container(
-              width: double.infinity,
-              decoration: BoxDecoration(
-                color: const Color(0xfff5ecdd),
-                borderRadius: BorderRadius.circular(22),
-              ),
-              padding: const EdgeInsets.fromLTRB(8, 12, 8, 12),
-              child: Column(
-                children: [
-                  Center(
-                    child: TweenAnimationBuilder<double>(
-                      key: ValueKey(_cat),
-                      tween: Tween(begin: .93, end: 1),
-                      duration: MediaQuery.disableAnimationsOf(context)
-                          ? Duration.zero
-                          : const Duration(milliseconds: 240),
-                      curve: Curves.easeOutCubic,
-                      builder: (context, scale, child) =>
-                          Transform.scale(scale: scale, child: child),
-                      child: CatActor(
-                        key: const ValueKey('clothing-preview-cat'),
-                        cat: _cat,
-                        size: 160,
-                        active: true,
-                        showLabel: false,
-                        turn: _turn,
-                        outfit: widget.outfits[_cat]!.withItem(
-                          widget.item.slot,
-                          widget.item.id,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  _TurntableBar(
-                    turn: _turn,
-                    onChanged: (next) => setState(() => _turn = next),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          SegmentedButton<CatKind>(
-            segments: const [
-              ButtonSegment(value: CatKind.maru, label: Text('Maru')),
-              ButtonSegment(value: CatKind.lady, label: Text('Lady')),
-            ],
-            selected: {_cat},
-            onSelectionChanged: (value) => setState(() => _cat = value.first),
-          ),
-          const SizedBox(height: 10),
-          const Text(
-            'Solo una prueba: desliza para girar. No se guarda ni gasta monedas.',
-            style: TextStyle(fontSize: 12),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 12),
-        ],
-        Text(
-          '${widget.item.price} monedas · Para Maru y Lady',
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          widget.balance >= widget.item.price
-              ? 'Saldo después de comprar: ${widget.balance - widget.item.price} monedas. Se equipará en ${_cat == CatKind.maru ? 'Maru' : 'Lady'}.'
-              : 'Te faltan ${widget.item.price - widget.balance} monedas. Puedes probar la prenda.',
-          textAlign: TextAlign.center,
-        ),
-        if (widget.onTryOnStage != null) ...[
-          const SizedBox(height: 6),
-          TextButton.icon(
-            onPressed: () {
-              widget.onTryOnStage!(_cat);
-              Navigator.pop(context);
-            },
-            icon: const Icon(Icons.threesixty_rounded, size: 18),
-            label: const Text('Probar en la tarima principal'),
-          ),
-        ],
-      ],
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancelar'),
-      ),
-      TextButton.icon(
-        key: const ValueKey('clothing-try'),
-        onPressed: () => setState(() => _trying = !_trying),
-        icon: Icon(
-          _trying ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-        ),
-        label: Text(_trying ? 'Quitar prueba' : 'Probar'),
-      ),
-      FilledButton(
-        onPressed: widget.balance >= widget.item.price
-            ? () => Navigator.pop(context, _cat)
-            : null,
-        child: const Text('Comprar'),
-      ),
     ],
   );
 }

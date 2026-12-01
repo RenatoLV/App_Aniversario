@@ -559,6 +559,9 @@ class MeowRotation {
     'meow_kitten_b.mp3',
     'meow_kitten_c.mp3',
     'meow_kitten_d.mp3',
+    'meow_soft.wav',
+    'meow_purr.wav',
+    'meow_chirp.wav',
   ];
   final math.Random random;
   final List<String> _bag = [];

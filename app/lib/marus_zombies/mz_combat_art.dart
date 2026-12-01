@@ -282,6 +282,7 @@ void mzPaintCombatEffect(
   bool finalDefenders = true,
 }) {
   final pos = point(f.row, f.x);
+  final variant = (f.row + (f.x * 2).round()) % 3;
   if (f.type == 'laser') {
     final from = pos.translate(0, -ch * .1),
         end = point(f.row, 9.6).translate(0, -ch * .1);
@@ -330,6 +331,26 @@ void mzPaintCombatEffect(
             cw * .045,
             const Color(0xffcaffed),
           );
+          final echo = (t - .075).clamp(0.0, 1.0);
+          final center = Offset.lerp(boost, end, echo)!;
+          final sign = (i + variant).isEven ? 1.0 : -1.0;
+          final halo = Paint()
+            ..color = const Color(
+              0xffa4f7e5,
+            ).withValues(alpha: math.sin(echo * math.pi) * .50)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.3;
+          c.drawArc(
+            Rect.fromCenter(
+              center: center.translate(0, cw * .075 * sign),
+              width: cw * .23,
+              height: cw * .18,
+            ),
+            sign > 0 ? .14 : math.pi + .14,
+            math.pi * .65,
+            false,
+            halo,
+          );
         }
       }
     }
@@ -355,12 +376,13 @@ void mzPaintCombatEffect(
       }
     }
     final radius = cw * .32;
+    final bend = reducedMotion ? 0.0 : (variant - 1) * radius * .23;
     final path = Path()
       ..moveTo(pos.dx - radius, pos.dy - ch * .32)
-      ..lineTo(pos.dx - radius * .25, pos.dy - ch * .12)
-      ..lineTo(pos.dx - radius * .5, pos.dy + ch * .02)
-      ..lineTo(pos.dx + radius * .65, pos.dy - ch * .02)
-      ..lineTo(pos.dx + radius * .3, pos.dy + ch * .15)
+      ..lineTo(pos.dx - radius * .25 + bend, pos.dy - ch * .12)
+      ..lineTo(pos.dx - radius * .5 - bend, pos.dy + ch * .02)
+      ..lineTo(pos.dx + radius * .65 + bend, pos.dy - ch * .02)
+      ..lineTo(pos.dx + radius * .3 - bend, pos.dy + ch * .15)
       ..lineTo(pos.dx + radius, pos.dy + ch * .30);
     for (final layer in [
       (6.0, const Color(0x447dbaff)),
@@ -427,22 +449,26 @@ void mzPaintCombatEffect(
     );
     if (!reducedMotion) {
       for (var i = 0; i < 6; i++) {
-        final angle = i * math.pi / 3;
+        final angle = i * math.pi / 3 + variant * .42 + t * .36;
         final center =
             pos +
             Offset(math.cos(angle) * cw, math.sin(angle) * ch * .6) *
                 (.12 + t * .65);
-        c.drawOval(
-          Rect.fromCenter(
-            center: center,
-            width: cw * (.18 + fade * .17),
-            height: ch * (.12 + fade * .13),
-          ),
-          Paint()
-            ..color =
-                (i.isEven ? const Color(0xffffc7ad) : const Color(0xffffe4b0))
-                    .withValues(alpha: fade * .75),
-        );
+        final tint =
+            (i.isEven ? const Color(0xffffc7ad) : const Color(0xffffe4b0))
+                .withValues(alpha: fade * .75);
+        if (variant == 1) {
+          _spark(c, center, cw * (.05 + fade * .13), tint, rotation: angle);
+        } else {
+          c.drawOval(
+            Rect.fromCenter(
+              center: center,
+              width: cw * (.18 + fade * .17),
+              height: ch * (.12 + fade * .13),
+            ),
+            Paint()..color = tint,
+          );
+        }
         _spark(
           c,
           center,
@@ -478,7 +504,7 @@ void mzPaintCombatEffect(
     }
     if (!reducedMotion) {
       for (var i = 0; i < 6; i++) {
-        final a = i * math.pi / 3;
+        final a = i * math.pi / 3 + variant * .35 + t * (poof ? .6 : .2);
         final p =
             pos +
             Offset(math.cos(a) * cw, math.sin(a) * ch * .6) *

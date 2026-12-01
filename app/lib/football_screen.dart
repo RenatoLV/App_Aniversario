@@ -331,6 +331,8 @@ class _FootballScreenState extends State<FootballScreen>
                                     clouds: clouds,
                                     keeper: keeper,
                                     outfit: widget.store.catCare.outfit(keeper),
+                                    reducedMotion:
+                                        MediaQuery.disableAnimationsOf(context),
                                   ),
                                 ),
                               ),
@@ -395,6 +397,7 @@ class FootballPainter extends CustomPainter {
     required this.clouds,
     required this.keeper,
     required this.outfit,
+    this.reducedMotion = false,
   }) : super(repaint: Listenable.merge([game, weather, breeze, clouds]));
   final FootballGame game;
   final HouseLight light;
@@ -403,6 +406,7 @@ class FootballPainter extends CustomPainter {
   final Animation<double> clouds;
   final CatKind keeper;
   final CatOutfit outfit;
+  final bool reducedMotion;
   @override
   void paint(Canvas c, Size size) {
     PatioBackdrop(
@@ -580,6 +584,43 @@ class FootballPainter extends CustomPainter {
         c.drawCircle(at, 3, p);
       }
     }
+    final settle = ((game.resultAge - .09) / .63).clamp(0.0, 1.0);
+    if (!reducedMotion &&
+        settle > 0 &&
+        settle < 1 &&
+        (game.result == FootballResult.goal ||
+            game.result == FootballResult.save)) {
+      final scored = game.result == FootballResult.goal;
+      final at = scored
+          ? Offset(
+              game.ball.dx.clamp(FootballGame.leftPost, FootballGame.rightPost),
+              FootballGame.goalY,
+            )
+          : Offset(game.keeperX, FootballGame.keeperY);
+      final tint = scored && game.goals.isOdd
+          ? const Color(0xffffd890)
+          : const Color(0xffb4f2de);
+      final ink = Paint()
+        ..color = tint.withValues(alpha: math.sin(settle * math.pi) * .72)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5
+        ..strokeCap = StrokeCap.round;
+      final radius = 15 + settle * 40;
+      c.drawArc(
+        Rect.fromCircle(center: at, radius: radius),
+        scored ? math.pi * 1.08 : math.pi * .13,
+        math.pi * .78,
+        false,
+        ink,
+      );
+      c.drawArc(
+        Rect.fromCircle(center: at, radius: radius * .72),
+        scored ? math.pi * 1.18 : math.pi * .23,
+        math.pi * .58,
+        false,
+        ink,
+      );
+    }
     c.restore();
   }
 
@@ -588,5 +629,6 @@ class FootballPainter extends CustomPainter {
       old.game != game ||
       old.light != light ||
       old.keeper != keeper ||
-      old.outfit != outfit;
+      old.outfit != outfit ||
+      old.reducedMotion != reducedMotion;
 }

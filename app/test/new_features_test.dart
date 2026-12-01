@@ -40,13 +40,14 @@ void main() {
     expect(entry.cells, ['', 'A', '', '', 'S']);
   });
   test(
-    'Meow shuffle plays seven recordings without consecutive repetitions',
+    'Meow shuffle plays all ten recordings without consecutive repetitions',
     () {
+      expect(MeowRotation.assets.length, 10);
       final rotation = MeowRotation(random: Random(14));
       String? previous;
       for (var round = 0; round < 20; round++) {
         final bag = <String>{};
-        for (var i = 0; i < 7; i++) {
+        for (var i = 0; i < MeowRotation.assets.length; i++) {
           final file = rotation.next();
           expect(file, isNot(previous));
           bag.add(file);

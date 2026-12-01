@@ -177,6 +177,9 @@ void main() {
       );
       final index = g.frames.indexOf(formation);
       expect(g.frames[index + 1].phase, SweetPhase.gravity);
+      expect(g.frames[index + 1].tileSources, isNotEmpty);
+      expect(g.frames[index + 2].phase, SweetPhase.spawn);
+      expect(g.frames[index + 2].affected, isNotEmpty);
     }
   });
 }

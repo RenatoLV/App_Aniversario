@@ -6,6 +6,7 @@ import 'game_audio.dart';
 import 'house_day_cycle.dart';
 import 'maruversary.dart';
 import 'patio_art.dart';
+import 'motion_accents.dart';
 
 enum _RoomMoment { cuddle, churu, litter, thoughts, yarn, window, food, cards }
 
@@ -384,7 +385,11 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                           child: AnimatedBuilder(
                             animation: _life,
                             builder: (context, _) => CustomPaint(
-                              painter: _WindowLandscape(_life.value, light),
+                              painter: _WindowLandscape(
+                                _life.value,
+                                light,
+                                reduced: reduced,
+                              ),
                             ),
                           ),
                         ),
@@ -818,6 +823,27 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                                               ),
                                             ),
                                           ),
+                                        if (_purring == cat && !reduced)
+                                          Positioned.fill(
+                                            child: AnimatedBuilder(
+                                              animation: _purr,
+                                              builder: (context, _) =>
+                                                  MotionAccent(
+                                                    progress: _purr.value,
+                                                    motif: cat == CatKind.maru
+                                                        ? MotionMotif.paw
+                                                        : MotionMotif.glint,
+                                                    color: const Color(
+                                                      0xffc97596,
+                                                    ),
+                                                    origin: const Alignment(
+                                                      .54,
+                                                      -.36,
+                                                    ),
+                                                    variant: cat.index,
+                                                  ),
+                                            ),
+                                          ),
                                         if (_purring == cat)
                                           Positioned(
                                             top: -6,
@@ -1105,7 +1131,8 @@ class _RoomBackdrop extends CustomPainter {
 class _WindowLandscape extends CustomPainter {
   final double t;
   final HouseLight light;
-  _WindowLandscape(this.t, this.light);
+  final bool reduced;
+  _WindowLandscape(this.t, this.light, {required this.reduced});
   @override
   void paint(Canvas c, Size s) {
     c.save();
@@ -1233,6 +1260,23 @@ class _WindowLandscape extends CustomPainter {
           ),
       );
     }
+    if (!reduced) {
+      final mote = Paint();
+      for (var i = 0; i < 5; i++) {
+        final phase = (t + i * .19) % 1;
+        final sway = math.sin(phase * math.pi * 2 + i);
+        final at = Offset(
+          s.width * (.16 + i * .16) + sway * 3,
+          s.height * (.88 - phase * .32),
+        );
+        mote.color = light
+            .tint(const Color(0xfffcf1bb), const Color(0xffc8f2af))
+            .withValues(
+              alpha: math.sin(phase * math.pi) * (.35 + light.night * .30),
+            );
+        c.drawCircle(at, i.isEven ? 1.3 : .85, mote);
+      }
+    }
     final frame = Paint()
       ..color = const Color(0xfff6eee2)
       ..strokeWidth = 3;
@@ -1247,7 +1291,7 @@ class _WindowLandscape extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _WindowLandscape old) =>
-      old.t != t || old.light != light;
+      old.t != t || old.light != light || old.reduced != reduced;
 }
 
 class _LitterTray extends CustomPainter {
