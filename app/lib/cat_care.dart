@@ -13,6 +13,7 @@ class CatClothing {
   final Color color;
   const CatClothing(this.id, this.name, this.slot, this.icon, this.color);
   bool get casinoExclusive => id.startsWith('casino_');
+  bool get christmasGift => id == 'santa_hat' || id == 'santa_beard';
   int get price => switch (id) {
     'crown' ||
     'wizard' ||
@@ -515,6 +516,20 @@ const catWardrobe = [
     Icons.auto_awesome_rounded,
     Color(0xff69679d),
   ),
+  CatClothing(
+    'santa_hat',
+    'Gorrito de Papá Noel',
+    ClothingSlot.head,
+    Icons.ac_unit_rounded,
+    Color(0xffd63a42),
+  ),
+  CatClothing(
+    'santa_beard',
+    'Barba de Papá Noel',
+    ClothingSlot.eyes,
+    Icons.face_retouching_natural_rounded,
+    Color(0xfffaf6ee),
+  ),
 ];
 
 CatClothing? clothingById(String? id) {
@@ -552,6 +567,8 @@ String clothingDescription(CatClothing item) {
     'frog': 'Gorrito suave y simpático con ojitos de ranita.',
     'glasses_rainbow': 'Cristales coloridos que alegran cualquier paseo.',
     'glasses_cyber': 'Visor futurista con brillo neón lavanda.',
+    'santa_hat': 'Gorrito navideño de terciopelo rojo con pomponcito suave.',
+    'santa_beard': 'Barba esponjosa de Papá Noel con bigote navideño de regalo.',
   };
   final exact = byId[item.id];
   if (exact != null) return exact;
@@ -714,6 +731,8 @@ class CatCare extends ChangeNotifier {
     'beanie',
     'glasses',
     'shirt_stripes',
+    'santa_hat',
+    'santa_beard',
   };
   final Set<String> _ownedClothes = {...starterClothes};
   bool ownsClothing(CatClothing item) => _ownedClothes.contains(item.id);

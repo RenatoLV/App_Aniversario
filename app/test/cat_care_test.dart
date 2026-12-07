@@ -98,14 +98,20 @@ void main() {
       expect(GameStore(prefs).catCare.stock(CatFood.salmon), 0);
     },
   );
-  test('Wardrobe keeps sixty shop garments plus six casino exclusives', () {
-    expect(catWardrobe.length, 66);
-    expect(catWardrobe.map((item) => item.id).toSet().length, 66);
+  test('Wardrobe keeps sixty shop garments, six casino exclusives and two Santa gifts', () {
+    expect(catWardrobe.length, 68);
+    expect(catWardrobe.map((item) => item.id).toSet().length, 68);
     expect(catWardrobe.where((item) => item.casinoExclusive).length, 6);
+    expect(catWardrobe.where((item) => item.christmasGift).length, 2);
     for (final slot in ClothingSlot.values) {
       expect(
         catWardrobe
-            .where((item) => item.slot == slot && !item.casinoExclusive)
+            .where(
+              (item) =>
+                  item.slot == slot &&
+                  !item.casinoExclusive &&
+                  !item.christmasGift,
+            )
             .length,
         15,
       );

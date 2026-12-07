@@ -1,4 +1,5 @@
 import 'paw_background.dart';
+import 'christmas_decor.dart';
 import 'dart:convert';
 import 'dart:math';
 
@@ -746,6 +747,17 @@ class _WordleScreenState extends State<WordleScreen>
       body: Stack(
         key: _stageKey,
         children: [
+          const Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 15,
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: CustomPaint(painter: ChristmasGarlandPainter(swags: 4)),
+              ),
+            ),
+          ),
           PawBackground(
             startPalette: 2,
             child: Focus(

@@ -16,6 +16,7 @@ import 'package:image_picker/image_picker.dart';
 import 'game.dart';
 import 'store.dart';
 import 'cat_character.dart';
+import 'christmas_decor.dart';
 import 'backend.dart';
 import 'wordle.dart';
 import 'game_result.dart';
@@ -44,15 +45,18 @@ import 'cat_care_screen.dart';
 import 'card_media.dart';
 import 'celestial_reveal.dart';
 import 'pack_destination.dart';
+import 'app_theme.dart';
+import 'home_catalog.dart';
+import 'football_screen.dart';
+import 'patio_weather.dart';
+import 'marus_zombies/mz_screen.dart';
 import 'bomber/bomber_screen.dart';
 import 'lucky_palace/lucky_palace_screen.dart';
 import 'lucky_palace/casino_balance_badge.dart';
 import 'lucky_palace/scratch/scratch_screen.dart';
 import 'uncanny_golf/ucg_screen.dart';
 
-const ink = Color(0xff293f39),
-    cream = Color(0xfffaf6ee),
-    green = Color(0xff31594c);
+const ink = AppColors.ink, cream = AppColors.cream, green = AppColors.green;
 const tileColors = [
   Color(0xfff3e8ff),
   Color(0xffff6482),
@@ -122,36 +126,20 @@ class _RinconAppState extends State<RinconApp> {
         child: MaruversaryDay(
           builder: (context, celebrating) => MaruversaryEntrance(
             enabled: celebrating,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                child!,
-                _RouteAccentLayer(accent: _routeAccent),
-              ],
+            child: ChristmasEntrance(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  child!,
+                  _RouteAccentLayer(accent: _routeAccent),
+                ],
+              ),
             ),
           ),
         ),
       ),
     ),
-    theme: ThemeData(
-      useMaterial3: true,
-      scaffoldBackgroundColor: cream,
-      colorScheme: ColorScheme.fromSeed(seedColor: green, surface: cream),
-      textTheme: const TextTheme(
-        headlineLarge: TextStyle(
-          fontSize: 36,
-          fontWeight: FontWeight.w800,
-          color: ink,
-          letterSpacing: -1.4,
-        ),
-        headlineSmall: TextStyle(fontWeight: FontWeight.w700, color: ink),
-      ),
-      appBarTheme: const AppBarTheme(
-        backgroundColor: cream,
-        foregroundColor: ink,
-        centerTitle: false,
-      ),
-    ),
+    theme: AppTheme.light(),
     home: RinconHome(store: store),
   );
 }
@@ -306,6 +294,47 @@ class _RinconHomeState extends State<RinconHome>
   }
 
   bool _gameRouteOpen = false;
+  late final PatioWeather _patioWeather = PatioWeather(s.prefs);
+  late bool _santaBannerDismissed =
+      s.prefs.getBool('christmas.santaGiftBannerSeen.2026') ?? false;
+
+  bool get _catsWearingSantaGift {
+    for (final cat in CatKind.values) {
+      final outfit = s.catCare.outfit(cat);
+      if (outfit.head != 'santa_hat' || outfit.eyes != 'santa_beard') {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  Future<void> _equipSantaGift() async {
+    for (final cat in CatKind.values) {
+      final current = s.catCare.outfit(cat);
+      await s.catCare.applyOutfit(
+        cat,
+        CatOutfit(
+          neck: current.neck,
+          head: 'santa_hat',
+          eyes: 'santa_beard',
+          body: current.body,
+        ),
+      );
+    }
+    if (!mounted) return;
+    ChristmasEntrance.replay(context);
+    setState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('¡Gorrito y barba de Papá Noel puestos en Maru y Lady!'),
+      ),
+    );
+  }
+
+  Future<void> _dismissSantaBanner() async {
+    await s.prefs.setBool('christmas.santaGiftBannerSeen.2026', true);
+    if (mounted) setState(() => _santaBannerDismissed = true);
+  }
   Map<String, dynamic>? _cloudMember;
   String? _cloudError;
   bool _cloudBusy = false;
@@ -698,204 +727,507 @@ class _RinconHomeState extends State<RinconHome>
     _packAnimation.dispose();
     _packCarousel.dispose();
     _collectionSearch.dispose();
+    _patioWeather.dispose();
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: s,
-    builder: (context, _) => MenuSwipe(
-      onStep: (step) => _selectPage((page + step).clamp(0, 3)),
-      child: Scaffold(
-        appBar: AppBar(
-          title: SizedBox(height: 48, child: BrandTitle(prefs: s.prefs)),
-          actions: [
-            IconButton(
-              tooltip: 'Logros y recompensas',
-              icon: const Icon(Icons.emoji_events_rounded),
-              onPressed: () => showDialog<void>(
-                context: context,
-                builder: (context) => AlertDialog(
-                  title: const Text('Logros · premio único'),
-                  content: SizedBox(
-                    width: 360,
-                    child: SingleChildScrollView(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Text(
-                            'Los premios se suman automáticamente al monedero una sola vez.',
-                          ),
-                          for (final entry
-                              in GameStore.achievementRewards.entries)
-                            ListTile(
-                              leading: Icon(
-                                s.achievementUnlocked(entry.key)
-                                    ? Icons.check_circle
-                                    : Icons.emoji_events_outlined,
-                              ),
-                              title: Text(entry.value.$1),
-                              subtitle: Text(
-                                '+${entry.value.$2} monedas · ${s.achievementUnlocked(entry.key) ? 'Conseguido' : 'Pendiente'}',
-                              ),
-                            ),
-                        ],
-                      ),
+  String? get _lastGameId => s.prefs.getString('home.lastGame');
+
+  Future<void> _launchGame(HomeGameEntry game) async {
+    if (_gameRouteOpen) return;
+    await s.prefs.setString('home.lastGame', game.id);
+    if (mounted) setState(() {});
+    switch (game.id) {
+      case 'blocks-v1':
+        await _play('/blocks', BlockScreen(store: s));
+        if (_cloudMember != null) {
+          try {
+            await Backend.submitHighscore('blocks-v1', s.best);
+            await _refreshCloud();
+          } catch (_) {
+            if (mounted) {
+              setState(
+                () => _cloudError =
+                    'El récord está guardado aquí; falta sincronizarlo.',
+              );
+            }
+          }
+        }
+      case 'wordlady':
+        await _play('/wordle', WordleScreen(store: s));
+      case 'candy-churu-cat':
+        await _play('/sweet', SweetScreen(store: s));
+      case 'ascenso-maruzon':
+        await _play('/leap', LeapScreen(store: s));
+      case 'marus-zombies':
+        await _play('/marus-zombies', MarusZombiesScreen(store: s));
+      case 'football':
+        _patioWeather.start();
+        await _play('/goal', FootballScreen(store: s, weather: _patioWeather));
+      case 'bomber-miau':
+        await _play('/bomber', BomberScreen(store: s));
+      case 'lucky-palace':
+        await _play('/lucky-palace', LuckyPalaceScreen(store: s));
+      case 'lucky-palace-scratch':
+        await _play('/lucky-palace/scratch', ScratchScreen(store: s));
+      case 'uncanny-cat-golf':
+        await _play('/uncanny-golf', UncannyGolfScreen(store: s));
+    }
+  }
+
+  void _showAchievementsDialog() {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Logros · premio único'),
+        content: SizedBox(
+          width: 360,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Los premios se suman automáticamente al monedero una sola vez.',
+                ),
+                for (final entry in GameStore.achievementRewards.entries)
+                  ListTile(
+                    leading: Icon(
+                      s.achievementUnlocked(entry.key)
+                          ? Icons.check_circle
+                          : Icons.emoji_events_outlined,
+                      color: s.achievementUnlocked(entry.key)
+                          ? AppColors.green
+                          : AppColors.inkMuted,
+                    ),
+                    title: Text(entry.value.$1),
+                    subtitle: Text(
+                      '+${entry.value.$2} monedas · ${s.achievementUnlocked(entry.key) ? 'Conseguido' : 'Pendiente'}',
                     ),
                   ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('Listo'),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Listo'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showProfileSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+          child: ListenableBuilder(
+            listenable: s.cloud,
+            builder: (context, _) {
+              final member = _cloudMember;
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('Cuenta y progreso', style: AppTheme.heading(22)),
+                  const SizedBox(height: AppSpace.sm),
+                  if (member == null) ...[
+                    Text(
+                      _cloudError ??
+                          'Inicia sesión con Google para respaldar tus cartas, monedas y récords.',
+                      style: const TextStyle(color: AppColors.inkMuted),
+                    ),
+                    const SizedBox(height: AppSpace.md),
+                    FilledButton.icon(
+                      onPressed: _cloudBusy
+                          ? null
+                          : () {
+                              Navigator.pop(sheetContext);
+                              _activateCloud();
+                            },
+                      icon: const Icon(Icons.cloud_outlined),
+                      label: Text(
+                        _cloudError == null
+                            ? 'Continuar con Google'
+                            : 'Reintentar',
+                      ),
+                    ),
+                  ] else ...[
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const CircleAvatar(
+                        backgroundColor: AppColors.surfaceTint,
+                        child: Icon(Icons.cloud_done, color: AppColors.green),
+                      ),
+                      title: Text(
+                        'Conectado como ${member['nickname']}',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(
+                        Backend.auth.currentUser?.email ??
+                            'Tu cuenta y progreso sincronizado.',
+                      ),
+                    ),
+                    const SizedBox(height: AppSpace.xs),
+                    Text(
+                      s.cloud.status,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppColors.inkMuted,
+                      ),
+                    ),
+                    if (s.pendingNoteCount > 0) ...[
+                      const SizedBox(height: AppSpace.xs),
+                      Text(
+                        '${s.pendingNoteCount} nota(s) pendiente(s) de sincronizar',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: AppColors.inkMuted,
+                        ),
+                      ),
+                    ],
+                    if (_cloudError != null) ...[
+                      const SizedBox(height: AppSpace.sm),
+                      Text(
+                        _cloudError!,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: Color(0xff9b2c2c),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: AppSpace.md),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(sheetContext);
+                        _editNickname();
+                      },
+                      icon: const Icon(Icons.edit_outlined),
+                      label: const Text('Cambiar nombre de usuario'),
+                    ),
+                    const SizedBox(height: AppSpace.sm),
+                    TextButton.icon(
+                      onPressed: _cloudBusy
+                          ? null
+                          : () async {
+                              Navigator.pop(sheetContext);
+                              setState(() => _cloudBusy = true);
+                              try {
+                                await s.disconnectCloud();
+                                if (mounted) {
+                                  setState(() {
+                                    _cloudMember = null;
+                                  });
+                                }
+                              } finally {
+                                if (mounted) setState(() => _cloudBusy = false);
+                              }
+                            },
+                      icon: const Icon(Icons.logout_rounded),
+                      label: const Text('Cerrar sesión'),
                     ),
                   ],
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showMoreSheet() {
+    final unlocked = GameStore.achievementRewards.keys
+        .where(s.achievementUnlocked)
+        .length;
+    final total = GameStore.achievementRewards.length;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 4,
                 ),
+                child: Text('Más opciones', style: AppTheme.heading(20)),
               ),
-            ),
-            const AudioSettingsButton(),
-            const AppUpdateButton(),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 105),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.end,
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 6,
+                ),
+                child: Wrap(
+                  spacing: AppSpace.md,
+                  runSpacing: AppSpace.sm,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         const CoinIcon(size: 19),
-                        const SizedBox(width: 5),
+                        const SizedBox(width: 6),
                         Text(
-                          '${s.coins}',
-                          style: const TextStyle(fontSize: 13),
+                          '${s.coins} monedas',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.ink,
+                          ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 3),
                     const CasinoBalanceBadge(),
                   ],
                 ),
               ),
-            ),
-            const SizedBox(width: 12),
-          ],
+              const Divider(),
+              ListTile(
+                leading: const Icon(
+                  Icons.emoji_events_rounded,
+                  color: AppColors.green,
+                ),
+                title: const Text('Logros y recompensas'),
+                subtitle: Text('$unlocked de $total conseguidos'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _showAchievementsDialog();
+                },
+              ),
+              if (Backend.configured)
+                ListTile(
+                  leading: Icon(
+                    _cloudMember == null
+                        ? Icons.cloud_outlined
+                        : Icons.cloud_done,
+                    color: AppColors.green,
+                  ),
+                  title: Text(
+                    _cloudMember == null
+                        ? 'Cuenta y respaldo'
+                        : 'Conectado como ${_cloudMember!['nickname']}',
+                  ),
+                  subtitle: Text(
+                    _cloudMember == null
+                        ? 'Inicia sesión para guardar tu progreso'
+                        : 'Ver sincronización o cerrar sesión',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    _showProfileSheet();
+                  },
+                ),
+              const AppUpdateButton(asListTile: true),
+            ],
+          ),
         ),
-        body: PawBackground(
-          startPalette: page,
-          child: SafeArea(
-            child: Column(
-              children: [
-                if (s.saveError != null || s.noteSyncError != null)
-                  MaterialBanner(
-                    content: Text((s.saveError ?? s.noteSyncError)!),
-                    actions: [
-                      TextButton(
-                        onPressed: s.retrySavedData,
-                        child: const Text('Reintentar'),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final showInlineChips = width >= 380 && textScale <= 1.3;
+    return ListenableBuilder(
+      listenable: s,
+      builder: (context, _) => MenuSwipe(
+        onStep: (step) => _selectPage((page + step).clamp(0, 3)),
+        child: Scaffold(
+          appBar: AppBar(
+            title: SizedBox(height: 48, child: BrandTitle(prefs: s.prefs)),
+            actions: [
+              Semantics(
+                label: 'Monedas: ${s.coins}',
+                excludeSemantics: true,
+                child: Container(
+                  key: const ValueKey('home-coins-badge'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceWarm,
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const CoinIcon(size: 18),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${s.coins}',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.ink,
+                        ),
                       ),
                     ],
                   ),
-                Expanded(
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: page == 3
-                            ? 1440
-                            : page == 1
-                            ? 1000
-                            : 650,
-                      ),
-                      child: TweenAnimationBuilder<double>(
-                        key: ValueKey(page),
-                        duration: MediaQuery.disableAnimationsOf(context)
-                            ? Duration.zero
-                            : const Duration(milliseconds: 180),
-                        curve: Curves.easeOutCubic,
-                        tween: Tween(begin: 0, end: 1),
-                        builder: (context, t, child) {
-                          final (motif, color) = switch (page) {
-                            0 => (MotionMotif.leaf, const Color(0xff3c9876)),
-                            1 => (MotionMotif.glint, const Color(0xffb4873d)),
-                            2 => (MotionMotif.ribbon, const Color(0xff9270b0)),
-                            _ => (MotionMotif.paw, const Color(0xffad7481)),
-                          };
-                          return Stack(
-                            children: [
-                              Opacity(opacity: .84 + .16 * t, child: child),
-                              if (t > 0 && t < 1)
-                                Positioned(
-                                  right: 10,
-                                  top: 4,
-                                  width: 96,
-                                  height: 76,
-                                  child: MotionAccent(
-                                    progress: t,
-                                    motif: motif,
-                                    color: color,
-                                    variant: page,
-                                    origin: const Alignment(0, .6),
+                ),
+              ),
+              if (showInlineChips) ...[
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceWarm,
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: const CasinoBalanceBadge(),
+                ),
+              ],
+              const AudioSettingsButton(),
+              IconButton(
+                key: const ValueKey('home-more-button'),
+                tooltip: 'Más opciones',
+                icon: const Icon(Icons.more_vert_rounded),
+                onPressed: _showMoreSheet,
+              ),
+              const SizedBox(width: 4),
+            ],
+          ),
+          body: PawBackground(
+            startPalette: page,
+            child: SafeArea(
+              child: Column(
+                children: [
+                  if (s.saveError != null || s.noteSyncError != null)
+                    MaterialBanner(
+                      content: Text((s.saveError ?? s.noteSyncError)!),
+                      actions: [
+                        TextButton(
+                          onPressed: s.retrySavedData,
+                          child: const Text('Reintentar'),
+                        ),
+                      ],
+                    ),
+                  Expanded(
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: page == 3
+                              ? 1440
+                              : page == 1
+                              ? 1000
+                              : page == 0
+                              ? 880
+                              : 650,
+                        ),
+                        child: TweenAnimationBuilder<double>(
+                          key: ValueKey(page),
+                          duration: MediaQuery.disableAnimationsOf(context)
+                              ? Duration.zero
+                              : const Duration(milliseconds: 180),
+                          curve: Curves.easeOutCubic,
+                          tween: Tween(begin: 0, end: 1),
+                          builder: (context, t, child) {
+                            final (motif, color) = switch (page) {
+                              0 => (MotionMotif.leaf, const Color(0xff3c9876)),
+                              1 => (MotionMotif.glint, const Color(0xffb4873d)),
+                              2 => (
+                                MotionMotif.ribbon,
+                                const Color(0xff9270b0),
+                              ),
+                              _ => (MotionMotif.paw, const Color(0xffad7481)),
+                            };
+                            return Stack(
+                              children: [
+                                Opacity(opacity: .84 + .16 * t, child: child),
+                                if (t > 0 && t < 1)
+                                  Positioned(
+                                    right: 10,
+                                    top: 4,
+                                    width: 96,
+                                    height: 76,
+                                    child: MotionAccent(
+                                      progress: t,
+                                      motif: motif,
+                                      color: color,
+                                      variant: page,
+                                      origin: const Alignment(0, .6),
+                                    ),
                                   ),
-                                ),
-                            ],
-                          );
-                        },
-                        child: switch (page) {
-                          0 => home(),
-                          1 => packs(),
-                          2 => collection(),
-                          _ => notes(),
-                        },
+                              ],
+                            );
+                          },
+                          child: switch (page) {
+                            0 => home(),
+                            1 => packs(),
+                            2 => collection(),
+                            _ => notes(),
+                          },
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: page,
-          onDestinationSelected: _selectPage,
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.cottage_outlined),
-              selectedIcon: Icon(Icons.cottage),
-              label: 'Inicio',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.auto_awesome),
-              label: 'Sobres',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.style_outlined),
-              label: 'Colección',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.edit_note),
-              label: 'Nuestro bloc',
-            ),
-          ],
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: page,
+            onDestinationSelected: _selectPage,
+            destinations: const [
+              NavigationDestination(
+                icon: Icon(Icons.cottage_outlined),
+                selectedIcon: Icon(Icons.cottage_rounded),
+                label: 'Inicio',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.auto_awesome_outlined),
+                selectedIcon: Icon(Icons.auto_awesome_rounded),
+                label: 'Sobres',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.style_outlined),
+                selectedIcon: Icon(Icons.style_rounded),
+                label: 'Colección',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.edit_note_outlined),
+                selectedIcon: Icon(Icons.edit_note_rounded),
+                label: 'Nuestro bloc',
+              ),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 
-  Widget _leaderboardButton(String gameId, String title, Color color) =>
-      TextButton.icon(
-        style: TextButton.styleFrom(foregroundColor: color),
-        onPressed: () => showDialog<void>(
-          context: context,
-          builder: (_) => GameLeaderboardDialog(
-            gameId: gameId,
-            title: title,
-            spaceId: _cloudMember?['space_id'] as String?,
-          ),
-        ),
-        icon: const Icon(Icons.leaderboard_outlined),
-        label: const Text('Ver clasificación'),
-      );
+  void _openLeaderboard(String gameId, String title) {
+    showDialog<void>(
+      context: context,
+      builder: (_) => GameLeaderboardDialog(
+        gameId: gameId,
+        title: title,
+        spaceId: _cloudMember?['space_id'] as String?,
+      ),
+    );
+  }
 
   void _showAccessNotice(String message, String action, VoidCallback onAction) {
     final messenger = ScaffoldMessenger.of(context);
@@ -1012,112 +1344,6 @@ class _RinconHomeState extends State<RinconHome>
     if (joined == true) await _refreshCloud();
   }
 
-  Widget _gameSpotlight({
-    required String gameId,
-    bool showLeaderboard = true,
-    required String eyebrow,
-    required String title,
-    required String description,
-    required IconData icon,
-    required List<Color> colors,
-    required Color accent,
-    required VoidCallback onTap,
-  }) => Material(
-    color: Colors.transparent,
-    child: InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(26),
-      child: Ink(
-        padding: const EdgeInsets.all(22),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: colors,
-          ),
-          borderRadius: BorderRadius.circular(26),
-          boxShadow: [
-            BoxShadow(
-              color: colors.first.withValues(alpha: .25),
-              blurRadius: 18,
-              offset: const Offset(0, 8),
-            ),
-          ],
-        ),
-        child: Stack(
-          children: [
-            Positioned(
-              right: -14,
-              bottom: -24,
-              child: Icon(
-                icon,
-                size: 118,
-                color: Colors.white.withValues(alpha: .09),
-              ),
-            ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _GameCardHeading(icon: icon, accent: accent, label: eyebrow),
-                const SizedBox(height: 16),
-                Text(
-                  title,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 25,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -.4,
-                  ),
-                ),
-                const SizedBox(height: 7),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 410),
-                  child: Text(
-                    description,
-                    style: const TextStyle(
-                      color: Color(0xfff4eff8),
-                      fontSize: 13,
-                      height: 1.4,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 17),
-                if (showLeaderboard) _leaderboardButton(gameId, title, accent),
-                const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 15,
-                    vertical: 9,
-                  ),
-                  decoration: BoxDecoration(
-                    color: accent,
-                    borderRadius: BorderRadius.circular(22),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.play_arrow_rounded, color: ink, size: 19),
-                      SizedBox(width: 5),
-                      Text(
-                        'JUGAR',
-                        style: TextStyle(
-                          color: ink,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 1,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-
   void _openCare(CatKind cat) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -1131,355 +1357,253 @@ class _RinconHomeState extends State<RinconHome>
       ? CatKind.lady
       : CatKind.maru;
 
-  Widget home() => ListView(
-    key: const PageStorageKey('home-scroll'),
-    padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-    children: [
-      MaruversaryDay(
-        builder: (context, celebrating) => celebrating
-            ? MaruversaryWelcome(store: s)
-            : const SizedBox.shrink(),
+  Widget home() {
+    final lastGame = homeGameById(_lastGameId);
+    final blockActive = s.game.score > 0 && !s.game.over;
+    final continueGame = lastGame ?? homeGameCatalog.first;
+    final hasHistory = lastGame != null || blockActive;
+    final continueSubtitle = continueGame.id == 'blocks-v1'
+        ? (blockActive
+              ? 'Partida en curso · Récord local: ${s.best} puntos.'
+              : 'Récord local: ${s.best} puntos. Completa líneas y suma moneditas.')
+        : continueGame.description;
+    final continueAction = lastGame != null || blockActive
+        ? 'Retomar'
+        : 'Jugar ahora';
+
+    return ListView(
+      key: const PageStorageKey('home-scroll'),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpace.lg,
+        AppSpace.md,
+        AppSpace.lg,
+        AppSpace.xxl,
       ),
-      CatRoom(
-        hungryCat: s.catCare.needs(_hungryCat).food < 55 ? _hungryCat : null,
-        onOpenPatio: () => _play('/patio', PatioScreen(store: s)),
-        onOpenCare: () => _openCare(_hungryCat),
-        onFeedCat: _openCare,
-        ownedCards: s.cards.keys.toList(),
-        cardBuilder: (id) => _CardArt(cardId: id, thumbnail: true),
-      ),
-      if (const bool.fromEnvironment('ANIVERMARU_LOCAL_PREVIEW'))
-        TextButton.icon(
-          onPressed: _previewProgressReview,
-          icon: const Icon(Icons.cloud_download_outlined),
-          label: const Text('Probar menú de recuperación'),
+      children: [
+        MaruversaryDay(
+          builder: (context, celebrating) => celebrating
+              ? MaruversaryWelcome(store: s)
+              : const SizedBox.shrink(),
         ),
-      ListenableBuilder(
-        listenable: s.cloud,
-        builder: (context, _) {
-          final review = s.cloud.review;
-          if (review == null) return const SizedBox.shrink();
-          return Card(
-            child: ListTile(
-              leading: const Icon(Icons.cloud_download_outlined),
-              title: const Text('Revisar los guardados'),
-              subtitle: Text(s.cloud.status),
-              onTap: () => _openProgressReview(review),
-            ),
-          );
-        },
-      ),
-      if (Backend.initializationError != null)
-        ListTile(
-          leading: const Icon(Icons.cloud_off_outlined),
-          title: Text(Backend.initializationError!),
-          trailing: TextButton(
-            onPressed: _cloudBusy
-                ? null
-                : () async {
-                    setState(() => _cloudBusy = true);
-                    try {
-                      await Backend.initialize();
-                      await _refreshCloud();
-                    } finally {
-                      if (mounted) setState(() => _cloudBusy = false);
-                    }
-                  },
-            child: const Text('Reintentar'),
+        CatRoom(
+          hungryCat: s.catCare.needs(_hungryCat).food < 55 ? _hungryCat : null,
+          onOpenPatio: () => _play(
+            '/patio',
+            PatioScreen(store: s, weather: _patioWeather),
           ),
+          onOpenCare: () => _openCare(_hungryCat),
+          onFeedCat: _openCare,
+          ownedCards: s.cards.keys.toList(),
+          cardBuilder: (id) => _CardArt(cardId: id, thumbnail: true),
+          weather: _patioWeather,
+          initialWindowScene: s.prefs.getInt('home.windowScene') ?? 0,
+          onWindowSceneChanged: (i) => s.prefs.setInt('home.windowScene', i),
         ),
-      if (Backend.configured) ...[
-        const SizedBox(height: 18),
-        Card(
-          child: ListTile(
-            leading: Icon(
-              _cloudMember == null ? Icons.cloud_outlined : Icons.cloud_done,
-              color: green,
+        if (!_santaBannerDismissed)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpace.md),
+            child: ChristmasWelcomeGiftBanner(
+              alreadyEquipped: _catsWearingSantaGift,
+              onEquipCats: _equipSantaGift,
+              onDismiss: _dismissSantaBanner,
             ),
-            title: Text(
-              _cloudMember == null
-                  ? 'Continuar con Google'
-                  : 'Conectado como ${_cloudMember!['nickname']}',
-            ),
-            subtitle: Text(
-              _cloudError ??
-                  (_cloudMember == null
-                      ? 'Guarda tu progreso en tu cuenta.'
-                      : 'Tu cuenta y progreso sincronizado.'),
-            ),
-            trailing: _cloudBusy
-                ? const CircularProgressIndicator()
-                : (_cloudMember == null
-                      ? const Icon(Icons.chevron_right)
-                      : null),
-            onTap: _cloudMember == null && !_cloudBusy ? _activateCloud : null,
           ),
+        if (const bool.fromEnvironment('ANIVERMARU_LOCAL_PREVIEW'))
+          TextButton.icon(
+            onPressed: _previewProgressReview,
+            icon: const Icon(Icons.cloud_download_outlined),
+            label: const Text('Probar menú de recuperación'),
+          ),
+        ListenableBuilder(
+          listenable: s.cloud,
+          builder: (context, _) {
+            final review = s.cloud.review;
+            if (review == null) return const SizedBox.shrink();
+            return Padding(
+              padding: const EdgeInsets.only(top: AppSpace.md),
+              child: Card(
+                child: ListTile(
+                  leading: const Icon(Icons.cloud_download_outlined),
+                  title: const Text('Revisar los guardados'),
+                  subtitle: Text(s.cloud.status),
+                  onTap: () => _openProgressReview(review),
+                ),
+              ),
+            );
+          },
         ),
-        if (_cloudMember != null)
-          ListenableBuilder(
-            listenable: s.cloud,
-            builder: (context, _) => Column(
-              children: [
-                Text(s.cloud.status, textAlign: TextAlign.center),
-                TextButton.icon(
-                  onPressed: _editNickname,
-                  icon: const Icon(Icons.edit_outlined),
-                  label: const Text('Cambiar nombre de usuario'),
-                ),
-                if (s.pendingNoteCount > 0)
-                  Text(
-                    '${s.pendingNoteCount} nota(s) pendiente(s) de sincronizar',
-                    textAlign: TextAlign.center,
-                  ),
-                Text(
-                  Backend.auth.currentUser?.email ?? '',
-                  style: const TextStyle(fontSize: 12),
-                ),
-                TextButton(
+        if (Backend.initializationError != null)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpace.md),
+            child: Card(
+              child: ListTile(
+                leading: const Icon(Icons.cloud_off_outlined),
+                title: Text(Backend.initializationError!),
+                trailing: TextButton(
                   onPressed: _cloudBusy
                       ? null
                       : () async {
                           setState(() => _cloudBusy = true);
                           try {
-                            await s.disconnectCloud();
-                            if (mounted) {
-                              setState(() {
-                                _cloudMember = null;
-                              });
-                            }
+                            await Backend.initialize();
+                            await _refreshCloud();
                           } finally {
                             if (mounted) setState(() => _cloudBusy = false);
                           }
                         },
-                  child: const Text('Cerrar sesión'),
+                  child: const Text('Reintentar'),
                 ),
-              ],
+              ),
             ),
           ),
-      ],
-      const SizedBox(height: 24),
-      Container(
-        padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(
-          color: green,
-          borderRadius: BorderRadius.circular(28),
+        if (Backend.configured) ...[
+          const SizedBox(height: AppSpace.md),
+          Card(
+            child: ListTile(
+              leading: Icon(
+                _cloudMember == null ? Icons.cloud_outlined : Icons.cloud_done,
+                color: AppColors.green,
+              ),
+              title: Text(
+                _cloudMember == null
+                    ? 'Continuar con Google'
+                    : 'Conectado como ${_cloudMember!['nickname']}',
+              ),
+              subtitle: Text(
+                _cloudError ??
+                    (_cloudMember == null
+                        ? 'Guarda tu progreso en tu cuenta.'
+                        : (s.pendingNoteCount > 0
+                              ? '${s.pendingNoteCount} nota(s) pendiente(s) · Ver perfil'
+                              : 'Cuenta sincronizada · Ver perfil')),
+              ),
+              trailing: _cloudBusy
+                  ? const SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CircularProgressIndicator(strokeWidth: 2.5),
+                    )
+                  : (_cloudError != null && _cloudMember == null
+                        ? TextButton(
+                            onPressed: _activateCloud,
+                            child: const Text('Reintentar'),
+                          )
+                        : const Icon(Icons.chevron_right)),
+              onTap: _cloudBusy
+                  ? null
+                  : (_cloudMember == null
+                        ? _activateCloud
+                        : _showProfileSheet),
+            ),
+          ),
+        ],
+        const SizedBox(height: AppSpace.lg),
+        HomeContinueCard(
+          game: continueGame,
+          hasHistory: hasHistory,
+          subtitle: continueSubtitle,
+          actionLabel: continueAction,
+          onPlay: () => _launchGame(continueGame),
+          onLeaderboard: continueGame.showLeaderboard
+              ? () => _openLeaderboard(continueGame.id, continueGame.title)
+              : null,
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        const SizedBox(height: AppSpace.xl),
+        Wrap(
+          spacing: AppSpace.sm,
+          runSpacing: AppSpace.xs,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          alignment: WrapAlignment.spaceBetween,
           children: [
-            const Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'EL PLAN DE HOY',
-                  style: TextStyle(
-                    color: Color(0xffd9e4c4),
-                    letterSpacing: 2,
-                    fontSize: 10,
-                  ),
-                ),
-                Icon(Icons.pets, color: Color(0xffe7c778), size: 42),
-              ],
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              'Block Blaster Maru Editions',
-              style: TextStyle(
-                fontSize: 26,
-                fontWeight: FontWeight.bold,
-                color: Colors.white,
-              ),
-            ),
-            const SizedBox(height: 8),
+            Text('Juegos', style: AppTheme.heading(22)),
             Text(
-              'Completa líneas. Gana moneditas.\nRécord local: ${s.best} puntos.',
-              style: const TextStyle(color: Color(0xffe0e6dc), height: 1.5),
-            ),
-            const SizedBox(height: 20),
-            _leaderboardButton(
-              'blocks-v1',
-              'Block Blaster Maru Editions',
-              const Color(0xffffdc83),
-            ),
-            const SizedBox(height: 8),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xffedd8a6),
-                foregroundColor: ink,
-              ),
-              onPressed: () async {
-                await _play('/blocks', BlockScreen(store: s));
-                if (_cloudMember != null) {
-                  try {
-                    await Backend.submitHighscore('blocks-v1', s.best);
-                    await _refreshCloud();
-                  } catch (_) {
-                    if (mounted) {
-                      setState(
-                        () => _cloudError =
-                            'El récord está guardado aquí; falta sincronizarlo.',
-                      );
-                    }
-                  }
-                }
-              },
-              icon: const Icon(Icons.play_arrow),
-              label: Text(
-                s.game.score > 0 && !s.game.over
-                    ? 'Retomar Block Blaster'
-                    : 'Jugar Block Blaster',
+              '${homeGameCatalog.length} modos disponibles',
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: AppColors.inkMuted,
               ),
             ),
           ],
         ),
-      ),
-      const SizedBox(height: 24),
-      _gameSpotlight(
-        gameId: 'wordlady',
-        eyebrow: 'RETO DE PALABRAS',
-        title: 'Wordlady',
-        description:
-            'Nuestro Wordle en español. Cinco letras, seis intentos y Lady como compañera.',
-        icon: Icons.spellcheck_rounded,
-        colors: const [Color(0xff5b3b8c), Color(0xff8b65bd)],
-        accent: const Color(0xffffdc83),
-        onTap: () => _play('/wordle', WordleScreen(store: s)),
-      ),
-      const SizedBox(height: 24),
-      _gameSpotlight(
-        gameId: 'candy-churu-cat',
-        eyebrow: 'DULCE DESAFÍO',
-        title: 'Candy Churu Cat',
-        description:
-            'Combina premios, crea especiales y limpia gelatinas junto a Maru y Lady.',
-        icon: Icons.cake_rounded,
-        colors: const [Color(0xffb94975), Color(0xffef779d)],
-        accent: const Color(0xffffe48d),
-        onTap: () => _play('/sweet', SweetScreen(store: s)),
-      ),
-      const SizedBox(height: 24),
-      _gameSpotlight(
-        gameId: 'ascenso-maruzon',
-        eyebrow: 'AVENTURA VERTICAL',
-        title: 'Ascenso Maruzon',
-        description:
-            'Sube desde las profundidades hasta el espacio, recoge monedas y domina los cielos.',
-        icon: Icons.rocket_launch_rounded,
-        colors: const [Color(0xff244b80), Color(0xff477fba)],
-        accent: const Color(0xff9ee8ff),
-        onTap: () => _play('/leap', LeapScreen(store: s)),
-      ),
-      const SizedBox(height: 24),
-      _gameSpotlight(
-        gameId: 'bomber-miau',
-        showLeaderboard: false,
-        eyebrow: 'DUELO DE PATITAS',
-        title: 'Bomber Miau',
-        description:
-            'Cuatro arenas, seis poderes y cuatro gatos. Desafía a la IA o invita a otro jugador.',
-        icon: Icons.local_fire_department_rounded,
-        colors: const [Color(0xff345e68), Color(0xff6c78a8)],
-        accent: const Color(0xffffd989),
-        onTap: () => _play('/bomber', BomberScreen(store: s)),
-      ),
-      const SizedBox(height: 24),
-      _gameSpotlight(
-        gameId: 'lucky-palace',
-        showLeaderboard: false,
-        eyebrow: 'EL CASINO DE MARU Y LADY',
-        title: 'Lucky Palace',
-        description:
-            'Gira los rodillos, consigue giros gratis y canjea tus fichas por monedas y ropa exclusiva para Maru y Lady.',
-        icon: Icons.auto_awesome_rounded,
-        colors: const [Color(0xff452047), Color(0xff86254f)],
-        accent: const Color(0xffffe6a0),
-        onTap: () => _play('/lucky-palace', LuckyPalaceScreen(store: s)),
-      ),
-      const SizedBox(height: 24),
-      _gameSpotlight(
-        gameId: 'lucky-palace-scratch',
-        showLeaderboard: false,
-        eyebrow: 'LOS RASPES DE MARU Y LADY',
-        title: 'Patita de la Suerte',
-        description:
-            'Raspa tu boleto y reúne fichas. Cada raspe revelado te acerca a los premios únicos de Lucky Palace.',
-        icon: Icons.style_rounded,
-        colors: const [Color(0xff593068), Color(0xffa34477)],
-        accent: const Color(0xffffe6a0),
-        onTap: () => _play('/lucky-palace/scratch', ScratchScreen(store: s)),
-      ),
-      const SizedBox(height: 24),
-      _gameSpotlight(
-        gameId: 'uncanny-cat-golf',
-        showLeaderboard: false,
-        eyebrow: 'GOLF ARCADE Y CAOS GATUNO',
-        title: 'Uncanny Cat Golf',
-        description:
-            'Los mapas, personajes, música y menús originales, en horizontal y con controles táctiles transparentes para Android.',
-        icon: Icons.sports_golf_rounded,
-        colors: const [Color(0xff1e3c47), Color(0xff2e7b68)],
-        accent: const Color(0xff80ffdb),
-        onTap: () => _play('/uncanny-golf', UncannyGolfScreen(store: s)),
-      ),
-      const SizedBox(height: 24),
-      Wrap(
-        spacing: 12,
-        runSpacing: 8,
-        children: [
-          const Text(
-            'Pequeñas alegrías',
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-              color: ink,
-            ),
-          ),
-          Text(
-            '${s.cards.length}/${cardNames.length} cartas',
-            style: const TextStyle(color: green),
-          ),
-        ],
-      ),
-      const SizedBox(height: 12),
-      Card(
-        child: ListTile(
-          contentPadding: const EdgeInsets.all(16),
-          leading: const Icon(Icons.card_giftcard, color: green, size: 32),
-          title: const Text('Una sorpresa para ti'),
-          subtitle: const Text(
-            'Abre tu primer sobre con las monedas de bienvenida.',
-          ),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => _selectPage(1),
+        const SizedBox(height: AppSpace.md),
+        HomeGameGrid(
+          games: homeGameCatalog,
+          blockBest: s.best,
+          blockInProgress: blockActive,
+          onPlay: _launchGame,
+          onLeaderboard: (game) => _openLeaderboard(game.id, game.title),
         ),
-      ),
-      const SizedBox(height: 20),
-      const Text(
-        'LO QUE VIENE',
-        style: TextStyle(fontSize: 10, letterSpacing: 2, color: green),
-      ),
-      const ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: Icon(Icons.favorite_border),
-        title: Text('Flechitas de aniversario'),
-        subtitle: Text('En preparación · mapas con formas especiales'),
-        trailing: Icon(Icons.lock_outline, size: 18),
-      ),
-      const ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: Icon(Icons.grid_view),
-        title: Text('Memoria de nosotros'),
-        subtitle: Text('En preparación · parejas de recuerdos'),
-        trailing: Icon(Icons.lock_outline, size: 18),
-      ),
-      const SizedBox(height: 12),
-      const Text(
-        'Tus partidas y cartas siguen guardándose en este dispositivo.\nEl espacio compartido se activa con un código privado.',
-        textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 11, color: Color(0xff748177), height: 1.6),
-      ),
-    ],
-  );
+        const SizedBox(height: AppSpace.md),
+        Wrap(
+          spacing: AppSpace.md,
+          runSpacing: AppSpace.sm,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text('Pequeñas alegrías', style: AppTheme.heading(20)),
+            Text(
+              '${s.cards.length}/${cardNames.length} cartas',
+              style: const TextStyle(
+                color: AppColors.green,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpace.md),
+        Card(
+          child: ListTile(
+            contentPadding: const EdgeInsets.all(AppSpace.lg),
+            leading: const Icon(
+              Icons.card_giftcard,
+              color: AppColors.green,
+              size: 32,
+            ),
+            title: const Text('Una sorpresa para ti'),
+            subtitle: const Text(
+              'Abre tu primer sobre con las monedas de bienvenida.',
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _selectPage(1),
+          ),
+        ),
+        const SizedBox(height: AppSpace.xl),
+        const Text(
+          'LO QUE VIENE',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 1.5,
+            color: AppColors.green,
+          ),
+        ),
+        const ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(Icons.favorite_border),
+          title: Text('Flechitas de aniversario'),
+          subtitle: Text('En preparación · mapas con formas especiales'),
+          trailing: Icon(Icons.lock_outline, size: 18),
+        ),
+        const ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(Icons.grid_view),
+          title: Text('Memoria de nosotros'),
+          subtitle: Text('En preparación · parejas de recuerdos'),
+          trailing: Icon(Icons.lock_outline, size: 18),
+        ),
+        const SizedBox(height: AppSpace.md),
+        const Text(
+          'Tus partidas y cartas siguen guardándose en este dispositivo.\nEl espacio compartido se activa con un código privado.',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 12,
+            color: AppColors.inkMuted,
+            height: 1.5,
+          ),
+        ),
+      ],
+    );
+  }
 
   void _selectPackVolume(int index) {
     if (!mounted || _openingPack || index < 0 || index > 1) return;
@@ -1792,11 +1916,7 @@ class _RinconHomeState extends State<RinconHome>
           Text(
             'MOMAZOS VOL. ${_selectedPackVolume + 1}',
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: ink,
-              fontWeight: FontWeight.w900,
-              fontSize: 22,
-            ),
+            style: AppTheme.heading(22),
           ),
           Text('Turno de $_packCatName', textAlign: TextAlign.center),
           const SizedBox(height: 8),
@@ -2117,17 +2237,10 @@ class _RinconHomeState extends State<RinconHome>
       key: const PageStorageKey("collection-scroll"),
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
           sliver: SliverList.list(
             children: [
-              const Text(
-                'Nuestros tesoros',
-                style: TextStyle(
-                  fontSize: 30,
-                  fontWeight: FontWeight.w800,
-                  color: ink,
-                ),
-              ),
+              Text('Nuestros tesoros', style: AppTheme.heading(26)),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -2162,7 +2275,7 @@ class _RinconHomeState extends State<RinconHome>
                         borderRadius: BorderRadius.circular(22),
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 250),
-                          padding: const EdgeInsets.all(16),
+                          padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
                             gradient: LinearGradient(
                               begin: Alignment.topLeft,
@@ -2196,8 +2309,14 @@ class _RinconHomeState extends State<RinconHome>
                           child: Row(
                             children: [
                               Container(
-                                width: 66,
-                                height: 82,
+                                constraints: const BoxConstraints(
+                                  minWidth: 66,
+                                  minHeight: 74,
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 8,
+                                ),
                                 decoration: BoxDecoration(
                                   gradient: const LinearGradient(
                                     begin: Alignment.topCenter,
@@ -2213,61 +2332,61 @@ class _RinconHomeState extends State<RinconHome>
                                   ),
                                 ),
                                 child: Column(
+                                  mainAxisSize: MainAxisSize.min,
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
-                                    Icon(
+                                    const Icon(
                                       Icons.pets,
                                       color: Colors.white,
-                                      size: 30,
+                                      size: 28,
                                     ),
-                                    SizedBox(height: 5),
+                                    const SizedBox(height: 4),
                                     Text(
                                       isV2 ? 'VOL. 2' : 'VOL. 1',
-                                      style: TextStyle(
+                                      style: const TextStyle(
                                         color: Colors.white,
-                                        fontSize: 10,
+                                        fontSize: 12,
                                         fontWeight: FontWeight.w900,
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
-                              const SizedBox(width: 14),
+                              const SizedBox(width: 12),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     const Text(
-                                      'ÁLBUM · TOCA PARA ABRIR',
+                                      'ÁLBUM',
                                       style: TextStyle(
-                                        color: Color(0xffbdefff),
-                                        fontSize: 9,
-                                        fontWeight: FontWeight.w900,
-                                        letterSpacing: 1.4,
+                                        color: Color(0xffd6f6ff),
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: .8,
                                       ),
                                     ),
-                                    const SizedBox(height: 3),
+                                    const SizedBox(height: 2),
                                     Text(
                                       isV2
                                           ? 'Momazos Vol. 2'
                                           : 'Momazos Vol. 1',
-                                      style: TextStyle(
+                                      style: AppTheme.heading(
+                                        18,
                                         color: Colors.white,
-                                        fontSize: 18,
-                                        fontWeight: FontWeight.w900,
                                       ),
                                     ),
                                     Text(
                                       isV2
                                           ? 'Edición Papu · Aniversario'
                                           : 'Edición Aniversario',
-                                      style: TextStyle(
-                                        color: Color(0xffffe49a),
-                                        fontSize: 11,
+                                      style: const TextStyle(
+                                        color: Color(0xffffe9ad),
+                                        fontSize: 12,
                                         fontWeight: FontWeight.w700,
                                       ),
                                     ),
-                                    const SizedBox(height: 9),
+                                    const SizedBox(height: 6),
                                     ClipRRect(
                                       borderRadius: BorderRadius.circular(9),
                                       child: LinearProgressIndicator(
@@ -2283,12 +2402,12 @@ class _RinconHomeState extends State<RinconHome>
                                             ),
                                       ),
                                     ),
-                                    const SizedBox(height: 5),
+                                    const SizedBox(height: 4),
                                     Text(
                                       '$volumeOwned / ${volumeCards.length} descubiertas',
                                       style: const TextStyle(
                                         color: Colors.white,
-                                        fontSize: 10,
+                                        fontSize: 12,
                                         fontWeight: FontWeight.w700,
                                       ),
                                     ),
@@ -2324,8 +2443,8 @@ class _RinconHomeState extends State<RinconHome>
                       child: Text(
                         'Las cartas no descubiertas permanecen ocultas para evitar spoilers.',
                         style: TextStyle(
-                          fontSize: 11,
-                          color: Color(0xff69776d),
+                          fontSize: 12,
+                          color: AppColors.inkMuted,
                         ),
                       ),
                     ),
@@ -2469,7 +2588,7 @@ class _RinconHomeState extends State<RinconHome>
                         '${order.length} resultados',
                         style: const TextStyle(
                           fontSize: 12,
-                          color: Color(0xff69776d),
+                          color: AppColors.inkMuted,
                         ),
                       ),
                     ],
@@ -2491,7 +2610,7 @@ class _RinconHomeState extends State<RinconHome>
                 child: Text(
                   'No encontramos cartas con esos filtros 🐾',
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: Color(0xff69776d)),
+                  style: TextStyle(color: AppColors.inkMuted),
                 ),
               ),
             ),
@@ -6495,46 +6614,4 @@ class _RealMousePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _GameCardHeading extends StatelessWidget {
-  const _GameCardHeading({
-    required this.icon,
-    required this.accent,
-    required this.label,
-  });
-  final IconData icon;
-  final Color accent;
-  final String label;
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: double.infinity,
-    child: Wrap(
-      alignment: WrapAlignment.spaceBetween,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        Container(
-          width: 48,
-          height: 48,
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: .16),
-            borderRadius: BorderRadius.circular(15),
-            border: Border.all(color: Colors.white.withValues(alpha: .22)),
-          ),
-          child: Icon(icon, color: accent, size: 29),
-        ),
-        Text(
-          label,
-          style: TextStyle(
-            color: accent,
-            fontSize: 10,
-            fontWeight: FontWeight.w900,
-            letterSpacing: 1.6,
-          ),
-        ),
-      ],
-    ),
-  );
 }

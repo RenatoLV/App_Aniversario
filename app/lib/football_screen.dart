@@ -453,6 +453,40 @@ class FootballPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeJoin = StrokeJoin.round,
     );
+    // Christmas pine garland and twinkling lights draped across the goalpost crossbar.
+    const garlandPts = 11;
+    const festiveBulbs = [
+      Color(0xffffe278),
+      Color(0xffe9535c),
+      Color(0xff77dcff),
+      Color(0xff8fe69a),
+    ];
+    for (var i = 0; i < garlandPts; i++) {
+      final bx = 88.0 + (224.0 * i / (garlandPts - 1));
+      final by = 71.0 + math.sin(i * math.pi / 2).abs() * 3.0;
+      final twinkle =
+          0.55 + 0.45 * math.sin(breeze.value * math.pi * 6 + i * 1.1).abs();
+      final color = festiveBulbs[i % festiveBulbs.length];
+      c.drawCircle(
+        Offset(bx, by),
+        5.5,
+        Paint()..color = color.withValues(alpha: .35 * twinkle),
+      );
+      c.drawCircle(
+        Offset(bx, by),
+        2.3,
+        Paint()..color = color.withValues(alpha: (.75 + .25 * twinkle).clamp(0, 1)),
+      );
+    }
+    for (final corner in [const Offset(83, 70), const Offset(317, 70)]) {
+      c.drawCircle(corner, 6.2, Paint()..color = const Color(0xff236647));
+      c.drawCircle(corner, 2.7, Paint()..color = const Color(0xffd63a42));
+      c.drawCircle(
+        corner + const Offset(2.2, 2.0),
+        2.0,
+        Paint()..color = const Color(0xfff7cf63),
+      );
+    }
     c.drawOval(
       Rect.fromCenter(center: Offset(game.keeperX, 230), width: 72, height: 13),
       Paint()..color = const Color(0x24324135),

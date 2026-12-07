@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'backend.dart';
 import 'bloc_people.dart';
+import 'card_media.dart';
 import 'paw_background.dart';
 import 'store.dart';
 
@@ -471,6 +472,7 @@ class _PickTradeCard extends StatelessWidget {
                   ),
                 ),
                 IconButton(
+                  tooltip: 'Cerrar',
                   onPressed: () => Navigator.pop(context),
                   icon: const Icon(Icons.close),
                 ),
@@ -540,21 +542,14 @@ class _TradeCard extends StatelessWidget {
         children: [
           Text(
             label,
-            style: const TextStyle(fontSize: 11, color: Color(0xff477260)),
+            style: const TextStyle(fontSize: 12, color: Color(0xff31594c)),
           ),
           const SizedBox(height: 6),
           AspectRatio(
             aspectRatio: 1,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(8),
-              child: cardAsset(id) == null
-                  ? Center(
-                      child: Text(
-                        cardIcons[id],
-                        style: const TextStyle(fontSize: 40),
-                      ),
-                    )
-                  : Image.asset(cardAsset(id)!, fit: BoxFit.contain),
+              child: CardMedia(cardId: id, thumbnail: true),
             ),
           ),
           const SizedBox(height: 6),
@@ -569,7 +564,7 @@ class _TradeCard extends StatelessWidget {
             '${rarity.label} · ${finish.label}',
             maxLines: 2,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 10),
+            style: const TextStyle(fontSize: 12),
           ),
         ],
       ),

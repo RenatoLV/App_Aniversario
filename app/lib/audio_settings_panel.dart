@@ -46,7 +46,7 @@ class AudioSettingsPanel extends StatelessWidget {
                   ),
                   const Text(
                     'A tu ritmo, con Maru y Lady',
-                    style: TextStyle(fontSize: 12, color: Color(0xff647c6e)),
+                    style: TextStyle(fontSize: 12, color: Color(0xff495c52)),
                   ),
                   const SizedBox(height: 18),
                   _channel(
@@ -143,7 +143,7 @@ class AudioSettingsPanel extends StatelessWidget {
             Expanded(
               child: Text(
                 enabled ? subtitle : 'En silencio',
-                style: const TextStyle(fontSize: 11, color: Color(0xff748478)),
+                style: const TextStyle(fontSize: 12, color: Color(0xff495c52)),
               ),
             ),
             AnimatedContainer(

@@ -18,9 +18,12 @@ class CardMedia extends StatelessWidget {
     final asset = cardAsset(cardId);
     if (asset == null) {
       return Center(
-        child: Text(
-          cardId >= 0 && cardId < cardIcons.length ? cardIcons[cardId] : '?',
-          style: const TextStyle(fontSize: 62),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            cardId >= 0 && cardId < cardIcons.length ? cardIcons[cardId] : '?',
+            style: const TextStyle(fontSize: 62),
+          ),
         ),
       );
     }
@@ -43,9 +46,9 @@ class CardMedia extends StatelessWidget {
           return image(AssetImage(asset));
         }
         final ratio = MediaQuery.devicePixelRatioOf(context);
-        // Round up to reusable decode sizes while preserving every displayed pixel.
+        // Round up to reusable decode sizes while bounding thumbnail memory.
         int pixels(double logical) =>
-            ((logical * ratio / 64).ceil() * 64).clamp(64, 16384);
+            ((logical * ratio / 64).ceil() * 64).clamp(64, 512);
         return image(
           ResizeImage(
             AssetImage(asset),

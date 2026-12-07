@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'cat_character.dart';
+import 'christmas_decor.dart';
 import 'alien_cat.dart';
 import 'leap.dart';
 import 'game_result.dart';
@@ -901,6 +902,7 @@ class _LeapScreenState extends State<LeapScreen>
                                           child: Image.asset(
                                             'assets/gato_cohete.png',
                                             fit: BoxFit.cover,
+                                            cacheWidth: 256,
                                           ),
                                         ),
                                       ),
@@ -1674,6 +1676,13 @@ class LeapWorldPainter extends CustomPainter {
                 .clamp(0.0, 1.0),
       );
       canvas.drawCircle(Offset(x, y), n % 4 == 0 ? 1.7 : .8, p);
+    }
+    if (heaven < .4) {
+      ChristmasSnowPainter(
+        (game.clock * .16) % 1.0,
+        count: 18,
+        opacity: ((1 - space * .55) * .45).clamp(0.15, 0.45),
+      ).paint(canvas, Size(360, height));
     }
     if (space > .15 && heaven < .1) {
       p.color = const Color(0xffceb8dd).withValues(alpha: space * .6);

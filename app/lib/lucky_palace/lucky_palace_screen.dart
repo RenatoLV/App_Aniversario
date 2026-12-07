@@ -18,6 +18,7 @@ import 'engine/lucky_engine.dart';
 import 'data/lucky_models.dart';
 import 'data/lucky_database.dart';
 import 'data/local_lucky_repository.dart';
+import '../christmas_decor.dart';
 import '../game_audio.dart';
 import '../audio_settings_panel.dart';
 import '../store.dart';
@@ -602,8 +603,21 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
     child: Scaffold(
       backgroundColor: LuckyPalette.night,
       body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
+        child: Stack(
+          children: [
+            const Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: 13,
+              child: IgnorePointer(
+                child: ExcludeSemantics(
+                  child: CustomPaint(painter: ChristmasGarlandPainter(swags: 4)),
+                ),
+              ),
+            ),
+            LayoutBuilder(
+              builder: (context, constraints) {
             if (financial) return _responsive(constraints);
             final horizontal =
                 constraints.maxWidth > 700 &&
@@ -797,6 +811,8 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
               ],
             );
           },
+        ),
+          ],
         ),
       ),
     ),

@@ -37,7 +37,8 @@ class AvailableUpdate {
 }
 
 class AppUpdateButton extends StatefulWidget {
-  const AppUpdateButton({super.key});
+  const AppUpdateButton({super.key, this.asListTile = false});
+  final bool asListTile;
   @override
   State<AppUpdateButton> createState() => _AppUpdateButtonState();
 }
@@ -146,6 +147,18 @@ class _AppUpdateButtonState extends State<AppUpdateButton> {
   Widget build(BuildContext context) {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
       return const SizedBox.shrink();
+    }
+    if (widget.asListTile) {
+      return ListTile(
+        leading: Badge(
+          isLabelVisible: update != null,
+          child: const Icon(Icons.system_update),
+        ),
+        title: const Text('Actualizaciones'),
+        subtitle: Text(status),
+        enabled: !busy,
+        onTap: busy ? null : _show,
+      );
     }
     return IconButton(
       tooltip: update == null ? 'Actualizaciones' : status,

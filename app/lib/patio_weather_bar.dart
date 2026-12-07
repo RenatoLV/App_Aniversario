@@ -53,7 +53,7 @@ class PatioWeatherBar extends StatelessWidget {
             child: Text(
               '${light.label} · $text',
               maxLines: 2,
-              style: const TextStyle(fontSize: 11),
+              style: const TextStyle(fontSize: 12),
             ),
           ),
           IconButton(

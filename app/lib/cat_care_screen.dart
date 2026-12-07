@@ -11,6 +11,7 @@ import 'bath_foam.dart';
 import 'house_day_cycle.dart';
 import 'cat_bedroom.dart';
 import 'care_space_art.dart';
+import 'christmas_decor.dart';
 import 'motion_accents.dart';
 import 'wardrobe_studio.dart';
 
@@ -957,6 +958,34 @@ class _CatCareScreenState extends State<CatCareScreen>
                     child: CustomPaint(painter: HouseLampPainter(light)),
                   ),
                 ),
+                const Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: 14,
+                  child: IgnorePointer(
+                    child: ExcludeSemantics(
+                      child: CustomPaint(
+                        painter: ChristmasGarlandPainter(swags: 4),
+                      ),
+                    ),
+                  ),
+                ),
+                if (_room != _CareRoom.bath)
+                  Positioned(
+                    left: 8,
+                    bottom: 30,
+                    child: IgnorePointer(
+                      child: ExcludeSemantics(
+                        child: ChristmasTreeWidget(
+                          key: const ValueKey('care-christmas-tree'),
+                          width: 66,
+                          height: 94,
+                          light: light,
+                        ),
+                      ),
+                    ),
+                  ),
                 Positioned(
                   top: 18,
                   left: 18,

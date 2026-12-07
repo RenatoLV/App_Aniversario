@@ -168,7 +168,14 @@ class HouseTimeBadge extends StatelessWidget {
       children: [
         Icon(light.icon, size: 17, color: light.text),
         const SizedBox(width: 5),
-        Text(light.label, style: TextStyle(fontSize: 10, color: light.text)),
+        Flexible(
+          child: Text(
+            light.label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12, color: light.text),
+          ),
+        ),
       ],
     ),
   );

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../backend.dart';
 import '../bloc_people.dart';
 import '../cat_care.dart';
+import '../christmas_decor.dart';
 import '../store.dart';
 import '../game_audio.dart';
 import 'bomber_config.dart';
@@ -105,11 +106,24 @@ class _BomberScreenState extends State<BomberScreen> {
         foregroundColor: Colors.white,
         title: const Text('Bomber Miau'),
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+      body: Stack(
+        children: [
+          const Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 14,
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: CustomPaint(painter: ChristmasGarlandPainter(swags: 4)),
+              ),
+            ),
+          ),
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 32),
             children: [
               const Text(
                 'Patitas, bombas y una gran escapada',
@@ -487,6 +501,8 @@ class _BomberScreenState extends State<BomberScreen> {
             ],
           ),
         ),
+          ),
+        ],
       ),
     );
   }

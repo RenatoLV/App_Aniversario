@@ -27,6 +27,7 @@ class _PatioScreenState extends State<PatioScreen>
   late final AnimationController clouds;
   bool _opening = false;
   String? _lastActivity;
+  _PatioPreview _preview = _PatioPreview.real;
   Widget _place(
     String label,
     String short,
@@ -147,150 +148,210 @@ class _PatioScreenState extends State<PatioScreen>
   @override
   Widget build(BuildContext context) => HouseDayCycle(
     clock: widget.clock,
-    builder: (context, light) => Scaffold(
-      appBar: AppBar(
-        title: const Text('El patio de Maru y Lady'),
-        actions: [
-          AnimatedBuilder(
-            animation: widget.store,
-            builder: (context, _) => Padding(
-              padding: const EdgeInsets.only(right: 16),
-              child: Center(
-                child: Text(
-                  '● ${widget.store.coins}',
-                  style: const TextStyle(fontWeight: FontWeight.w800),
+    builder: (context, realLight) {
+      final light = _preview.light ?? realLight;
+      final conditions = _preview.conditions ?? weather.conditions;
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('El patio de Maru y Lady'),
+          actions: [
+            AnimatedBuilder(
+              animation: widget.store,
+              builder: (context, _) => Padding(
+                padding: const EdgeInsets.only(right: 16),
+                child: Center(
+                  child: Text(
+                    '● ${widget.store.coins}',
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-          children: [
-            PatioWeatherBar(weather: weather, light: light),
-            LayoutBuilder(
-              builder: (context, bounds) {
-                final width = bounds.maxWidth,
-                    height = (width * 1.04).clamp(330.0, 430.0);
-                final catSize = math.min(156.0, width * .42);
-                return ClipRRect(
-                  borderRadius: BorderRadius.circular(28),
-                  child: SizedBox(
-                    height: height,
-                    child: Stack(
-                      children: [
-                        Positioned.fill(
-                          child: RepaintBoundary(
-                            child: AnimatedBuilder(
-                              animation: Listenable.merge([
-                                breeze,
-                                clouds,
-                                weather,
-                              ]),
-                              builder: (context, _) => CustomPaint(
-                                painter: PatioBackdrop(
-                                  light: light,
-                                  conditions: weather.conditions,
-                                  phase: breeze.value,
-                                  cloudPhase: clouds.value,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          left: 18,
-                          top: 18,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 7,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: .85),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Text(
-                              _lastActivity ?? 'Un ratito al aire libre',
-                              style: TextStyle(
-                                color: Color(0xff31594c),
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          left: 8,
-                          right: 8,
-                          top: height * .26,
-                          child: Wrap(
-                            alignment: WrapAlignment.spaceEvenly,
-                            spacing: 3,
-                            children: [
-                              _place(
-                                'Fútbol de patitas',
-                                'Fútbol',
-                                Icons.sports_soccer,
-                                _football,
-                              ),
-                              _place(
-                                'Marus vs Zombies',
-                                'Jardín',
-                                Icons.local_florist,
-                                _marusZombies,
-                              ),
-                              _place(
-                                'Uncanny Cat Golf',
-                                'Golf',
-                                Icons.sports_golf,
-                                _uncannyGolf,
-                              ),
-                            ],
-                          ),
-                        ),
-                        for (final cat in CatKind.values)
-                          Positioned(
-                            left: cat == CatKind.maru
-                                ? width * .05
-                                : width * .53,
-                            bottom: cat == CatKind.maru ? 22 : 52,
-                            child: TweenAnimationBuilder<double>(
-                              tween: Tween(begin: 0, end: 1),
-                              duration: MediaQuery.disableAnimationsOf(context)
-                                  ? Duration.zero
-                                  : const Duration(milliseconds: 1100),
-                              curve: Curves.easeOutCubic,
-                              builder: (context, t, child) =>
-                                  Transform.translate(
-                                    offset: Offset(
-                                      (1 - t) *
-                                          (cat == CatKind.maru ? -55 : 55),
-                                      (1 - t) * -65,
-                                    ),
-                                    child: Opacity(opacity: t, child: child),
+          ],
+        ),
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+            children: [
+              PatioWeatherBar(weather: weather, light: light),
+              LayoutBuilder(
+                builder: (context, bounds) {
+                  final width = bounds.maxWidth,
+                      height = (width * 1.04).clamp(330.0, 430.0);
+                  final catSize = math.min(156.0, width * .42);
+                  return ClipRRect(
+                    borderRadius: BorderRadius.circular(28),
+                    child: SizedBox(
+                      height: height,
+                      child: Stack(
+                        children: [
+                          Positioned.fill(
+                            child: RepaintBoundary(
+                              child: AnimatedBuilder(
+                                animation: Listenable.merge([
+                                  breeze,
+                                  clouds,
+                                  weather,
+                                ]),
+                                builder: (context, _) => CustomPaint(
+                                  painter: PatioBackdrop(
+                                    light: light,
+                                    conditions: conditions,
+                                    phase: breeze.value,
+                                    cloudPhase: clouds.value,
                                   ),
-                              child: CatActor(
-                                cat: cat,
-                                size: catSize,
-                                showLabel: false,
-                                active: !MediaQuery.disableAnimationsOf(
-                                  context,
                                 ),
-                                sleeping: false,
-                                movable: true,
-                                outfit: widget.store.catCare.outfit(cat),
-                                onPet: () => widget.store.catCare.pet(cat),
                               ),
                             ),
                           ),
-                      ],
+                          Positioned(
+                            left: 14,
+                            right: 14,
+                            top: 14,
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 7,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: .88),
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: Text(
+                                    _lastActivity ?? 'Un ratito al aire libre',
+                                    style: const TextStyle(
+                                      color: Color(0xff31594c),
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                PopupMenuButton<_PatioPreview>(
+                                  key: const ValueKey('patio-atmosphere-menu'),
+                                  tooltip: 'Probar ambiente del patio',
+                                  initialValue: _preview,
+                                  onSelected: (next) =>
+                                      setState(() => _preview = next),
+                                  itemBuilder: (_) => [
+                                    for (final mode in _PatioPreview.values)
+                                      PopupMenuItem(
+                                        value: mode,
+                                        child: Text(mode.label),
+                                      ),
+                                  ],
+                                  child: Container(
+                                    constraints: const BoxConstraints(
+                                      minHeight: 48,
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(alpha: .88),
+                                      borderRadius: BorderRadius.circular(20),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          _preview.icon,
+                                          size: 16,
+                                          color: const Color(0xff31594c),
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          _preview == _PatioPreview.real
+                                              ? 'Ambiente'
+                                              : _preview.label,
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w800,
+                                            color: Color(0xff31594c),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Positioned(
+                            left: 8,
+                            right: 8,
+                            top: height * .26,
+                            child: Wrap(
+                              alignment: WrapAlignment.spaceEvenly,
+                              spacing: 3,
+                              children: [
+                                _place(
+                                  'Fútbol de patitas',
+                                  'Fútbol',
+                                  Icons.sports_soccer,
+                                  _football,
+                                ),
+                                _place(
+                                  'Marus vs Zombies',
+                                  'Jardín',
+                                  Icons.local_florist,
+                                  _marusZombies,
+                                ),
+                                _place(
+                                  'Uncanny Cat Golf',
+                                  'Golf',
+                                  Icons.sports_golf,
+                                  _uncannyGolf,
+                                ),
+                              ],
+                            ),
+                          ),
+                          for (final cat in CatKind.values)
+                            Positioned(
+                              left: cat == CatKind.maru
+                                  ? width * .05
+                                  : width * .53,
+                              bottom: cat == CatKind.maru ? 22 : 52,
+                              child: TweenAnimationBuilder<double>(
+                                tween: Tween(begin: 0, end: 1),
+                                duration: MediaQuery.disableAnimationsOf(context)
+                                    ? Duration.zero
+                                    : const Duration(milliseconds: 1100),
+                                curve: Curves.easeOutCubic,
+                                builder: (context, t, child) =>
+                                    Transform.translate(
+                                      offset: Offset(
+                                        (1 - t) *
+                                            (cat == CatKind.maru ? -55 : 55),
+                                        (1 - t) * -65,
+                                      ),
+                                      child: Opacity(opacity: t, child: child),
+                                    ),
+                                child: CatActor(
+                                  cat: cat,
+                                  size: catSize,
+                                  showLabel: false,
+                                  active: !MediaQuery.disableAnimationsOf(
+                                    context,
+                                  ),
+                                  sleeping: false,
+                                  movable: true,
+                                  outfit: widget.store.catCare.outfit(cat),
+                                  onPet: () => widget.store.catCare.pet(cat),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-                );
-              },
-            ),
+                  );
+                },
+              ),
             const SizedBox(height: 20),
             const Text(
               'A jugar en el pasto',
@@ -426,11 +487,45 @@ class _PatioScreenState extends State<PatioScreen>
             const Text(
               'Datos del clima: Open-Meteo',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 10, color: Color(0xff6e8071)),
+              style: TextStyle(fontSize: 12, color: Color(0xff495c52)),
             ),
           ],
         ),
       ),
-    ),
+    );
+    },
   );
+}
+
+enum _PatioPreview {
+  real('Clima real', Icons.auto_awesome_outlined),
+  day('Día despejado', Icons.wb_sunny_rounded),
+  dusk('Atardecer', Icons.wb_twilight_rounded),
+  night('Noche estrellada', Icons.nightlight_round),
+  cloudy('Nublado', Icons.cloud_rounded),
+  rain('Lluvia', Icons.grain_rounded),
+  storm('Tormenta', Icons.thunderstorm_rounded),
+  fog('Niebla', Icons.blur_on_rounded),
+  snow('Nieve', Icons.ac_unit_rounded);
+
+  const _PatioPreview(this.label, this.icon);
+  final String label;
+  final IconData icon;
+
+  HouseLight? get light => switch (this) {
+    day => const HouseLight(1, 0, HousePeriod.day),
+    dusk => const HouseLight(.45, .9, HousePeriod.dusk),
+    night => const HouseLight(0, 0, HousePeriod.night),
+    _ => null,
+  };
+
+  PatioConditions? get conditions => switch (this) {
+    real => null,
+    day || dusk || night => PatioConditions(0, 20, 6, DateTime(2026)),
+    cloudy => PatioConditions(3, 16, 10, DateTime(2026)),
+    rain => PatioConditions(63, 13, 14, DateTime(2026)),
+    storm => PatioConditions(95, 12, 22, DateTime(2026)),
+    fog => PatioConditions(45, 12, 5, DateTime(2026)),
+    snow => PatioConditions(73, 1, 8, DateTime(2026)),
+  };
 }

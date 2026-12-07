@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'cat_character.dart';
+import 'christmas_decor.dart';
 import 'match3.dart';
 import 'store.dart';
 import 'game_audio.dart';
@@ -1400,6 +1401,10 @@ class _SweetBackground extends CustomPainter {
         _paintPaw(canvas, at + const Offset(8, 16), 1.5, color);
       }
     }
+    ChristmasGarlandPainter(
+      swags: 4,
+    ).paint(canvas, Size(size.width, 16));
+    const ChristmasSnowPainter(.25, count: 16, opacity: .35).paint(canvas, size);
     canvas.restore();
   }
 

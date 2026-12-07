@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../store.dart';
+import '../christmas_decor.dart';
 import '../game_audio.dart';
 import 'mz_catalog.dart';
 import 'mz_levels.dart';
@@ -326,6 +327,18 @@ class _MarusZombiesScreenState extends State<MarusZombiesScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      const SizedBox(
+                        height: 14,
+                        width: double.infinity,
+                        child: IgnorePointer(
+                          child: ExcludeSemantics(
+                            child: CustomPaint(
+                              painter: ChristmasGarlandPainter(swags: 4),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
                       const Text(
                         'UN JARDÍN. MUCHOS MICHIS.',
                         style: TextStyle(

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'cat_character.dart';
+import 'christmas_decor.dart';
 import 'card_media.dart';
 import 'store.dart';
 import 'house_day_cycle.dart';
@@ -45,6 +46,33 @@ class CatBedroomScene extends StatelessWidget {
                   Positioned.fill(
                     child: RepaintBoundary(
                       child: CustomPaint(painter: _BedroomPainter(room, light)),
+                    ),
+                  ),
+                  const Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: 14,
+                    child: IgnorePointer(
+                      child: ExcludeSemantics(
+                        child: CustomPaint(
+                          painter: ChristmasGarlandPainter(swags: 4),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 8,
+                    bottom: height * .10,
+                    child: IgnorePointer(
+                      child: ExcludeSemantics(
+                        child: ChristmasTreeWidget(
+                          key: const ValueKey('bedroom-christmas-tree'),
+                          width: 64,
+                          height: 92,
+                          light: light,
+                        ),
+                      ),
                     ),
                   ),
                   Positioned(

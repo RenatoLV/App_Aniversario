@@ -2,13 +2,25 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'cat_character.dart';
+import 'christmas_decor.dart';
 import 'game_audio.dart';
 import 'house_day_cycle.dart';
 import 'maruversary.dart';
 import 'patio_art.dart';
+import 'patio_weather.dart';
 import 'motion_accents.dart';
 
 enum _RoomMoment { cuddle, churu, litter, thoughts, yarn, window, food, cards }
+
+enum WindowScene {
+  hills('Colinas y pinos'),
+  bay('Bahía y faro'),
+  rooftops('Techos al horizonte'),
+  lake('Lago y montañas');
+
+  const WindowScene(this.label);
+  final String label;
+}
 
 /// A small autonomous room. All props and movements share its coordinates.
 class CatRoom extends StatefulWidget {
@@ -19,6 +31,9 @@ class CatRoom extends StatefulWidget {
   final VoidCallback? onOpenCare;
   final VoidCallback? onOpenPatio;
   final DateTime Function()? clock;
+  final PatioWeather? weather;
+  final int initialWindowScene;
+  final ValueChanged<int>? onWindowSceneChanged;
   const CatRoom({
     super.key,
     this.ownedCards = const [],
@@ -28,6 +43,9 @@ class CatRoom extends StatefulWidget {
     this.onFeedCat,
     this.onOpenPatio,
     this.clock,
+    this.weather,
+    this.initialWindowScene = 0,
+    this.onWindowSceneChanged,
   });
   @override
   State<CatRoom> createState() => _CatRoomState();
@@ -35,7 +53,10 @@ class CatRoom extends StatefulWidget {
 
 class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
   late final AnimationController _life;
+  late final AnimationController _clouds;
   late final AnimationController _purr;
+  late int _windowSceneIndex =
+      widget.initialWindowScene % WindowScene.values.length;
   CatKind? _purring;
   bool? _reducedMotion;
   Timer? _clearPurr;
@@ -136,6 +157,10 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
       vsync: this,
       duration: const Duration(seconds: 6),
     );
+    _clouds = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 72),
+    );
   }
 
   @override
@@ -149,6 +174,7 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
       _detailTimer?.cancel();
       _hopTimer?.cancel();
       _life.value = 0;
+      _clouds.value = 0;
       _hop.value = 0;
       _purr.value = 0;
       _purring = null;
@@ -156,6 +182,7 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
       return;
     }
     _life.repeat();
+    _clouds.repeat();
     _scheduleHop();
     _schedule();
     _detailTimer = Timer.periodic(const Duration(seconds: 6), (_) {
@@ -211,12 +238,19 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
     _sceneTimer?.cancel();
     _detailTimer?.cancel();
     _life.dispose();
+    _clouds.dispose();
     _clearPurr?.cancel();
     _purr.dispose();
     _drawCards.dispose();
     _hopTimer?.cancel();
     _hop.dispose();
     super.dispose();
+  }
+
+  void _cycleWindowScene() {
+    final next = (_windowSceneIndex + 1) % WindowScene.values.length;
+    setState(() => _windowSceneIndex = next);
+    widget.onWindowSceneChanged?.call(next);
   }
 
   void _pet(CatKind cat) {
@@ -259,12 +293,21 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
       child: LayoutBuilder(
         builder: (context, c) {
           final width = c.maxWidth;
-          final doorWidth = math.min(84.0, width * .24);
+          final doorWidth = math.min(88.0, width * .24);
           // Leave room for the active cat in the middle and its companion at the side.
           final catSize = math.min(148.0, width * .30);
           final height = (width * .4 + 165).clamp(285.0, 380.0);
-          // Reserve enough wall below the picture for a full-height door.
-          final pictureSize = math.min(width * .24, (height - 70) * .48);
+          final windowWidth = width * .27;
+          final windowHeight = width * .24;
+          final doorTop = (height * .23).clamp(56.0, 88.0);
+          final centerGap = math.max(40.0, width - 32 - windowWidth - doorWidth);
+          final pictureSize = math.min(
+            width * .20,
+            math.min(centerGap * .62, (height - 96) * .36),
+          );
+          final pictureRight =
+              14 + doorWidth + math.max(8.0, (centerGap - pictureSize) / 2);
+          final windowScene = WindowScene.values[_windowSceneIndex];
           final hungry = widget.onFeedCat == null ? null : widget.hungryCat;
           final moment = hungry == null ? _moment : _RoomMoment.food;
           final maruTurn = hungry == null ? _maruTurn : hungry == CatKind.maru;
@@ -357,7 +400,16 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                     clipBehavior: Clip.none,
                     children: [
                       Positioned.fill(
-                        child: CustomPaint(painter: _RoomBackdrop(light)),
+                        child: CustomPaint(
+                          painter: _RoomBackdrop(
+                            light,
+                            windowWidth: windowWidth,
+                            windowHeight: windowHeight,
+                            doorWidth: doorWidth,
+                            doorTop: doorTop,
+                            hasDoor: widget.onOpenPatio != null,
+                          ),
+                        ),
                       ),
                       Positioned.fill(
                         child: IgnorePointer(
@@ -365,38 +417,93 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                         ),
                       ),
                       Positioned(
-                        top: 17,
-                        left: 16,
-                        child: Container(
-                          width: width * .26,
-                          height: width * .24,
-                          padding: const EdgeInsets.all(4),
-                          decoration: BoxDecoration(
-                            color: const Color(0xffaa886d),
-                            borderRadius: BorderRadius.circular(8),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x18000000),
-                                blurRadius: 6,
-                                offset: Offset(0, 3),
-                              ),
-                            ],
-                          ),
-                          child: AnimatedBuilder(
-                            animation: _life,
-                            builder: (context, _) => CustomPaint(
-                              painter: _WindowLandscape(
-                                _life.value,
-                                light,
-                                reduced: reduced,
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        height: 15,
+                        child: IgnorePointer(
+                          child: ExcludeSemantics(
+                            child: AnimatedBuilder(
+                              animation: _life,
+                              builder: (context, _) => CustomPaint(
+                                painter: ChristmasGarlandPainter(
+                                  phase: _life.value,
+                                  swags: 4,
+                                ),
                               ),
                             ),
                           ),
                         ),
                       ),
                       Positioned(
-                        top: 17,
-                        right: 16,
+                        top: 16,
+                        left: 14,
+                        child: Tooltip(
+                          message:
+                              'Ventana: ${windowScene.label} · toca para cambiar paisaje',
+                          child: Semantics(
+                            button: true,
+                            label:
+                                'Cambiar paisaje de la ventana, actual: ${windowScene.label}',
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                key: const ValueKey('home-window-view'),
+                                onTap: _cycleWindowScene,
+                                borderRadius: BorderRadius.circular(10),
+                                child: Container(
+                                  width: windowWidth,
+                                  height: windowHeight,
+                                  padding: const EdgeInsets.all(4.5),
+                                  decoration: BoxDecoration(
+                                    color: light.tint(
+                                      const Color(0xffb59273),
+                                      const Color(0xff675349),
+                                      const Color(0xffb68768),
+                                    ),
+                                    borderRadius: BorderRadius.circular(9),
+                                    border: Border.all(
+                                      color: light.tint(
+                                        const Color(0xff987458),
+                                        const Color(0xff4a3b37),
+                                      ),
+                                      width: 1.4,
+                                    ),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Color(0x1f000000),
+                                        blurRadius: 6,
+                                        offset: Offset(0, 3),
+                                      ),
+                                    ],
+                                  ),
+                                  child: AnimatedBuilder(
+                                    animation: Listenable.merge([
+                                      _life,
+                                      _clouds,
+                                      if (widget.weather != null)
+                                        widget.weather!,
+                                    ]),
+                                    builder: (context, _) => CustomPaint(
+                                      painter: _WindowLandscape(
+                                        _life.value,
+                                        _clouds.value,
+                                        light,
+                                        reduced: reduced,
+                                        scene: windowScene,
+                                        conditions: widget.weather?.conditions,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        top: 34,
+                        right: widget.onOpenPatio != null ? pictureRight : 16,
                         child: Container(
                           width: pictureSize,
                           height: pictureSize,
@@ -419,6 +526,11 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                           child: Image.asset(
                             'assets/cuadro.jpg',
                             fit: BoxFit.cover,
+                            cacheWidth:
+                                (pictureSize *
+                                        MediaQuery.devicePixelRatioOf(context))
+                                    .ceil()
+                                    .clamp(64, 512),
                             semanticLabel:
                                 'Nuestro cuadro: dos monitos besándose frente a un corazón',
                           ),
@@ -426,9 +538,9 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                       ),
                       if (widget.onOpenPatio != null)
                         Positioned(
-                          top: 27 + pictureSize,
+                          top: doorTop,
                           bottom: 38, // Same wall/floor seam as _RoomBackdrop.
-                          right: 16 + (pictureSize - doorWidth) / 2,
+                          right: 14,
                           width: doorWidth,
                           child: Semantics(
                             button: true,
@@ -442,22 +554,36 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                                 child: Stack(
                                   children: [
                                     Positioned.fill(
-                                      child: CustomPaint(
-                                        key: const ValueKey(
-                                          'home-patio-door-art',
+                                      child: AnimatedBuilder(
+                                        animation: Listenable.merge([
+                                          _life,
+                                          _clouds,
+                                          if (widget.weather != null)
+                                            widget.weather!,
+                                        ]),
+                                        builder: (context, _) => CustomPaint(
+                                          key: const ValueKey(
+                                            'home-patio-door-art',
+                                          ),
+                                          painter: PatioDoorPainter(
+                                            light: light,
+                                            conditions:
+                                                widget.weather?.conditions,
+                                            phase: _life.value,
+                                            cloudPhase: _clouds.value,
+                                          ),
                                         ),
-                                        painter: PatioDoorPainter(light: light),
                                       ),
                                     ),
                                     Positioned(
-                                      top: 8,
-                                      left: 0,
-                                      right: 0,
+                                      top: 6,
+                                      left: 6,
+                                      right: 6,
                                       child: Text(
                                         'Patio',
                                         textAlign: TextAlign.center,
                                         style: TextStyle(
-                                          fontSize: 11,
+                                          fontSize: 12,
                                           color: Color(0xffffedbc),
                                           fontWeight: FontWeight.w800,
                                           shadows: [
@@ -485,9 +611,31 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                           ),
                         ),
                       Positioned(
-                        top: 4,
-                        left: width * .43,
-                        child: HouseTimeBadge(light: light),
+                        top: 5,
+                        left: 14 + windowWidth + 6,
+                        right: 12,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: HouseTimeBadge(light: light),
+                        ),
+                      ),
+                      Positioned(
+                        left: width * .34,
+                        bottom: 38,
+                        child: IgnorePointer(
+                          child: ExcludeSemantics(
+                            child: AnimatedBuilder(
+                              animation: _life,
+                              builder: (context, _) => ChristmasTreeWidget(
+                                key: const ValueKey('christmas-room-tree'),
+                                width: (height * .30).clamp(62.0, 92.0),
+                                height: (height * .42).clamp(88.0, 128.0),
+                                phase: _life.value,
+                                light: light,
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                       if (celebrating)
                         Positioned(
@@ -1018,7 +1166,7 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                     ? 'Tócalos para darles cariño · mantén pulsado y arrastra para moverlos'
                     : 'Toca a $hungryName para abrir su bandeja de comida',
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 10, color: Color(0xff69776d)),
+                style: const TextStyle(fontSize: 12, color: Color(0xff495c52)),
               ),
             ],
           );
@@ -1071,7 +1219,7 @@ class _RoomThought extends StatelessWidget {
               text,
               textAlign: TextAlign.center,
               style: const TextStyle(
-                fontSize: 11,
+                fontSize: 12,
                 height: 1.3,
                 fontWeight: FontWeight.w600,
                 color: Color(0xff48574c),
@@ -1093,7 +1241,21 @@ class _RoomThought extends StatelessWidget {
 
 class _RoomBackdrop extends CustomPainter {
   final HouseLight light;
-  _RoomBackdrop(this.light);
+  final double windowWidth;
+  final double windowHeight;
+  final double doorWidth;
+  final double doorTop;
+  final bool hasDoor;
+
+  _RoomBackdrop(
+    this.light, {
+    required this.windowWidth,
+    required this.windowHeight,
+    required this.doorWidth,
+    required this.doorTop,
+    required this.hasDoor,
+  });
+
   @override
   void paint(Canvas c, Size s) {
     c.drawRect(
@@ -1105,14 +1267,57 @@ class _RoomBackdrop extends CustomPainter {
           colors: [light.wallTop, light.wallBottom],
         ).createShader(Offset.zero & s),
     );
+
+    // Subtle dado rail / wall wainscoting shadow line so walls feel cozy.
+    final railY = s.height * .62;
+    c.drawLine(
+      Offset(0, railY),
+      Offset(hasDoor ? s.width - doorWidth - 14 : s.width, railY),
+      Paint()
+        ..color = light
+            .tint(const Color(0xffd7c2aa), const Color(0xff544f68))
+            .withValues(alpha: .42)
+        ..strokeWidth = 1.5,
+    );
+
+    // Floor surface + planks + rug.
+    final floorTop = s.height - 38;
     final p = Paint()..color = light.floor;
-    c.drawRect(Rect.fromLTWH(0, s.height - 38, s.width, 38), p);
+    c.drawRect(Rect.fromLTWH(0, floorTop, s.width, 38), p);
     p
       ..color = const Color(0xffcda984).withValues(alpha: .35)
       ..strokeWidth = 1;
     for (var x = 0.0; x < s.width; x += 60) {
-      c.drawLine(Offset(x, s.height - 38), Offset(x - 15, s.height), p);
+      c.drawLine(Offset(x, floorTop), Offset(x - 15, s.height), p);
     }
+
+    // Architectural baseboard (zócalo) along the wall-floor seam.
+    final baseboardColor = light.tint(
+      const Color(0xffcfb393),
+      const Color(0xff5a4946),
+      const Color(0xffcca383),
+    );
+    final baseboardTop = floorTop - 9;
+    final leftStop = hasDoor ? s.width - doorWidth - 14 : s.width;
+    c.drawRect(
+      Rect.fromLTWH(0, baseboardTop, leftStop, 9),
+      Paint()..color = baseboardColor,
+    );
+    c.drawLine(
+      Offset(0, baseboardTop),
+      Offset(leftStop, baseboardTop),
+      Paint()
+        ..color = Colors.white.withValues(alpha: .22 * light.daylight + .05)
+        ..strokeWidth = 1.2,
+    );
+    if (hasDoor && s.width - 14 < s.width) {
+      c.drawRect(
+        Rect.fromLTWH(s.width - 14, baseboardTop, 14, 9),
+        Paint()..color = baseboardColor,
+      );
+    }
+
+    // Rug in front of the cats.
     c.drawOval(
       Rect.fromCenter(
         center: Offset(s.width / 2, s.height - 27),
@@ -1121,100 +1326,236 @@ class _RoomBackdrop extends CustomPainter {
       ),
       Paint()..color = const Color(0xffc7aaa1).withValues(alpha: .3),
     );
+
+    // Gentle sunlight / moonlight beam cast onto wall & floor from window and door.
+    final beamAlpha = light.daylight * .12 + light.warmth * .08 + light.night * .06;
+    final beamColor = light.tint(
+      const Color(0xfffff2c6),
+      const Color(0xffb7cdf7),
+      const Color(0xffffcca0),
+    ).withValues(alpha: beamAlpha);
+    final winBeam = Path()
+      ..moveTo(14, 16 + windowHeight)
+      ..lineTo(14 + windowWidth, 16 + windowHeight)
+      ..lineTo(14 + windowWidth + 28, s.height - 16)
+      ..lineTo(4, s.height - 16)
+      ..close();
+    c.drawPath(winBeam, Paint()..color = beamColor);
+
+    if (hasDoor) {
+      final doorLeft = s.width - 14 - doorWidth;
+      final doorBeam = Path()
+        ..moveTo(doorLeft + 10, floorTop)
+        ..lineTo(doorLeft + doorWidth - 10, floorTop)
+        ..lineTo(doorLeft + doorWidth + 8, s.height)
+        ..lineTo(doorLeft - 24, s.height)
+        ..close();
+      c.drawPath(doorBeam, Paint()..color = beamColor);
+    }
   }
 
   @override
   bool shouldRepaint(covariant _RoomBackdrop oldDelegate) =>
-      oldDelegate.light != light;
+      oldDelegate.light != light ||
+      oldDelegate.windowWidth != windowWidth ||
+      oldDelegate.windowHeight != windowHeight ||
+      oldDelegate.doorWidth != doorWidth ||
+      oldDelegate.doorTop != doorTop ||
+      oldDelegate.hasDoor != hasDoor;
 }
 
 class _WindowLandscape extends CustomPainter {
   final double t;
+  final double cloudPhase;
   final HouseLight light;
   final bool reduced;
-  _WindowLandscape(this.t, this.light, {required this.reduced});
+  final WindowScene scene;
+  final PatioConditions? conditions;
+
+  _WindowLandscape(
+    this.t,
+    this.cloudPhase,
+    this.light, {
+    required this.reduced,
+    required this.scene,
+    this.conditions,
+  });
+
   @override
   void paint(Canvas c, Size s) {
     c.save();
     c.clipRect(Offset.zero & s);
+    final sky = conditions?.sky ?? PatioSky.clear;
+    final wet = sky == PatioSky.rain || sky == PatioSky.storm;
+    final storm = sky == PatioSky.storm;
+    final cloudy = sky != PatioSky.clear;
+    final haze = conditions?.code == 1
+        ? .15
+        : conditions?.code == 2
+        ? .25
+        : storm
+        ? .55
+        : .38;
+    final top = cloudy
+        ? Color.lerp(
+            light.skyTop,
+            storm ? const Color(0xff384657) : const Color(0xff6c7f8b),
+            haze,
+          )!
+        : light.skyTop;
+    final bottom = cloudy
+        ? Color.lerp(
+            light.skyBottom,
+            storm ? const Color(0xff5b6a7a) : const Color(0xffa7b9c2),
+            haze * .7,
+          )!
+        : light.skyBottom;
+
     c.drawRect(
       Offset.zero & s,
       Paint()
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [light.skyTop, light.skyBottom],
+          colors: [top, bottom],
         ).createShader(Offset.zero & s),
     );
-    for (var n = 0; n < 11; n++) {
-      final star = Offset(
-        s.width * (.08 + ((n * 37) % 87) / 100),
-        s.height * (.07 + ((n * 19) % 43) / 100),
-      );
-      // Keep a few distant stars steady; the rest shimmer at different rates.
-      // Whole cycles keep the six-second animation loop seamless.
-      final phase = n * 2.399;
-      final shimmer =
-          .5 +
-          .5 *
-              (.65 * math.sin(t * math.pi * 2 * (1 + n % 3) + phase) +
-                  .35 * math.sin(t * math.pi * 2 * (3 + n % 2) + phase * 1.7));
-      final brightness = n % 3 == 0 ? .72 : .3 + .7 * shimmer;
-      final alpha = light.night * brightness;
-      final radius = (n.isEven ? 1.1 : .7) * (.85 + brightness * .3);
-      c.drawCircle(
-        star,
-        radius * 2.4,
-        Paint()
-          ..color = const Color(0xffc7dcff).withValues(alpha: alpha * .16)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.2),
-      );
-      final p = Paint()
-        ..color = const Color(0xfffff0ce).withValues(alpha: alpha);
-      c.drawCircle(star, radius, p);
-      if (n % 3 != 0 && n.isEven) {
-        final ray = radius * 2;
-        final sparkle = Paint()
-          ..color = const Color(0xffeef5ff).withValues(
-            alpha: light.night * ((brightness - .65) / .35).clamp(0.0, 1.0),
-          )
-          ..strokeWidth = .6;
-        c.drawLine(star - Offset(ray, 0), star + Offset(ray, 0), sparkle);
-        c.drawLine(star - Offset(0, ray), star + Offset(0, ray), sparkle);
+
+    if (storm && !reduced) {
+      final flash = math.max(0.0, (math.sin(t * math.pi * 4 - .4) - .90) / .10);
+      if (flash > 0) {
+        c.drawRect(
+          Offset.zero & s,
+          Paint()..color = const Color(0xffdbe9ff).withValues(alpha: flash * .32),
+        );
       }
     }
-    final orb = Offset(s.width * .74, s.height * .23);
-    c.drawCircle(
-      orb,
-      s.width * .085,
-      Paint()
-        ..color = const Color(0xffffd783).withValues(alpha: light.daylight),
-    );
-    c.drawPath(
-      Path.combine(
-        PathOperation.difference,
-        Path()..addOval(Rect.fromCircle(center: orb, radius: s.width * .09)),
-        Path()..addOval(
-          Rect.fromCircle(
-            center: orb + Offset(s.width * .035, -s.width * .026),
-            radius: s.width * .085,
+
+    // Night stars + occasional shooting star.
+    if (light.night > .03) {
+      for (var n = 0; n < 13; n++) {
+        final star = Offset(
+          s.width * (.08 + ((n * 37) % 86) / 100),
+          s.height * (.07 + ((n * 19) % 44) / 100),
+        );
+        final phase = n * 2.399;
+        final shimmer =
+            .5 +
+            .5 *
+                (.65 * math.sin(t * math.pi * 2 * (1 + n % 3) + phase) +
+                    .35 * math.sin(t * math.pi * 2 * (3 + n % 2) + phase * 1.7));
+        final brightness = n % 3 == 0 ? .72 : .3 + .7 * shimmer;
+        final alpha = light.night * brightness * (cloudy ? .2 : 1.0);
+        final radius = (n.isEven ? 1.1 : .7) * (.85 + brightness * .3);
+        c.drawCircle(
+          star,
+          radius * 2.4,
+          Paint()
+            ..color = const Color(0xffc7dcff).withValues(alpha: alpha * .16)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.2),
+        );
+        c.drawCircle(
+          star,
+          radius,
+          Paint()..color = const Color(0xfffff0ce).withValues(alpha: alpha),
+        );
+        if (n % 3 != 0 && n.isEven && !cloudy) {
+          final ray = radius * 2;
+          final sparkle = Paint()
+            ..color = const Color(0xffeef5ff).withValues(
+              alpha: light.night * ((brightness - .65) / .35).clamp(0.0, 1.0),
+            )
+            ..strokeWidth = .6;
+          c.drawLine(star - Offset(ray, 0), star + Offset(ray, 0), sparkle);
+          c.drawLine(star - Offset(0, ray), star + Offset(0, ray), sparkle);
+        }
+      }
+      if (!reduced && !cloudy && t > .22 && t < .50) {
+        final sp = (t - .22) / .28;
+        final sx = s.width * (.16 + sp * .44);
+        final sy = s.height * (.10 + sp * .18);
+        final fade = math.sin(sp * math.pi);
+        c.drawLine(
+          Offset(sx - s.width * .12, sy - s.height * .05),
+          Offset(sx, sy),
+          Paint()
+            ..color = const Color(0xfffff4cf).withValues(alpha: light.night * fade * .85)
+            ..strokeWidth = 1.2
+            ..strokeCap = StrokeCap.round,
+        );
+      }
+    }
+
+    // Sun + Crescent Moon.
+    final orb = Offset(s.width * .74, s.height * (.21 + light.warmth * .12));
+    if (light.daylight > .02) {
+      c.drawCircle(
+        orb,
+        s.width * .17,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              const Color(0xffffdf8c).withValues(
+                alpha: light.daylight * (cloudy ? .14 : .32),
+              ),
+              Colors.transparent,
+            ],
+          ).createShader(Rect.fromCircle(center: orb, radius: s.width * .17)),
+      );
+      c.drawCircle(
+        orb,
+        s.width * .085,
+        Paint()
+          ..color = Color.lerp(
+            const Color(0xffffd783),
+            const Color(0xffffb16c),
+            light.warmth * .65,
+          )!
+              .withValues(alpha: light.daylight * (cloudy ? .42 : 1)),
+      );
+    }
+    if (light.night > .02) {
+      final moonOrb = Offset(s.width * .74, s.height * .23);
+      c.drawPath(
+        Path.combine(
+          PathOperation.difference,
+          Path()..addOval(Rect.fromCircle(center: moonOrb, radius: s.width * .09)),
+          Path()..addOval(
+            Rect.fromCircle(
+              center: moonOrb + Offset(s.width * .035, -s.width * .026),
+              radius: s.width * .085,
+            ),
           ),
         ),
-      ),
-      Paint()..color = const Color(0xfff9eed6).withValues(alpha: light.night),
-    );
-    // Staggered clouds travel upward and fade before looping invisibly.
-    for (var n = 0; n < 4; n++) {
-      final phase = (t + n * .25) % 1;
-      final fadeIn = (phase / .18).clamp(0.0, 1.0);
-      final fadeOut = ((1 - phase) / .25).clamp(0.0, 1.0);
+        Paint()
+          ..color = const Color(0xfff9eed6).withValues(
+            alpha: light.night * (cloudy ? .5 : 1),
+          ),
+      );
+    }
+
+    // Drifting clouds modulated by day/night/cloudy weather.
+    final cloudAlphaBase = cloudy ? .86 : .78;
+    final cloudTint = Color.lerp(
+      light.tint(Colors.white, const Color(0xff778099)),
+      const Color(0xffffccb2),
+      light.warmth * .35,
+    )!;
+    final cloudCount = cloudy ? 6 : 4;
+    for (var n = 0; n < cloudCount; n++) {
+      final phase = ((reduced ? 0.3 : cloudPhase * 2.5) + n / cloudCount) % 1;
+      final fadeIn = (phase / .16).clamp(0.0, 1.0);
+      final fadeOut = ((1 - phase) / .22).clamp(0.0, 1.0);
       final cloud = Paint()
-        ..color = Colors.white.withValues(
-          alpha: .85 * fadeIn * fadeOut * light.daylight,
+        ..color = cloudTint.withValues(
+          alpha: cloudAlphaBase *
+              fadeIn *
+              fadeOut *
+              (cloudy ? .85 : (light.daylight * .88 + .15)),
         );
-      final x = s.width * (-.22 + phase * 1.44);
-      final y = s.height * (.16 + (n % 3) * .12);
-      final radius = s.width * (n.isEven ? .065 : .085);
+      final x = s.width * (-.24 + phase * 1.48);
+      final y = s.height * (.14 + (n % 3) * .12);
+      final radius = s.width * (n.isEven ? .068 : .088);
       c.drawOval(
         Rect.fromCenter(
           center: Offset(x, y),
@@ -1230,6 +1571,113 @@ class _WindowLandscape extends CustomPainter {
       );
       c.drawCircle(Offset(x + radius * .35, y - radius * .55), radius, cloud);
     }
+
+    // Scene-specific foreground landscape so the window is never static.
+    switch (scene) {
+      case WindowScene.hills:
+        _paintHillsScene(c, s);
+      case WindowScene.bay:
+        _paintBayScene(c, s);
+      case WindowScene.rooftops:
+        _paintRooftopsScene(c, s);
+      case WindowScene.lake:
+        _paintLakeScene(c, s);
+    }
+
+    // Fog banks inside the window.
+    if (sky == PatioSky.fog) {
+      for (var band = 0; band < 2; band++) {
+        final drift = ((cloudPhase * 4 + t * .25 + band * .5) % 1.4) - .2;
+        c.drawOval(
+          Rect.fromCenter(
+            center: Offset(s.width * drift, s.height * (.52 + band * .2)),
+            width: s.width * 1.15,
+            height: s.height * .24,
+          ),
+          Paint()
+            ..color = light
+                .tint(const Color(0xffdce9ec), const Color(0xff72828d))
+                .withValues(alpha: .46),
+        );
+      }
+    }
+
+    // Rain / snow streaks + sliding raindrops on the window glass.
+    if (wet || sky == PatioSky.snow) {
+      final count = wet ? (storm ? 22 : 16) : 14;
+      for (var i = 0; i < count; i++) {
+        final x = s.width * (((i * 29 / 100) + (reduced ? 0 : t * .35)) % 1.1 - .05);
+        final y = s.height * (((i * 37 / 100) + (reduced ? 0 : t * (wet ? 2 : .65))) % 1.0);
+        final p = Paint()
+          ..color = const Color(0xffdcf2f7).withValues(alpha: wet ? .6 : .85)
+          ..strokeWidth = wet ? 1.1 : 1.0;
+        if (wet) {
+          c.drawLine(Offset(x, y), Offset(x - 2.5, y + 6), p);
+        } else {
+          c.drawCircle(Offset(x, y), 1.4, p);
+        }
+      }
+      if (wet && !reduced) {
+        for (var d = 0; d < 4; d++) {
+          final dy = s.height * (((t + d * .27) % 1) * .9);
+          final dx = s.width * (.18 + d * .22);
+          c.drawCircle(
+            Offset(dx, dy),
+            1.4,
+            Paint()..color = Colors.white.withValues(alpha: .55),
+          );
+        }
+      }
+    }
+
+    // Ambient floating fireflies at night or birds during bright day.
+    if (!reduced) {
+      if (light.daylight > .55 && !wet && sky != PatioSky.snow) {
+        final bx = s.width * (((cloudPhase * 5) % 1.3) - .15);
+        final by = s.height * (.34 + math.sin(t * math.pi * 2) * .04);
+        final flap = math.sin(t * math.pi * 6) * 2.2;
+        final bird = Paint()
+          ..color = light.tint(const Color(0xff425d56), const Color(0xff233349))
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.1;
+        c.drawPath(
+          Path()
+            ..moveTo(bx - 4, by - flap)
+            ..quadraticBezierTo(bx - 2, by - 3, bx, by)
+            ..quadraticBezierTo(bx + 2, by - 3, bx + 4, by - flap),
+          bird,
+        );
+      }
+      final mote = Paint();
+      for (var i = 0; i < 5; i++) {
+        final phase = (t + i * .19) % 1;
+        final sway = math.sin(phase * math.pi * 2 + i);
+        final at = Offset(
+          s.width * (.16 + i * .16) + sway * 3,
+          s.height * (.88 - phase * .32),
+        );
+        mote.color = light
+            .tint(const Color(0xfffcf1bb), const Color(0xffc8f2af))
+            .withValues(
+              alpha: math.sin(phase * math.pi) * (.35 + light.night * .38),
+            );
+        c.drawCircle(at, i.isEven ? 1.4 : .9, mote);
+      }
+    }
+
+    final frame = Paint()
+      ..color = const Color(0xfff6eee2)
+      ..strokeWidth = 3;
+    c.drawLine(Offset(s.width / 2, 0), Offset(s.width / 2, s.height), frame);
+    c.drawLine(
+      Offset(0, s.height * .48),
+      Offset(s.width, s.height * .48),
+      frame,
+    );
+    c.restore();
+  }
+
+  void _paintHillsScene(Canvas c, Size s) {
     c.drawPath(
       Path()
         ..moveTo(0, s.height * .65)
@@ -1260,38 +1708,182 @@ class _WindowLandscape extends CustomPainter {
           ),
       );
     }
-    if (!reduced) {
-      final mote = Paint();
-      for (var i = 0; i < 5; i++) {
-        final phase = (t + i * .19) % 1;
-        final sway = math.sin(phase * math.pi * 2 + i);
-        final at = Offset(
-          s.width * (.16 + i * .16) + sway * 3,
-          s.height * (.88 - phase * .32),
-        );
-        mote.color = light
-            .tint(const Color(0xfffcf1bb), const Color(0xffc8f2af))
-            .withValues(
-              alpha: math.sin(phase * math.pi) * (.35 + light.night * .30),
-            );
-        c.drawCircle(at, i.isEven ? 1.3 : .85, mote);
-      }
-    }
-    final frame = Paint()
-      ..color = const Color(0xfff6eee2)
-      ..strokeWidth = 3;
-    c.drawLine(Offset(s.width / 2, 0), Offset(s.width / 2, s.height), frame);
-    c.drawLine(
-      Offset(0, s.height * .48),
-      Offset(s.width, s.height * .48),
-      frame,
+  }
+
+  void _paintBayScene(Canvas c, Size s) {
+    final seaTop = s.height * .60;
+    c.drawRect(
+      Rect.fromLTWH(0, seaTop, s.width, s.height - seaTop),
+      Paint()
+        ..color = light.tint(
+          const Color(0xff4c97b8),
+          const Color(0xff1e3554),
+          const Color(0xff806d8c),
+        ),
     );
-    c.restore();
+    // Shimmering water ripples.
+    for (var i = 0; i < 4; i++) {
+      final rx = s.width * (.68 + math.sin(t * math.pi * 2 + i) * .04);
+      final ry = s.height * (.67 + i * .07);
+      c.drawLine(
+        Offset(rx - 7 + i, ry),
+        Offset(rx + 7 - i, ry),
+        Paint()
+          ..color = (light.night > .5
+                  ? const Color(0xffffefd0)
+                  : const Color(0xffffe6a6))
+              .withValues(alpha: .45)
+          ..strokeWidth = 1.2,
+      );
+    }
+    // Peninsula & lighthouse on left.
+    c.drawPath(
+      Path()
+        ..moveTo(0, s.height * .68)
+        ..quadraticBezierTo(s.width * .24, s.height * .56, s.width * .36, s.height * .76)
+        ..lineTo(0, s.height * .76)
+        ..close(),
+      Paint()
+        ..color = light.tint(const Color(0xff6da37b), const Color(0xff283c47)),
+    );
+    c.drawRect(
+      Rect.fromLTWH(s.width * .18, s.height * .39, 5, s.height * .23),
+      Paint()..color = const Color(0xfff5ede2),
+    );
+    c.drawRect(
+      Rect.fromLTWH(s.width * .18, s.height * .46, 5, s.height * .05),
+      Paint()..color = const Color(0xffd66863),
+    );
+    if (light.night > .25) {
+      final sweep = reduced ? 0.0 : math.sin(t * math.pi * 2) * .12;
+      c.drawPath(
+        Path()
+          ..moveTo(s.width * .21, s.height * .40)
+          ..lineTo(s.width * .85, s.height * (.32 + sweep))
+          ..lineTo(s.width * .85, s.height * (.48 + sweep))
+          ..close(),
+        Paint()
+          ..color = const Color(0xfffff2b3).withValues(alpha: light.night * .22),
+      );
+    }
+    // Tiny sailboat gliding on the bay.
+    final boatX = s.width * (reduced ? .52 : ((cloudPhase * 4 + .3) % 1.2 - .1));
+    final boatY = s.height * .69;
+    c.drawPath(
+      Path()
+        ..moveTo(boatX - 7, boatY)
+        ..lineTo(boatX + 7, boatY)
+        ..lineTo(boatX + 4, boatY + 4)
+        ..lineTo(boatX - 4, boatY + 4)
+        ..close(),
+      Paint()..color = const Color(0xff8e5a3e),
+    );
+    c.drawPath(
+      Path()
+        ..moveTo(boatX, boatY - 9)
+        ..lineTo(boatX + 6, boatY - 1)
+        ..lineTo(boatX, boatY - 1)
+        ..close(),
+      Paint()..color = Colors.white.withValues(alpha: .9),
+    );
+  }
+
+  void _paintRooftopsScene(Canvas c, Size s) {
+    c.drawPath(
+      Path()
+        ..moveTo(0, s.height * .66)
+        ..quadraticBezierTo(s.width * .5, s.height * .50, s.width, s.height * .64)
+        ..lineTo(s.width, s.height)
+        ..lineTo(0, s.height)
+        ..close(),
+      Paint()
+        ..color = light.tint(const Color(0xff92b99f), const Color(0xff2c384e)),
+    );
+    final houses = [
+      (0.06, 0.28, 0.54, const Color(0xffcf7f72)),
+      (0.32, 0.34, 0.48, const Color(0xff84a59d)),
+      (0.64, 0.30, 0.52, const Color(0xffd7a86e)),
+    ];
+    for (final (hx, hw, hy, roof) in houses) {
+      final left = s.width * hx;
+      final w = s.width * hw;
+      final top = s.height * hy;
+      c.drawRect(
+        Rect.fromLTWH(left + 2, top + 10, w - 4, s.height - top),
+        Paint()
+          ..color = light.tint(const Color(0xffe9dfd2), const Color(0xff384056)),
+      );
+      c.drawPath(
+        Path()
+          ..moveTo(left, top + 11)
+          ..lineTo(left + w / 2, top)
+          ..lineTo(left + w, top + 11)
+          ..close(),
+        Paint()
+          ..color = light.tint(roof, const Color(0xff4e4359)),
+      );
+      // Warm attic window glows at night.
+      c.drawRect(
+        Rect.fromCenter(
+          center: Offset(left + w / 2, top + 20),
+          width: w * .26,
+          height: w * .26,
+        ),
+        Paint()
+          ..color = light.night > .3
+              ? const Color(0xffffdf85)
+              : light.tint(const Color(0xff9fc4d1), const Color(0xff52607a)),
+      );
+    }
+  }
+
+  void _paintLakeScene(Canvas c, Size s) {
+    // Snow-capped twin mountain peaks.
+    for (final (px, py) in [(s.width * .30, s.height * .32), (s.width * .72, s.height * .28)]) {
+      c.drawPath(
+        Path()
+          ..moveTo(px - s.width * .32, s.height * .66)
+          ..lineTo(px, py)
+          ..lineTo(px + s.width * .32, s.height * .66)
+          ..close(),
+        Paint()
+          ..color = light.tint(const Color(0xff7293a6), const Color(0xff2c3a54)),
+      );
+      c.drawPath(
+        Path()
+          ..moveTo(px - s.width * .09, py + s.height * .10)
+          ..lineTo(px, py)
+          ..lineTo(px + s.width * .09, py + s.height * .10)
+          ..close(),
+        Paint()
+          ..color = light.tint(const Color(0xfff7faff), const Color(0xff99afc7)),
+      );
+    }
+    // Calm alpine lake below.
+    c.drawRect(
+      Rect.fromLTWH(0, s.height * .65, s.width, s.height * .35),
+      Paint()
+        ..color = light.tint(const Color(0xff67b4c9), const Color(0xff223d59)),
+    );
+    c.drawPath(
+      Path()
+        ..moveTo(0, s.height * .82)
+        ..quadraticBezierTo(s.width * .3, s.height * .76, s.width * .55, s.height * .88)
+        ..lineTo(0, s.height)
+        ..close(),
+      Paint()
+        ..color = light.tint(const Color(0xff6ba478), const Color(0xff25453d)),
+    );
   }
 
   @override
   bool shouldRepaint(covariant _WindowLandscape old) =>
-      old.t != t || old.light != light || old.reduced != reduced;
+      old.t != t ||
+      old.cloudPhase != cloudPhase ||
+      old.light != light ||
+      old.reduced != reduced ||
+      old.scene != scene ||
+      old.conditions != conditions;
 }
 
 class _LitterTray extends CustomPainter {

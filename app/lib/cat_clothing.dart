@@ -193,8 +193,13 @@ void paintCatClothingIcon(Canvas canvas, Size size, CatClothing item) {
       paintCatHeadClothing(canvas, outfit);
     case ClothingSlot.eyes:
       canvas.translate(50, 52);
-      canvas.scale(1.52);
-      canvas.translate(-50, -43);
+      if (item.id == 'santa_beard') {
+        canvas.scale(1.42);
+        canvas.translate(-50, -61);
+      } else {
+        canvas.scale(1.52);
+        canvas.translate(-50, -43);
+      }
       paintCatHeadClothing(canvas, outfit);
   }
   canvas.restore();
@@ -1385,6 +1390,53 @@ void paintCatHeadClothing(
           false,
           _ink(const Color(0xff88445d), 3.2),
         );
+      case 'santa_hat':
+        final tail = Path()
+          ..moveTo(28.5, 24.5)
+          ..quadraticBezierTo(34, 4.5, 53.5, 4.5)
+          ..quadraticBezierTo(68.5, 5.5, 74.5, 18.5)
+          ..quadraticBezierTo(65, 17, 68.5, 25.5)
+          ..close();
+        canvas.drawPath(
+          tail,
+          Paint()
+            ..shader = LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [light, hat.color, dark],
+            ).createShader(const Rect.fromLTWH(28, 4, 48, 22)),
+        );
+        canvas.drawPath(tail, _ink(outline, 1.15));
+        // Plush white faux-fur cuff across the forehead.
+        const cuffFill = Color(0xfffaf6ee);
+        const cuffShade = Color(0xffdfd8cb);
+        for (var i = 0; i < 6; i++) {
+          final cx = 30.0 + i * 8.0;
+          canvas.drawCircle(Offset(cx, 25.5), 5.3, _ink(cuffShade));
+          canvas.drawCircle(Offset(cx, 24.8), 4.6, _ink(cuffFill));
+        }
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            const Rect.fromLTWH(25.5, 21.2, 49, 7.6),
+            const Radius.circular(4),
+          ),
+          _ink(cuffFill),
+        );
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            const Rect.fromLTWH(25.5, 21.2, 49, 7.6),
+            const Radius.circular(4),
+          ),
+          _ink(const Color(0xffb8b0a2), .9),
+        );
+        // Fluffy white pom-pom hanging on the right tip.
+        canvas.drawCircle(const Offset(75.5, 19.8), 5.6, _ink(cuffShade));
+        canvas.drawCircle(const Offset(75.2, 19.2), 4.8, _ink(cuffFill));
+        canvas.drawCircle(
+          const Offset(75.2, 19.2),
+          4.8,
+          _ink(const Color(0xffb8b0a2), .85),
+        );
     }
     canvas.restore();
   }
@@ -1394,7 +1446,7 @@ void paintCatHeadClothing(
   final y = alien ? 33.0 : 43.0;
 
   if (isBack) {
-    // From behind, ski goggles show an elastic strap; other glasses stay on the front face.
+    // From behind, ski goggles show an elastic strap; Santa beard shows soft cheek ties.
     if (glasses.id == 'glasses_ski' || glasses.id == 'glasses_cyber') {
       canvas.drawPath(
         Path()
@@ -1402,12 +1454,68 @@ void paintCatHeadClothing(
           ..quadraticBezierTo(50, y + 2, 78, y - 1),
         _ink(_darken(glasses.color, .22), 4.2),
       );
+    } else if (glasses.id == 'santa_beard') {
+      canvas.drawPath(
+        Path()
+          ..moveTo(24, y + 7)
+          ..quadraticBezierTo(50, y + 11, 76, y + 7),
+        _ink(const Color(0xffe7e0d2), 2.2),
+      );
     }
     return;
   }
 
   canvas.save();
   canvas.translate(headShift * .65, 0);
+
+  if (glasses.id == 'santa_beard') {
+    const beardWhite = Color(0xfffffbf4);
+    const beardShade = Color(0xffe5ded0);
+    const beardStroke = Color(0xffaba294);
+    final by = y + 9.5;
+
+    final beard = Path()
+      ..moveTo(27.5, by - 1)
+      ..quadraticBezierTo(26, by + 13.5, 36.5, by + 20.5)
+      ..quadraticBezierTo(43.5, by + 25.5, 50, by + 26.5)
+      ..quadraticBezierTo(56.5, by + 25.5, 63.5, by + 20.5)
+      ..quadraticBezierTo(74, by + 13.5, 72.5, by - 1)
+      ..quadraticBezierTo(62, by + 4.5, 50, by + 3)
+      ..quadraticBezierTo(38, by + 4.5, 27.5, by - 1)
+      ..close();
+
+    canvas.drawPath(
+      beard.shift(const Offset(0, 1.3)),
+      _ink(const Color(0x28151014)),
+    );
+    canvas.drawPath(
+      beard,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: const [beardWhite, beardWhite, beardShade],
+          stops: const [0.0, 0.55, 1.0],
+        ).createShader(Rect.fromLTWH(27, by - 1, 46, 28)),
+    );
+    canvas.drawPath(beard, _ink(beardStroke, 1.1));
+
+    // Fluffy scalloped beard curls and festive mustache below nose.
+    for (final s in [-1.0, 1.0]) {
+      final stache = Path()
+        ..moveTo(50, by - 0.5)
+        ..quadraticBezierTo(50 + s * 9, by - 3.5, 50 + s * 17.5, by + 1.5)
+        ..quadraticBezierTo(50 + s * 13.5, by + 7.5, 50, by + 3.5)
+        ..close();
+      canvas.drawPath(stache, _ink(beardWhite));
+      canvas.drawPath(stache, _ink(beardStroke, 1.0));
+    }
+    canvas.drawCircle(Offset(41, by + 14.5), 4.0, _ink(beardWhite));
+    canvas.drawCircle(Offset(50, by + 17.0), 4.5, _ink(beardWhite));
+    canvas.drawCircle(Offset(59, by + 14.5), 4.0, _ink(beardWhite));
+    canvas.restore();
+    return;
+  }
 
   final strokeWidth = glasses.id == 'glasses_pixel' ? 2.8 : 2.3;
   final frameShadow = _ink(const Color(0x28140f14), strokeWidth + 1.0);

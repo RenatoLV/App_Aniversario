@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../game_audio.dart';
+import '../../christmas_decor.dart';
 import '../../audio_settings_panel.dart';
 import '../../store.dart';
 import '../lucky_prize_screen.dart';
@@ -390,6 +391,10 @@ class _ScratchScreenState extends State<ScratchScreen>
                             '$scratchAssetRoot/symbols/png/${theme.symbols[i]}_128.png',
                             width: 40,
                             height: 40,
+                            cacheWidth:
+                                (40 * MediaQuery.devicePixelRatioOf(context))
+                                    .ceil()
+                                    .clamp(40, 128),
                             excludeFromSemantics: true,
                           ),
                           const SizedBox(width: 12),
@@ -581,6 +586,17 @@ class _ScratchScreenState extends State<ScratchScreen>
               const Positioned.fill(
                 child: RepaintBoundary(
                   child: CustomPaint(painter: LuckyRoomPainter()),
+                ),
+              ),
+              const Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                height: 13,
+                child: IgnorePointer(
+                  child: ExcludeSemantics(
+                    child: CustomPaint(painter: ChristmasGarlandPainter(swags: 4)),
+                  ),
                 ),
               ),
               LayoutBuilder(

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'christmas_decor.dart';
 import 'paw_background.dart';
 
 /// A fixed arcade wallpaper behind the scrolling board and controls.
@@ -14,6 +15,17 @@ class BlockBlasterBackground extends StatelessWidget {
         child: IgnorePointer(
           child: RepaintBoundary(
             child: CustomPaint(painter: _BlockBlasterWallpaper()),
+          ),
+        ),
+      ),
+      const Positioned(
+        top: 0,
+        left: 0,
+        right: 0,
+        height: 16,
+        child: IgnorePointer(
+          child: ExcludeSemantics(
+            child: CustomPaint(painter: ChristmasGarlandPainter(swags: 4)),
           ),
         ),
       ),
@@ -81,6 +93,7 @@ class _BlockBlasterWallpaper extends CustomPainter {
         }
       }
     }
+    const ChristmasSnowPainter(.35, count: 20, opacity: .38).paint(canvas, size);
   }
 
   @override

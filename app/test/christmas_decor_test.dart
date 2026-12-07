@@ -1,0 +1,230 @@
+import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:nuestro_rincon/block_blaster_background.dart';
+import 'package:nuestro_rincon/cat_bedroom.dart';
+import 'package:nuestro_rincon/cat_care.dart';
+import 'package:nuestro_rincon/cat_care_screen.dart';
+import 'package:nuestro_rincon/cat_room.dart';
+import 'package:nuestro_rincon/christmas_decor.dart';
+import 'package:nuestro_rincon/home.dart';
+import 'package:nuestro_rincon/house_day_cycle.dart';
+import 'package:nuestro_rincon/sweet_screen.dart';
+import 'package:nuestro_rincon/store.dart';
+import 'package:nuestro_rincon/wordle.dart';
+
+Future<Uint8List> _renderPainter(CustomPainter painter, Size size) async {
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  painter.paint(canvas, size);
+  expect(canvas.getSaveCount(), 1);
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(size.width.round(), size.height.round());
+  final bytes = await image.toByteData();
+  final result = Uint8List.fromList(bytes!.buffer.asUint8List());
+  image.dispose();
+  picture.dispose();
+  return result;
+}
+
+void main() {
+  test(
+    'Santa hat and beard are unlocked as welcome gifts on fresh and restored saves',
+    () async {
+      final hat = clothingById('santa_hat');
+      final beard = clothingById('santa_beard');
+      expect(hat, isNotNull);
+      expect(beard, isNotNull);
+      expect(hat!.slot, ClothingSlot.head);
+      expect(beard!.slot, ClothingSlot.eyes);
+
+      final fresh = CatCare();
+      expect(fresh.ownsClothing(hat), isTrue);
+      expect(fresh.ownsClothing(beard), isTrue);
+
+      final restored = CatCare();
+      restored.restore({
+        'ownedClothes': ['collar_heart', 'beanie'],
+      });
+      expect(restored.ownsClothing(hat), isTrue);
+      expect(restored.ownsClothing(beard), isTrue);
+    },
+  );
+
+  test(
+    'ChristmasTreePainter twinkles across phases without leaking canvas state',
+    () async {
+      final day = HouseLight.at(DateTime(2026, 12, 6, 12));
+      final night = HouseLight.at(DateTime(2026, 12, 6, 23));
+      final frameA = await _renderPainter(
+        ChristmasTreePainter(phase: 0.05, light: day),
+        const Size(120, 160),
+      );
+      final frameB = await _renderPainter(
+        ChristmasTreePainter(phase: 0.31, light: day),
+        const Size(120, 160),
+      );
+      final frameNight = await _renderPainter(
+        ChristmasTreePainter(phase: 0.31, light: night),
+        const Size(120, 160),
+      );
+      expect(listEquals(frameA, frameB), isFalse);
+      expect(listEquals(frameB, frameNight), isFalse);
+    },
+  );
+
+  testWidgets(
+    'Welcome gift equips Santa hat & beard and renders cleanly at 320x640 x2.0 and 390x844',
+    (tester) async {
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      for (final (size, scale, reduced) in [
+        (const Size(320, 640), 2.0, true),
+        (const Size(390, 844), 1.0, false),
+      ]) {
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final store = GameStore(prefs);
+        await tester.binding.setSurfaceSize(size);
+        await tester.pumpWidget(
+          MediaQuery(
+            data: MediaQueryData(
+              size: size,
+              textScaler: TextScaler.linear(scale),
+              disableAnimations: reduced,
+            ),
+            child: RinconApp(store: store),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+
+        expect(find.byKey(const ValueKey('christmas-room-tree')), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey('christmas-welcome-gift')),
+          160,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.byKey(const ValueKey('christmas-welcome-gift')), findsOneWidget);
+
+        final equipBtn = find.byKey(const ValueKey('christmas-equip-santa-gift'));
+        final dismissBtn = find.byKey(
+          const ValueKey('christmas-dismiss-santa-gift'),
+        );
+        await tester.scrollUntilVisible(
+          equipBtn,
+          160,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pump();
+        expect(tester.getSize(equipBtn).height, greaterThanOrEqualTo(48));
+        expect(tester.getSize(dismissBtn).height, greaterThanOrEqualTo(48));
+
+        await tester.tap(equipBtn);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+
+        for (final cat in CatKind.values) {
+          expect(store.catCare.outfit(cat).head, 'santa_hat');
+          expect(store.catCare.outfit(cat).eyes, 'santa_beard');
+        }
+        expect(tester.takeException(), isNull);
+
+        await tester.scrollUntilVisible(
+          dismissBtn,
+          120,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pump();
+        await tester.tap(dismissBtn);
+        await tester.pump();
+        expect(
+          find.byKey(const ValueKey('christmas-welcome-gift')),
+          findsNothing,
+        );
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox());
+        store.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'Cat houses and mini-games include Christmas tree and festive decorations',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final store = GameStore(await SharedPreferences.getInstance());
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: CatRoom(ownedCards: const [])),
+        ),
+      );
+      await tester.pump();
+      expect(find.byKey(const ValueKey('christmas-room-tree')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(MaterialApp(home: CatCareScreen(store: store)));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('care-christmas-tree')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: CatBedroomScene(store: store, cat: CatKind.maru),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('bedroom-christmas-tree')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(body: BlockBlasterBackground(child: SizedBox())),
+        ),
+      );
+      await tester.pump();
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is CustomPaint && w.painter is ChristmasGarlandPainter,
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+
+      await tester.runAsync(() async {
+        await tester.pumpWidget(MaterialApp(home: WordleScreen(store: store)));
+        final timeout = Stopwatch()..start();
+        while (find.byType(CircularProgressIndicator).evaluate().isNotEmpty &&
+            timeout.elapsed < const Duration(seconds: 10)) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          await tester.pump();
+        }
+      });
+      await tester.pump();
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is CustomPaint && w.painter is ChristmasGarlandPainter,
+        ),
+        findsWidgets,
+      );
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(MaterialApp(home: SweetScreen(store: store)));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox());
+      store.dispose();
+    },
+  );
+}
