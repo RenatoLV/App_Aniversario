@@ -37,7 +37,13 @@ enum GameSfx {
   abduction('abduction.wav', .45, 1000),
   casinoSpin('casino_spin.wav', .60, 300),
   casinoStop('casino_stop.wav', .36, 120),
-  casinoPayout('casino_payout.wav', .50, 700);
+  casinoPayout('casino_payout.wav', .50, 700),
+  spaceShoot('space_shoot.wav', .22, 95),
+  spaceLaser('space_laser.wav', .26, 140),
+  spaceExplosion('space_explosion.wav', .34, 90),
+  spacePower('space_power.wav', .42, 160),
+  spaceBossWarn('space_boss_warn.wav', .46, 800),
+  spaceBossDown('space_boss_down.wav', .54, 600);
 
   final String file;
   final double gain;
@@ -528,6 +534,7 @@ class GameAudioRouteObserver extends NavigatorObserver {
     '/wordle': 'wordle',
     '/sweet': 'sweet',
     '/leap': 'leap',
+    '/space-invaders': 'space',
     '/lucky-palace': 'casino',
     '/lucky-palace/scratch': 'casino',
     '/lucky-palace/prizes': 'casino',

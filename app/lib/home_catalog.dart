@@ -7,6 +7,7 @@ enum HomeGameArtKind {
   wordle,
   candy,
   leap,
+  spaceInvaders,
   bomber,
   luckyPalace,
   scratch,
@@ -86,6 +87,16 @@ const homeGameCatalog = <HomeGameEntry>[
     accent: Color(0xffb8f0ff),
     art: HomeGameArtKind.leap,
     showLeaderboard: true,
+  ),
+  HomeGameEntry(
+    id: 'miau-invaders',
+    route: '/space-invaders',
+    eyebrow: 'ESPACIO GATUNO',
+    title: 'Miau Invaders',
+    description: 'Pilotea con Maru o Lady, mejora disparos y activa refuerzo dúo.',
+    colors: [Color(0xff18224a), Color(0xff2b3872)],
+    accent: Color(0xffa9f4ff),
+    art: HomeGameArtKind.spaceInvaders,
   ),
   HomeGameEntry(
     id: 'marus-zombies',
@@ -879,6 +890,29 @@ class _HomeArtPainter extends CustomPainter {
           ..lineTo(c.dx - r * .34, c.dy - r * .10)
           ..close();
         canvas.drawPath(patch, Paint()..color = const Color(0xff1e3c33));
+      case HomeGameArtKind.spaceInvaders:
+        // Retro saucer invader + cat fighter emblem
+        canvas.drawOval(
+          Rect.fromCenter(center: Offset(w * .5, h * .34), width: w * .68, height: h * .24),
+          Paint()..color = const Color(0xff67d964),
+        );
+        canvas.drawArc(
+          Rect.fromCenter(center: Offset(w * .5, h * .29), width: w * .42, height: h * .28),
+          3.1416,
+          3.1416,
+          true,
+          Paint()..color = const Color(0xffa9f4ff),
+        );
+        final ship = Path()
+          ..moveTo(w * .5, h * .52)
+          ..lineTo(w * .78, h * .82)
+          ..lineTo(w * .22, h * .82)
+          ..close();
+        canvas.drawPath(ship, Paint()..color = const Color(0xffff84c6));
+        canvas.drawRect(
+          Rect.fromCenter(center: Offset(w * .5, h * .46), width: w * .09, height: h * .14),
+          Paint()..color = const Color(0xffffe67d),
+        );
       case HomeGameArtKind.candy:
       case HomeGameArtKind.leap:
       case HomeGameArtKind.luckyPalace:

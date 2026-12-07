@@ -55,6 +55,7 @@ import 'lucky_palace/lucky_palace_screen.dart';
 import 'lucky_palace/casino_balance_badge.dart';
 import 'lucky_palace/scratch/scratch_screen.dart';
 import 'uncanny_golf/ucg_screen.dart';
+import 'space_invaders/space_invaders_screen.dart';
 
 const ink = AppColors.ink, cream = AppColors.cream, green = AppColors.green;
 const tileColors = [
@@ -202,7 +203,7 @@ class _RouteAccentLayer extends StatelessWidget {
             '/uncanny-golf' => (MotionMotif.leaf, const Color(0xff389c75)),
             '/wordle' => (MotionMotif.ribbon, const Color(0xff6c57a4)),
             '/sweet' => (MotionMotif.bubble, const Color(0xffce648f)),
-            '/leap' || '/bomber' => (MotionMotif.ring, const Color(0xff4298ba)),
+            '/leap' || '/bomber' || '/space-invaders' => (MotionMotif.ring, const Color(0xff4298ba)),
             '/lucky-palace' ||
             '/lucky-palace/scratch' ||
             '/lucky-palace/prizes' => (
@@ -759,6 +760,8 @@ class _RinconHomeState extends State<RinconHome>
         await _play('/sweet', SweetScreen(store: s));
       case 'ascenso-maruzon':
         await _play('/leap', LeapScreen(store: s));
+      case 'miau-invaders':
+        await _play('/space-invaders', SpaceInvadersScreen(store: s));
       case 'marus-zombies':
         await _play('/marus-zombies', MarusZombiesScreen(store: s));
       case 'football':
