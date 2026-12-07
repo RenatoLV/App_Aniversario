@@ -11,6 +11,9 @@ import 'package:nuestro_rincon/cat_room.dart';
 import 'package:nuestro_rincon/christmas_decor.dart';
 import 'package:nuestro_rincon/home.dart';
 import 'package:nuestro_rincon/house_day_cycle.dart';
+import 'package:nuestro_rincon/leap.dart';
+import 'package:nuestro_rincon/leap_screen.dart';
+import 'package:nuestro_rincon/patio_art.dart';
 import 'package:nuestro_rincon/sweet_screen.dart';
 import 'package:nuestro_rincon/store.dart';
 import 'package:nuestro_rincon/wordle.dart';
@@ -225,6 +228,37 @@ void main() {
 
       await tester.pumpWidget(const SizedBox());
       store.dispose();
+    },
+  );
+
+  test(
+    'PatioBackdrop snowman & tree and LeapWorldPainter winter snow animate without canvas leaks',
+    () async {
+      final night = HouseLight.at(DateTime(2026, 12, 6, 22));
+      final patioA = await _renderPainter(
+        PatioBackdrop(light: night, phase: 0.1, cloudPhase: 0.1),
+        const Size(400, 580),
+      );
+      final patioB = await _renderPainter(
+        PatioBackdrop(light: night, phase: 0.45, cloudPhase: 0.25),
+        const Size(400, 580),
+      );
+      expect(listEquals(patioA, patioB), isFalse);
+
+      final gameA = LeapGame()..clock = 0.2;
+      final gameB = LeapGame()
+        ..clock = 1.4
+        ..camera = 1500
+        ..y = 1650;
+      final leapA = await _renderPainter(
+        LeapWorldPainter(gameA, CatKind.maru),
+        const Size(360, 640),
+      );
+      final leapB = await _renderPainter(
+        LeapWorldPainter(gameB, CatKind.lady),
+        const Size(360, 640),
+      );
+      expect(listEquals(leapA, leapB), isFalse);
     },
   );
 }

@@ -33,9 +33,9 @@ class WebpTimeline(val bytes: ByteArray) {
                     val x = uint(data, 3) * 2; val y = uint(data + 3, 3) * 2
                     val fw = uint(data + 6, 3) + 1; val fh = uint(data + 9, 3) + 1
                     require(x + fw <= w && y + fh <= h)
-                    // Our verified assets use VP8L: Android 7/8 decode this static
-                    // lossless payload natively, including its alpha channel.
-                    require(fourCC(data + 16) == "VP8L")
+                    // Supports VP8L lossless, VP8 lossy and ALPH+VP8 frames in animated WebP files.
+                    val payloadCC = fourCC(data + 16)
+                    require(payloadCC == "VP8L" || payloadCC == "VP8 " || payloadCC == "ALPH")
                     val flags = uint(data + 15, 1)
                     parsed.add(Frame(x, y, fw, fh, uint(data + 12, 3).coerceAtLeast(10),
                         flags and 2 == 0, flags and 1 != 0, data + 16, length - 16))
@@ -64,12 +64,25 @@ class WebpTimeline(val bytes: ByteArray) {
     }
     fun stillFrame(index: Int): ByteArray {
         val frame = frames[index]
-        val output = ByteArray(frame.length + 12)
+        val hasAlphaChunk = fourCC(frame.offset) == "ALPH"
+        val vp8xBytes = if (hasAlphaChunk) 18 else 0
+        val output = ByteArray(12 + vp8xBytes + frame.length)
         "RIFF".toByteArray(Charsets.US_ASCII).copyInto(output)
         val size = output.size - 8
         for (i in 0..3) output[4 + i] = (size ushr (i * 8)).toByte()
         "WEBP".toByteArray(Charsets.US_ASCII).copyInto(output, 8)
-        bytes.copyInto(output, 12, frame.offset, frame.offset + frame.length)
+        if (hasAlphaChunk) {
+            "VP8X".toByteArray(Charsets.US_ASCII).copyInto(output, 12)
+            output[16] = 10
+            output[20] = 0x10
+            val cw = frame.width - 1
+            val ch = frame.height - 1
+            for (i in 0..2) {
+                output[24 + i] = (cw ushr (i * 8)).toByte()
+                output[27 + i] = (ch ushr (i * 8)).toByte()
+            }
+        }
+        bytes.copyInto(output, 12 + vp8xBytes, frame.offset, frame.offset + frame.length)
         return output
     }
     companion object {

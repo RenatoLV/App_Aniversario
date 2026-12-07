@@ -48,6 +48,7 @@ class MainActivity : FlutterActivity() {
         if (tiltSink != null) startTilt()
     }
     private var tones: ToneGenerator? = null
+    private val updater by lazy { AppUpdater(applicationContext) }
     private var pendingAr: MethodChannel.Result? = null
     private var textureFile: File? = null
     private var backTextureFile: File? = null
@@ -75,11 +76,47 @@ class MainActivity : FlutterActivity() {
                         val info = packageManager.getPackageInfo(packageName, 0)
                         @Suppress("DEPRECATION")
                         val code = if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
-                        result.success(mapOf("name" to info.versionName, "code" to code))
+                        result.success(
+                            mapOf(
+                                "name" to info.versionName,
+                                "code" to code,
+                                "canInstall" to updater.canRequestPackageInstalls(),
+                            ),
+                        )
+                    }
+                    "canInstall" -> result.success(updater.canRequestPackageInstalls())
+                    "openInstallSettings" -> {
+                        try {
+                            updater.openInstallPermissionSettings()
+                            result.success(null)
+                        } catch (_: Exception) {
+                            result.error("settings", "No se pudieron abrir los ajustes de instalación.", null)
+                        }
+                    }
+                    "startDownload" -> {
+                        val url = call.argument<String>("url") ?: ""
+                        val sha256 = call.argument<String>("sha256")
+                        try {
+                            updater.startDownload(url, sha256)
+                            result.success(null)
+                        } catch (_: Exception) {
+                            result.error("url", "Descarga no válida", null)
+                        }
+                    }
+                    "cancelDownload" -> {
+                        updater.cancelDownload()
+                        result.success(null)
+                    }
+                    "installApk" -> {
+                        try {
+                            result.success(updater.installApk())
+                        } catch (_: Exception) {
+                            result.error("install", "No pudimos abrir el instalador.", null)
+                        }
                     }
                     "openDownload" -> {
                         val url = call.argument<String>("url") ?: ""
-                        if (!url.startsWith("https://github.com/RenatoLV/App_Aniversario/releases/download/")) {
+                        if (!UpdateSecurity.isValidDownloadUrl(url)) {
                             result.error("url", "Descarga no válida", null)
                         } else try {
                             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -89,6 +126,15 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "anivermaru/update_progress")
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+                    updater.setProgressSink(events)
+                }
+                override fun onCancel(arguments: Any?) {
+                    updater.setProgressSink(null)
+                }
+            })
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, "anivermaru/tilt")
             .setStreamHandler(object : EventChannel.StreamHandler {
                 override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
@@ -184,6 +230,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        updater.dispose()
         tones?.release()
         tones = null
         super.onDestroy()

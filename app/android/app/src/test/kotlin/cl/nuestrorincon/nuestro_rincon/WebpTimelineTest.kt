@@ -39,7 +39,8 @@ class WebpTimelineTest {
             for ((i, frame) in animation.frames.withIndex()) {
                 val still = animation.stillFrame(i)
                 assertTrue(WebpTimeline.isWebp(still))
-                assertEquals("VP8L", String(still, 12, 4, Charsets.US_ASCII))
+                val fourCC = String(still, 12, 4, Charsets.US_ASCII)
+                assertTrue("Unexpected codec $fourCC", fourCC == "VP8L" || fourCC == "VP8 " || fourCC == "VP8X")
                 assertTrue(frame.duration >= 10)
                 assertTrue(frame.x + frame.width <= animation.width)
                 assertTrue(frame.y + frame.height <= animation.height)

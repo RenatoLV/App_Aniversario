@@ -774,6 +774,124 @@ class PatioBackdrop extends CustomPainter {
           );
         }
       }
+      // Cute cat-eared snowman ("Michi de nieve") on the left lawn.
+      const snowBase = Offset(66, 268);
+      final snowColor = light.tint(
+        const Color(0xfffafcff),
+        const Color(0xffc9d9eb),
+      );
+      c.drawOval(
+        Rect.fromCenter(center: snowBase + const Offset(0, 14), width: 32, height: 10),
+        Paint()..color = const Color(0x281e3026),
+      );
+      c.drawCircle(snowBase, 15.5, Paint()..color = snowColor);
+      c.drawCircle(snowBase + const Offset(0, -19), 11.2, Paint()..color = snowColor);
+      for (final dir in [-1.0, 1.0]) {
+        c.drawPath(
+          Path()
+            ..moveTo(snowBase.dx + dir * 2.5, snowBase.dy - 28)
+            ..lineTo(snowBase.dx + dir * 9.5, snowBase.dy - 36)
+            ..lineTo(snowBase.dx + dir * 10, snowBase.dy - 24)
+            ..close(),
+          Paint()..color = snowColor,
+        );
+      }
+      // Red & gold Christmas scarf + tiny nose and button eyes.
+      c.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(center: snowBase + const Offset(0, -10.5), width: 20, height: 5.5),
+          const Radius.circular(3),
+        ),
+        Paint()..color = const Color(0xffd63a42),
+      );
+      c.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(snowBase.dx + 2, snowBase.dy - 10, 5, 11),
+          const Radius.circular(2),
+        ),
+        Paint()..color = const Color(0xfff7cf63),
+      );
+      for (final ex in [-3.8, 3.8]) {
+        c.drawCircle(
+          snowBase + Offset(ex, -20.5),
+          1.4,
+          Paint()..color = const Color(0xff293640),
+        );
+      }
+      c.drawPath(
+        Path()
+          ..moveTo(snowBase.dx, snowBase.dy - 18)
+          ..lineTo(snowBase.dx + 6.5, snowBase.dy - 16.5)
+          ..lineTo(snowBase.dx, snowBase.dy - 15)
+          ..close(),
+        Paint()..color = const Color(0xfff38a3d),
+      );
+
+      // Glowing miniature patio Christmas tree on the right lawn!
+      const pTreeBase = Offset(334, 274);
+      c.drawCircle(
+        pTreeBase + const Offset(0, -26),
+        32,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              const Color(0xffffe999).withValues(alpha: .28 + light.night * .32),
+              Colors.transparent,
+            ],
+          ).createShader(Rect.fromCircle(center: pTreeBase + const Offset(0, -26), radius: 32)),
+      );
+      c.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(center: pTreeBase, width: 14, height: 10),
+          const Radius.circular(2.5),
+        ),
+        Paint()..color = const Color(0xffb82532),
+      );
+      for (final (topY, botY, hw) in [
+        (pTreeBase.dy - 26, pTreeBase.dy - 4, 22.0),
+        (pTreeBase.dy - 42, pTreeBase.dy - 18, 17.0),
+        (pTreeBase.dy - 56, pTreeBase.dy - 33, 11.5),
+      ]) {
+        c.drawPath(
+          Path()
+            ..moveTo(pTreeBase.dx, topY)
+            ..lineTo(pTreeBase.dx - hw, botY)
+            ..lineTo(pTreeBase.dx + hw, botY)
+            ..close(),
+          Paint()..color = const Color(0xff236647),
+        );
+      }
+      c.drawCircle(
+        pTreeBase + const Offset(0, -58),
+        3.6,
+        Paint()..color = const Color(0xfff7cf63),
+      );
+      const treeBulbs = [
+        Offset(-7, -38),
+        Offset(6, -34),
+        Offset(-10, -22),
+        Offset(1, -24),
+        Offset(11, -18),
+        Offset(-12, -10),
+        Offset(8, -9),
+      ];
+      const patioBulbColors = [
+        Color(0xffffe278),
+        Color(0xffe9535c),
+        Color(0xff77dcff),
+        Color(0xff8fe69a),
+      ];
+      for (var bi = 0; bi < treeBulbs.length; bi++) {
+        final glow = .55 + .45 * math.sin(phase * math.pi * 6 + bi).abs();
+        final pos = pTreeBase + treeBulbs[bi];
+        final col = patioBulbColors[bi % patioBulbColors.length];
+        c.drawCircle(
+          pos,
+          4.2,
+          Paint()..color = col.withValues(alpha: .35 * glow),
+        );
+        c.drawCircle(pos, 1.8, Paint()..color = col);
+      }
     }
 
     // Swaying grass blades.
@@ -927,6 +1045,20 @@ class PatioBackdrop extends CustomPainter {
             ..color = light
                 .tint(const Color(0xffdde9ec), const Color(0xff74848f))
                 .withValues(alpha: .30),
+        );
+      }
+    }
+
+    // Soft winter snow crystals even on clear evenings/days, plus full snow/rain precipitation.
+    if (!wet && sky != PatioSky.snow && !field) {
+      for (var i = 0; i < 14; i++) {
+        final fx = ((i * 79 + phase * 36) % 416) - 8;
+        final fy = (i * 53 + phase * 120) % 580;
+        final swayX = fx + math.sin(phase * math.pi * 2 + i) * 5;
+        c.drawCircle(
+          Offset(swayX, fy),
+          i.isEven ? 1.6 : 1.1,
+          Paint()..color = Colors.white.withValues(alpha: .36 + light.night * .24),
         );
       }
     }

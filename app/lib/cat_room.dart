@@ -1602,6 +1602,61 @@ class _WindowLandscape extends CustomPainter {
       }
     }
 
+    // Distant Santa sleigh silhouette gliding across night/dusk skies.
+    if (light.night > .18 && !storm) {
+      final glide = reduced ? .52 : ((cloudPhase * 3.5 + .15) % 1.3 - .15);
+      final sx = s.width * glide;
+      final sy = s.height * (.24 + math.sin(glide * math.pi * 2) * .04);
+      final alpha = (light.night * .85).clamp(0.0, 0.88);
+      final trailPaint = Paint()
+        ..color = const Color(0xffffe999).withValues(alpha: alpha * .42);
+      for (var d = 1; d <= 3; d++) {
+        c.drawCircle(Offset(sx - 6 - d * 4.5, sy + d * 0.6), 1.0, trailPaint);
+      }
+      final sleighColor = light.tint(
+        const Color(0xff4a3958),
+        const Color(0xff1e2438),
+      ).withValues(alpha: alpha);
+      c.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(center: Offset(sx, sy), width: 11, height: 4.5),
+          const Radius.circular(1.5),
+        ),
+        Paint()..color = sleighColor,
+      );
+      c.drawLine(
+        Offset(sx + 5, sy),
+        Offset(sx + 13, sy - 1.5),
+        Paint()
+          ..color = const Color(0xfff5d77f).withValues(alpha: alpha * .65)
+          ..strokeWidth = .7,
+      );
+      c.drawCircle(
+        Offset(sx + 13, sy - 1.5),
+        1.6,
+        Paint()..color = sleighColor,
+      );
+      // Rudolph's warm red beacon nose.
+      c.drawCircle(
+        Offset(sx + 15.2, sy - 1.8),
+        1.25,
+        Paint()..color = const Color(0xffff585e).withValues(alpha: alpha),
+      );
+    }
+
+    // Subtle festive winter snow sparkles outside the window + heavy snow/rain.
+    if (!wet && sky != PatioSky.snow) {
+      for (var i = 0; i < 8; i++) {
+        final fx = s.width * (((i * 23 / 100) + (reduced ? 0 : t * .18)) % 1.04 - .02);
+        final fy = s.height * (((i * 31 / 100) + (reduced ? 0 : t * .42)) % 1.0);
+        c.drawCircle(
+          Offset(fx, fy),
+          i.isEven ? 1.15 : .85,
+          Paint()..color = Colors.white.withValues(alpha: .42 + light.night * .22),
+        );
+      }
+    }
+
     // Rain / snow streaks + sliding raindrops on the window glass.
     if (wet || sky == PatioSky.snow) {
       final count = wet ? (storm ? 22 : 16) : 14;
@@ -1668,6 +1723,37 @@ class _WindowLandscape extends CustomPainter {
     final frame = Paint()
       ..color = const Color(0xfff6eee2)
       ..strokeWidth = 3;
+    // Frosty corner highlights & delicate pine garland along the window top frame.
+    for (final cx in [0.0, s.width]) {
+      c.drawCircle(
+        Offset(cx, 0),
+        s.width * .11,
+        Paint()..color = Colors.white.withValues(alpha: .22),
+      );
+    }
+    final panePine = Paint()
+      ..color = const Color(0xff266647).withValues(alpha: .85)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.2
+      ..strokeCap = StrokeCap.round;
+    c.drawPath(
+      Path()
+        ..moveTo(0, 2)
+        ..quadraticBezierTo(s.width * .25, 11, s.width * .5, 2)
+        ..quadraticBezierTo(s.width * .75, 11, s.width, 2),
+      panePine,
+    );
+    const paneBulbs = [
+      Color(0xffffe278),
+      Color(0xffe9535c),
+      Color(0xff77dcff),
+      Color(0xff8fe69a),
+    ];
+    for (var i = 0; i < 6; i++) {
+      final bx = s.width * (.12 + i * .152);
+      final by = 5.5 + (i % 2) * 2.5;
+      c.drawCircle(Offset(bx, by), 1.5, Paint()..color = paneBulbs[i % 4]);
+    }
     c.drawLine(Offset(s.width / 2, 0), Offset(s.width / 2, s.height), frame);
     c.drawLine(
       Offset(0, s.height * .48),
@@ -1707,6 +1793,39 @@ class _WindowLandscape extends CustomPainter {
             const Color(0xff253349),
           ),
       );
+      // Frosty snow tip on each pine.
+      c.drawPath(
+        Path()
+          ..moveTo(dx, s.height * .43)
+          ..lineTo(dx - 3.6, s.height * .57)
+          ..lineTo(dx + 3.6, s.height * .57)
+          ..close(),
+        Paint()
+          ..color = light.tint(
+            const Color(0xfff5fbff),
+            const Color(0xff9bb3cc),
+          ),
+      );
+      if (n == 2) {
+        // Lit Christmas pine tree in the center of the hill!
+        c.drawCircle(
+          Offset(dx, s.height * .41),
+          1.8,
+          Paint()..color = const Color(0xffffe278),
+        );
+        for (var b = 0; b < 3; b++) {
+          final color = b == 0
+              ? const Color(0xffff6f78)
+              : b == 1
+              ? const Color(0xffffe278)
+              : const Color(0xff88e6ff);
+          c.drawCircle(
+            Offset(dx + (b - 1) * 2.8, s.height * (.56 + b * .07)),
+            1.2,
+            Paint()..color = color,
+          );
+        }
+      }
     }
   }
 
@@ -1821,6 +1940,17 @@ class _WindowLandscape extends CustomPainter {
           ..close(),
         Paint()
           ..color = light.tint(roof, const Color(0xff4e4359)),
+      );
+      // Fresh Christmas snow trim along rooftops.
+      c.drawPath(
+        Path()
+          ..moveTo(left - .5, top + 11)
+          ..lineTo(left + w / 2, top)
+          ..lineTo(left + w + .5, top + 11)
+          ..quadraticBezierTo(left + w / 2, top + 6, left - .5, top + 11)
+          ..close(),
+        Paint()
+          ..color = light.tint(const Color(0xfff5fbff), const Color(0xffa7bdd4)),
       );
       // Warm attic window glows at night.
       c.drawRect(

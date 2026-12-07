@@ -7,7 +7,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'cat_character.dart';
-import 'christmas_decor.dart';
 import 'alien_cat.dart';
 import 'leap.dart';
 import 'game_result.dart';
@@ -1678,11 +1677,30 @@ class LeapWorldPainter extends CustomPainter {
       canvas.drawCircle(Offset(x, y), n % 4 == 0 ? 1.7 : .8, p);
     }
     if (heaven < .4) {
-      ChristmasSnowPainter(
-        (game.clock * .16) % 1.0,
-        count: 18,
-        opacity: ((1 - space * .55) * .45).clamp(0.15, 0.45),
-      ).paint(canvas, Size(360, height));
+      // Multi-depth falling snow responding smoothly to clock and vertical climb.
+      for (var i = 0; i < 34; i++) {
+        final near = i % 3 == 0;
+        final wind = math.sin(game.clock * 1.4 + i) * (near ? 10.0 : 5.5);
+        final x = ((i * 61.7 + game.clock * (near ? 16 : 9) + wind) % 376) - 8;
+        final scroll = game.camera * (near ? .38 : .18);
+        final fall = game.clock * (near ? 54 : 30);
+        final y = ((i * 83.3 + fall + scroll) % (height + 24)) - 12;
+        final alpha =
+            ((1 - space * .55) * (near ? .72 : .42)).clamp(0.14, 0.78);
+        canvas.drawCircle(
+          Offset(x, y),
+          near ? 2.4 : 1.35,
+          Paint()..color = Colors.white.withValues(alpha: alpha),
+        );
+        if (i % 7 == 0) {
+          canvas.drawCircle(
+            Offset(x, y),
+            3.6,
+            Paint()
+              ..color = const Color(0xffffe999).withValues(alpha: alpha * .28),
+          );
+        }
+      }
     }
     if (space > .15 && heaven < .1) {
       p.color = const Color(0xffceb8dd).withValues(alpha: space * .6);
@@ -2001,6 +2019,15 @@ class LeapWorldPainter extends CustomPainter {
             ..quadraticBezierTo(platform.x, y + 9, left, y + 4)
             ..close();
           canvas.drawPath(grass, Paint()..color = const Color(0xff80c798));
+          // Fresh frosted snow rim on outdoor platforms!
+          canvas.drawPath(
+            Path()
+              ..moveTo(left + 2, y + 1.5)
+              ..quadraticBezierTo(platform.x, y - 2.5, right - 2, y + 1.5)
+              ..quadraticBezierTo(platform.x, y + 4.5, left + 2, y + 1.5)
+              ..close(),
+            Paint()..color = const Color(0xfff4fbff).withValues(alpha: .88),
+          );
         }
       } else if (platform.kind == LeapPlatformKind.airplane) {
         canvas.save();
@@ -2370,16 +2397,45 @@ class LeapWorldPainter extends CustomPainter {
         Rect.fromLTWH(0, base, 360, height - base),
         Paint()..color = const Color(0xff64b86c).withValues(alpha: meadow),
       );
+      // Soft snowy drift blanket across the winter meadow floor.
+      canvas.drawPath(
+        Path()
+          ..moveTo(0, base + 6)
+          ..quadraticBezierTo(90, base - 4, 180, base + 3)
+          ..quadraticBezierTo(270, base - 3, 360, base + 5)
+          ..lineTo(360, base + 14)
+          ..lineTo(0, base + 14)
+          ..close(),
+        Paint()..color = const Color(0xfff4fbff).withValues(alpha: meadow * .85),
+      );
       for (var i = 0; i < 5; i++) {
         final x = 18.0 + i * 82;
         canvas.drawRect(
           Rect.fromLTWH(x, base - 24 - (i % 2) * 9, 5, 26),
           Paint()..color = const Color(0xff7b5a3e).withValues(alpha: meadow),
         );
+        // Snowy pine trees with festive lights along the meadow!
+        final tipY = base - 46 - (i % 2) * 10;
+        canvas.drawPath(
+          Path()
+            ..moveTo(x + 2.5, tipY)
+            ..lineTo(x - 14, base - 16)
+            ..lineTo(x + 19, base - 16)
+            ..close(),
+          Paint()..color = const Color(0xff2b7a53).withValues(alpha: meadow),
+        );
+        canvas.drawPath(
+          Path()
+            ..moveTo(x + 2.5, tipY)
+            ..lineTo(x - 4, tipY + 11)
+            ..lineTo(x + 9, tipY + 11)
+            ..close(),
+          Paint()..color = const Color(0xfff4fbff).withValues(alpha: meadow * .92),
+        );
         canvas.drawCircle(
-          Offset(x + 2, base - 29 - (i % 2) * 9),
-          15,
-          Paint()..color = const Color(0xff48a95b).withValues(alpha: meadow),
+          Offset(x + 2.5, tipY - 2),
+          2.6,
+          Paint()..color = const Color(0xffffe278).withValues(alpha: meadow),
         );
       }
     }
@@ -2406,6 +2462,22 @@ class LeapWorldPainter extends CustomPainter {
           roof,
           Paint()
             ..color = const Color(0xffd75f62).withValues(alpha: neighborhood),
+        );
+        // Snowy roof trim & warm lit house window.
+        canvas.drawPath(
+          Path()
+            ..moveTo(x - 4, base - h)
+            ..lineTo(x + 29, base - h - 22)
+            ..lineTo(x + 62, base - h)
+            ..quadraticBezierTo(x + 29, base - h - 13, x - 4, base - h)
+            ..close(),
+          Paint()
+            ..color = const Color(0xfff5fbff).withValues(alpha: neighborhood * .88),
+        );
+        canvas.drawRect(
+          Rect.fromLTWH(x + 11, base - h + 10, 10, 10),
+          Paint()
+            ..color = const Color(0xffffdf85).withValues(alpha: neighborhood * .9),
         );
         canvas.drawRect(
           Rect.fromLTWH(x + 23, base - 23, 13, 23),

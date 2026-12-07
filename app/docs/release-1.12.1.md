@@ -1,0 +1,5 @@
+# Anivermaru 1.12.1
+
+- **Actualizador in-app protagonizado por Maru y Lady:** nuevo diálogo en *Actualizaciones* con ambos gatitos, estado en vivo, barra de progreso durante la descarga directa dentro de la app, verificación automática de integridad `SHA-256` contra `update.json`, apertura directa del instalador de Android (`UpdateFileProvider`) con guía de permiso en primera instalación y respaldo hacia el navegador si ocurre un error.
+- **Más Navidad en la ventana, patio y Ascenso Maruzon:** silueta del trineo de Papá Noel con Rudolph cruzando el cielo nocturno y pinos/techos con nieve en la ventana; muñeco de nieve gatuno (*Michi de nieve*) y mini pino iluminado en el patio; y nieve en dos profundidades, pradera/techos y plataformas escarchadas en *Ascenso Maruzon*.
+- **Compatibilidad WebP y CI Android:** actualización de `WebpTimeline` para reproducir tramas `VP8` y `ALPH+VP8` además de `VP8L` en Android 7/8, manteniendo la suite de Android (`:app:testDebugUnitTest`) en verde tras la optimización de assets.
