@@ -760,8 +760,10 @@ class _SweetScreenState extends State<SweetScreen>
                                                   ? Colors.transparent
                                                   : clearing
                                                   ? const Color(0xffffefaa)
+                                                  : cell.jelly == 2
+                                                  ? const Color(0xffc96fe0)
                                                   : cell.jelly > 0
-                                                  ? const Color(0xffae78c9)
+                                                  ? const Color(0xff926ab0)
                                                   : const Color(0xff74577e),
                                               borderRadius:
                                                   BorderRadius.circular(8),
@@ -1222,9 +1224,12 @@ class _SweetPainter extends CustomPainter {
     }
     if (cell.jelly > 0 && !cell.hole) {
       final jellyPaint = Paint()
-        ..color = const Color(0xffffc9f5).withValues(alpha: .42)
+        ..color = (cell.jelly > 1
+                ? const Color(0xffffe0fc)
+                : const Color(0xffffc9f5))
+            .withValues(alpha: cell.jelly > 1 ? .68 : .38)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.4;
+        ..strokeWidth = cell.jelly > 1 ? 2.1 : 1.3;
       canvas.drawRRect(
         RRect.fromRectAndRadius(
           const Rect.fromLTWH(2.5, 2.5, 35, 35),
@@ -1232,13 +1237,15 @@ class _SweetPainter extends CustomPainter {
         ),
         jellyPaint,
       );
-      jellyPaint
-        ..color = Colors.white.withValues(alpha: .34)
-        ..style = PaintingStyle.fill;
-      canvas.drawOval(const Rect.fromLTWH(8, 7, 8, 3), jellyPaint);
-      if (cell.jelly > 1) {
-        jellyPaint.color = const Color(0xffffefff).withValues(alpha: .55);
-        canvas.drawOval(const Rect.fromLTWH(25, 29, 7, 3), jellyPaint);
+      if (cell.frosting == 0 && !cell.chocolate) {
+        jellyPaint
+          ..color = Colors.white.withValues(alpha: .34)
+          ..style = PaintingStyle.fill;
+        canvas.drawOval(const Rect.fromLTWH(8, 7, 8, 3), jellyPaint);
+        if (cell.jelly > 1) {
+          jellyPaint.color = const Color(0xffffefff).withValues(alpha: .65);
+          canvas.drawOval(const Rect.fromLTWH(25, 29, 7, 3), jellyPaint);
+        }
       }
     }
     canvas.restore();

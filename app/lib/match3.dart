@@ -479,10 +479,26 @@ class SweetGame {
       explosions++;
     }
     _frame(SweetPhase.clear, caption, hit: hit, chain: chain);
+    final wasBlocked = <int>{
+      for (final i in hit)
+        if (!cells[i].playable) i,
+    };
+    for (final i in damaged) {
+      final c = cells[i];
+      if (c.frosting > 0) c.frosting--;
+      if (c.chocolate) {
+        c.chocolate = false;
+        _chocolateHit = true;
+      }
+    }
     for (final i in hit) {
       final c = cells[i];
       if (!c.playable) continue;
       if (c.jelly > 0) c.jelly--;
+      if (wasBlocked.contains(i)) {
+        score += 60 * chain;
+        continue;
+      }
       if (c.locked) {
         c.locked = false;
         c.special = SweetSpecial.none;
@@ -493,14 +509,6 @@ class SweetGame {
         c.special = SweetSpecial.none;
       }
       score += 60 * chain;
-    }
-    for (final i in damaged) {
-      final c = cells[i];
-      if (c.frosting > 0) c.frosting--;
-      if (c.chocolate) {
-        c.chocolate = false;
-        _chocolateHit = true;
-      }
     }
   }
 
