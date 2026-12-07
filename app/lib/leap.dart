@@ -44,6 +44,18 @@ class LeapPickup {
   LeapPickup(this.x, this.y, this.kind, {this.value = 1});
 }
 
+class LeapCoinBurst {
+  final double x, y, at;
+  final int value, variant;
+  const LeapCoinBurst({
+    required this.x,
+    required this.y,
+    required this.at,
+    required this.value,
+    required this.variant,
+  });
+}
+
 /// World units equal logical pixels at a width of 360. Positive Y is upwards.
 class LeapGame {
   static const width = 360.0, catWidth = 46.0, catHeight = 52.0;
@@ -62,6 +74,8 @@ class LeapGame {
   final math.Random random;
   final List<LeapPlatform> platforms = [];
   final List<LeapPickup> pickups = [];
+  final List<LeapCoinBurst> coinBursts = [];
+  int _coinBurstCounter = 0;
   double x = 180, y = 80, vx = 0, vy = jumpSpeed;
   double camera = 0, maxHeight = 80, clock = 0, rocketTime = 0, alienTime = 0;
   double umbrellaTime = 0;
@@ -325,6 +339,15 @@ class LeapGame {
         switch (pickup.kind) {
           case LeapPickupKind.coin:
             coins += pickup.value;
+            coinBursts.add(
+              LeapCoinBurst(
+                x: pickup.x,
+                y: pickup.y,
+                at: clock,
+                value: pickup.value,
+                variant: _coinBurstCounter++ % 5,
+              ),
+            );
           case LeapPickupKind.rocket:
             rockets++;
             rocketTime = 2.4;
@@ -359,6 +382,7 @@ class LeapGame {
           (p.vanishingAt != null && clock - p.vanishingAt! > .65),
     );
     pickups.removeWhere((p) => p.y < camera - 150);
+    coinBursts.removeWhere((b) => clock - b.at > .78 || b.y < camera - 150);
     if (y < camera - 85) {
       over = true;
       endReason = '¡Nos faltó una nubecita!';

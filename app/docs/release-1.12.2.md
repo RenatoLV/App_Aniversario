@@ -1,0 +1,11 @@
+# Anivermaru 1.12.2 (Versión final con todos los cambios)
+
+- **Edición de Navidad y regalos al ingresar:** gorrito (`santa_hat`) y barba de Papá Noel (`santa_beard`) desbloqueados gratis para cuentas nuevas y existentes al entrar, equipables con un toque en Maru y Lady (`ChristmasWelcomeGiftBanner`), junto con animación de entrada con nieve y destellos (`ChristmasEntrance`).
+- **Arbolito brillante en La casita y detalles navideños:** arbolito de Navidad animado con luces parpadeantes, estrella dorada y regalos en la sala principal (`CatRoom`), zona de cuidados (`CatCareScreen`) y dormitorio (`CatBedroomScene`), además de trineo de Papá Noel nocturno, guirnalda y pinos/techos nevados en la ventana y muñeco de nieve gatuno (*Michi de nieve*) más mini pino luminoso en el patio (`PatioBackdrop`).
+- **Decoraciones navideñas en todos los minijuegos y nueva jugabilidad:**
+  - *Ascenso Maruzon*: nieve invernal en dos profundidades que reacciona al ascenso, pradera/techos y plataformas escarchadas, más **5 animaciones distintas** al recoger monedas (estrellitas giratorias, espiral luminosa, doble onda, confeti navideño y destello en cruz con `+valor` flotante).
+  - *Block Blaster*: tablero compacto bloqueado a **una sola pantalla** en móvil (sin desplazamiento vertical al mover las piezas).
+  - Decoraciones festivas en *Wordlady*, *Candy Churu Cat*, *Fútbol de patitas*, *Bomber Miau*, *Marus vs Zombies*, *Lucky Palace* y *Patita de la Suerte*.
+- **Ventana viva, puerta del patio acoplada y clima en vivo:** 4 paisajes alternables en la ventana (`Colinas y pinos`, `Bahía y faro`, `Techos al horizonte` y `Lago y montañas`), puerta del patio integrada al zócalo con vidrio animado y previsualizador de clima y hora del día en el patio.
+- **Actualizador in-app protagonizado por Maru y Lady:** descarga directa desde GitHub Releases dentro de la app con barra de progreso en vivo, verificación automática `SHA-256` contra `update.json`, apertura del instalador de Android mediante `UpdateFileProvider` con guía de permisos y enlace al navegador como respaldo.
+- **Compresión de assets (Etapa 2) y estabilidad CI:** optimización de celestiales a WebP animado y pistas MP3 a 96 kbps reduciendo `app/assets/` de ~210,3 MB a 105,6 MB, soporte completo `VP8L`/`VP8`/`ALPH` en `WebpTimeline`, accesibilidad en `320×640` al 200 % y `390×844` normal.

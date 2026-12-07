@@ -261,4 +261,63 @@ void main() {
       expect(listEquals(leapA, leapB), isFalse);
     },
   );
+
+  testWidgets(
+    'BlockScreen fits on a single mobile viewport without vertical scroll',
+    (tester) async {
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      SharedPreferences.setMockInitialValues({});
+      final store = GameStore(await SharedPreferences.getInstance());
+      for (final size in [const Size(390, 844), const Size(320, 640)]) {
+        await tester.binding.setSurfaceSize(size);
+        await tester.pumpWidget(MaterialApp(home: BlockScreen(store: store)));
+        await tester.pump();
+
+        expect(find.text('¡Zarpazo listo!'), findsNothing);
+        expect(find.byKey(const ValueKey('block-board-area')).hitTestable(), findsOneWidget);
+        expect(find.text('NUEVA PARTIDA').hitTestable(), findsOneWidget);
+        await tester.drag(find.byType(ListView).first, const Offset(0, -180));
+        await tester.pump();
+        final scroll = tester.widget<ListView>(find.byType(ListView).first);
+        expect(scroll.physics, isA<NeverScrollableScrollPhysics>());
+        expect(tester.takeException(), isNull);
+      }
+      await tester.pumpWidget(const SizedBox());
+      store.dispose();
+    },
+  );
+
+  test(
+    'LeapGame cycles five distinct coin pickup animations in LeapWorldPainter',
+    () async {
+      final game = LeapGame();
+      game.pickups.clear();
+      for (var i = 0; i < 5; i++) {
+        game.pickups.add(
+          LeapPickup(game.x, game.y + 20, LeapPickupKind.coin, value: i == 4 ? 10 : 1),
+        );
+        game.step(0.016, 0, 640);
+      }
+      expect(game.coinBursts.length, 5);
+      expect(game.coinBursts.map((b) => b.variant).toSet(), {0, 1, 2, 3, 4});
+
+      final frames = <Uint8List>[];
+      for (var v = 0; v < 5; v++) {
+        final preview = LeapGame()..clock = 0.30;
+        preview.pickups.clear();
+        preview.coinBursts.add(
+          LeapCoinBurst(x: 180, y: 300, at: 0.05, value: 5, variant: v),
+        );
+        frames.add(
+          await _renderPainter(
+            LeapWorldPainter(preview, CatKind.maru),
+            const Size(360, 640),
+          ),
+        );
+      }
+      for (var i = 1; i < frames.length; i++) {
+        expect(listEquals(frames[0], frames[i]), isFalse);
+      }
+    },
+  );
 }

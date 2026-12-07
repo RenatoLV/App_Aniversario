@@ -3306,19 +3306,23 @@ class _BlockScreenState extends State<BlockScreen>
         wide ? 1180.0 : 520.0,
       );
       final split = wide && width >= TabletBoardLayout.minimumSplitWidth;
+      final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
       final available =
           width -
           32 -
           (split ? TabletBoardLayout.panelWidth + TabletBoardLayout.gap : 0);
       final heightBudget = size.height - safe.vertical - (split ? 96 : 210);
+      final compactBody = size.height - safe.vertical - kToolbarHeight - 24;
+      final mobileBoardMax = (compactBody - 216).clamp(190.0, 520.0);
       final boardSize = wide
           ? math.min(
               math.min(700.0, available),
               // The single-column layout can scroll on shorter tablets.
               split ? heightBudget : math.max(520.0, heightBudget),
             )
-          : available;
+          : math.min(available, mobileBoardMax);
       final boardStep = (boardSize - 18) / 8;
+      final lockPortraitScroll = !wide && textScale < 1.5;
       return Scaffold(
         backgroundColor: const Color(0xff211342),
         appBar: AppBar(
@@ -3349,7 +3353,15 @@ class _BlockScreenState extends State<BlockScreen>
             child: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: width),
               child: TabletBoardLayout(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  wide ? 12 : 8,
+                  16,
+                  wide ? 24 : 10,
+                ),
+                physics: lockPortraitScroll
+                    ? const NeverScrollableScrollPhysics()
+                    : null,
                 split: split,
                 header: [
                   Row(
@@ -3421,44 +3433,47 @@ class _BlockScreenState extends State<BlockScreen>
                       ),
                     ],
                   ),
-                  const SizedBox(height: 7),
-                  _CatPair(
-                    compact: true,
-                    caption: '¡Zarpazo listo!',
-                    action: CatAction.blocks,
-                    active: _showCombo,
-                  ),
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 13,
-                      vertical: 10,
+                  if (split) ...[
+                    const SizedBox(height: 7),
+                    _CatPair(
+                      compact: true,
+                      caption: '¡Zarpazo listo!',
+                      action: CatAction.blocks,
+                      active: _showCombo,
                     ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xff342057),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: const Color(0xff644493)),
-                    ),
-                    child: Row(
-                      children: [
-                        const Text('🐾', style: TextStyle(fontSize: 20)),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            g.selected == null
-                                ? 'Arrastra una pieza al tablero o elígela y toca dónde colocarla.'
-                                : '¡Esa pieza! Arrástrala o toca una casilla para hacerla encajar.',
-                            style: const TextStyle(
-                              color: Color(0xfff0e8ff),
-                              fontSize: 12,
-                              height: 1.35,
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 13,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xff342057),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: const Color(0xff644493)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Text('🐾', style: TextStyle(fontSize: 20)),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              g.selected == null
+                                  ? 'Arrastra una pieza al tablero o elígela y toca dónde colocarla.'
+                                  : '¡Esa pieza! Arrástrala o toca una casilla para hacerla encajar.',
+                              style: const TextStyle(
+                                color: Color(0xfff0e8ff),
+                                fontSize: 12,
+                                height: 1.35,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 14),
+                    const SizedBox(height: 14),
+                  ] else
+                    const SizedBox(height: 8),
                 ],
                 board: Center(
                   child: SizedBox.square(
@@ -3817,7 +3832,7 @@ class _BlockScreenState extends State<BlockScreen>
                   ),
                 ),
                 controls: [
-                  const SizedBox(height: 13),
+                  const SizedBox(height: 8),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
@@ -3937,16 +3952,17 @@ class _BlockScreenState extends State<BlockScreen>
                       label: const Text('NUEVA PARTIDA'),
                     ),
                   ),
-                  const Text(
-                    'ARRASTRA · ENCAJA · HAZ COMBO',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Color(0xffae9bd6),
-                      fontSize: 9,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 2,
+                  if (split)
+                    const Text(
+                      'ARRASTRA · ENCAJA · HAZ COMBO',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Color(0xffae9bd6),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1.4,
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),

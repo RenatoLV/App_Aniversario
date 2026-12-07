@@ -2324,6 +2324,7 @@ class LeapWorldPainter extends CustomPainter {
           canvas.restore();
       }
     }
+    _paintCoinBursts(canvas, height);
     if (game.abducting || game.ufoDepartureTime > 0) {
       canvas.save();
       canvas.translate(game.ufoX, height - (game.ufoY - game.camera));
@@ -2333,6 +2334,143 @@ class LeapWorldPainter extends CustomPainter {
     }
     canvas.restore();
     canvas.restore();
+  }
+
+  void _paintCoinBursts(Canvas canvas, double height) {
+    for (final burst in game.coinBursts) {
+      final p = ((game.clock - burst.at) / .72).clamp(0.0, 1.0);
+      if (p <= 0 || p >= 1) continue;
+      final at = Offset(burst.x, height - (burst.y - game.camera));
+      if (at.dy < -40 || at.dy > height + 40) continue;
+      final fade = (1.0 - p * p).clamp(0.0, 1.0);
+      final silver = burst.value == 5;
+      final primary = silver ? const Color(0xff9ee8ff) : const Color(0xffffdf6e);
+
+      canvas.save();
+      canvas.translate(at.dx, at.dy);
+      switch (burst.variant % 5) {
+        case 0:
+          // Explosión radial de estrellitas doradas giratorias.
+          for (var i = 0; i < 7; i++) {
+            final a = i * math.pi * 2 / 7 + p * 1.4;
+            final dist = 8 + p * 26;
+            final pos = Offset(math.cos(a) * dist, math.sin(a) * dist);
+            final r = (4.8 * (1 - p * .55)).clamp(1.2, 5.0);
+            canvas.drawPath(
+              Path()
+                ..moveTo(pos.dx, pos.dy - r)
+                ..lineTo(pos.dx + r * .35, pos.dy - r * .35)
+                ..lineTo(pos.dx + r, pos.dy)
+                ..lineTo(pos.dx + r * .35, pos.dy + r * .35)
+                ..lineTo(pos.dx, pos.dy + r)
+                ..lineTo(pos.dx - r * .35, pos.dy + r * .35)
+                ..lineTo(pos.dx - r, pos.dy)
+                ..lineTo(pos.dx - r * .35, pos.dy - r * .35)
+                ..close(),
+              Paint()..color = primary.withValues(alpha: fade),
+            );
+          }
+        case 1:
+          // Espiral ascendente con estela luminosa y monedita girando.
+          for (var s = 0; s < 5; s++) {
+            final sp = (p - s * .07).clamp(0.0, 1.0);
+            final sx = math.sin(sp * 11) * (1 - sp) * 14;
+            final sy = -sp * 34;
+            canvas.drawCircle(
+              Offset(sx, sy),
+              (4.2 - s * .65) * (1 - p * .4),
+              Paint()
+                ..color = (s == 0 ? Colors.white : primary).withValues(
+                  alpha: (fade * (1 - s * .16)).clamp(0.0, 1.0),
+                ),
+            );
+          }
+        case 2:
+          // Doble anillo expansivo de onda + chispa central.
+          for (var ring = 0; ring < 2; ring++) {
+            final rp = (p - ring * .16).clamp(0.0, 1.0);
+            canvas.drawCircle(
+              Offset.zero,
+              6 + rp * (24 + ring * 8),
+              Paint()
+                ..color = (ring == 0 ? primary : Colors.white).withValues(
+                  alpha: (fade * (1 - rp * .3)).clamp(0.0, 1.0),
+                )
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 2.4 - ring * .6,
+            );
+          }
+        case 3:
+          // Confeti navideño colorido saltando en arcos.
+          const confetti = [
+            Color(0xffffe278),
+            Color(0xffe9535c),
+            Color(0xff77dcff),
+            Color(0xff8fe69a),
+          ];
+          for (var i = 0; i < 8; i++) {
+            final a = -math.pi * .85 + i * math.pi * .24;
+            final dist = 6 + p * 28;
+            final pos = Offset(
+              math.cos(a) * dist,
+              math.sin(a) * dist + p * p * 12,
+            );
+            canvas.save();
+            canvas.translate(pos.dx, pos.dy);
+            canvas.rotate(a + p * 4);
+            canvas.drawRRect(
+              RRect.fromRectAndRadius(
+                const Rect.fromLTWH(-3.5, -1.6, 7, 3.2),
+                const Radius.circular(1.2),
+              ),
+              Paint()..color = confetti[i % confetti.length].withValues(alpha: fade),
+            );
+            canvas.restore();
+          }
+        default:
+          // Destello en cruz luminoso con 4 puntas de cometa.
+          final reach = 10 + p * 24;
+          final flare = Path()
+            ..moveTo(0, -reach)
+            ..quadraticBezierTo(3, -3, reach, 0)
+            ..quadraticBezierTo(3, 3, 0, reach)
+            ..quadraticBezierTo(-3, 3, -reach, 0)
+            ..quadraticBezierTo(-3, -3, 0, -reach)
+            ..close();
+          canvas.drawPath(
+            flare,
+            Paint()..color = primary.withValues(alpha: fade * .9),
+          );
+          canvas.drawCircle(
+            Offset.zero,
+            (8 * (1 - p)).clamp(0.5, 8),
+            Paint()..color = Colors.white.withValues(alpha: fade),
+          );
+      }
+
+      final gain = TextPainter(
+        text: TextSpan(
+          text: '+${burst.value}',
+          style: TextStyle(
+            color: Colors.white.withValues(alpha: fade),
+            fontSize: burst.value >= 5 ? 16 : 14,
+            fontWeight: FontWeight.w900,
+            shadows: [
+              Shadow(
+                color: const Color(0xff23173a).withValues(alpha: fade),
+                blurRadius: 4,
+              ),
+            ],
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      gain.paint(
+        canvas,
+        Offset(-gain.width / 2, -16 - p * 28 - gain.height / 2),
+      );
+      canvas.restore();
+    }
   }
 
   double _bandAlpha(double altitude, double start, double end) {

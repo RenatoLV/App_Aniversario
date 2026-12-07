@@ -33,6 +33,7 @@ class TabletBoardLayout extends StatelessWidget {
     required this.header,
     required this.board,
     required this.controls,
+    this.physics,
   });
 
   static const panelWidth = 320.0;
@@ -43,10 +44,12 @@ class TabletBoardLayout extends StatelessWidget {
   final EdgeInsets padding;
   final List<Widget> header, controls;
   final Widget board;
+  final ScrollPhysics? physics;
 
   @override
   Widget build(BuildContext context) => ListView(
     padding: padding,
+    physics: physics,
     children: split
         ? [
             Row(
