@@ -77,7 +77,7 @@ void main() {
       expect(store.coins, before + 40);
       expect(game.ready, isTrue);
       expect(
-        find.text('Desliza hacia una esquina · +40 monedas por gol'),
+        find.text('Cambia de esquina o curva tu trazo · hasta +40'),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);

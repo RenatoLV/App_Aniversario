@@ -36,6 +36,7 @@ class _FootballScreenState extends State<FootballScreen>
   Duration _last = Duration.zero, _downAt = Duration.zero;
   int? _pointer;
   Offset _start = Offset.zero, _end = Offset.zero;
+  final List<Offset> _path = [];
   CatKind keeper = CatKind.maru;
   bool _manualPaused = false, _backgrounded = false;
   bool get _paused => _manualPaused || _backgrounded;
@@ -45,7 +46,10 @@ class _FootballScreenState extends State<FootballScreen>
   void initState() {
     super.initState();
     session = FootballGame.newSessionId();
-    game = FootballGame(onResult: _result)..addListener(_readyChanged);
+    game = FootballGame(
+      onResult: _result,
+      memory: widget.store.footballKeeperMemory,
+    )..addListener(_readyChanged);
     breeze = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 8),
@@ -69,7 +73,7 @@ class _FootballScreenState extends State<FootballScreen>
     _wasReady = game.ready;
     if (game.ready && mounted) {
       setState(
-        () => _message = 'Desliza hacia una esquina · +40 monedas por gol',
+        () => _message = 'Cambia de esquina o curva tu trazo · hasta +40',
       );
     }
   }
@@ -96,7 +100,11 @@ class _FootballScreenState extends State<FootballScreen>
   void _result(FootballResult result, int streak, int attempt) {
     if (result == FootballResult.goal) {
       unawaited(
-        widget.store.recordFootballGoal('goal:$session:$attempt', streak),
+        widget.store.recordFootballGoal(
+          'goal:$session:$attempt',
+          streak,
+          reward: game.goalCoins,
+        ),
       );
       HapticFeedback.lightImpact();
       GameAudio.instance.play(GameSfx.coin);
@@ -107,7 +115,13 @@ class _FootballScreenState extends State<FootballScreen>
       setState(
         () => _message = switch (result) {
           FootballResult.goal =>
-            '¡Gol! +${GameStore.footballGoalCoins} monedas',
+            game.surprised
+                ? '¡Golazo con curva! +${game.goalCoins} monedas'
+                : game.goalCoins < GameStore.footballGoalCoins
+                ? '¡Gol! +${game.goalCoins} · Cambia de esquina y gana más'
+                : '¡Gol! +${game.goalCoins} monedas',
+          FootballResult.save when game.anticipated =>
+            '¡${keeper == CatKind.maru ? 'Maru' : 'Lady'} te leyó! Cambia de esquina o usa curva',
           FootballResult.save =>
             '¡${keeper == CatKind.maru ? 'Maru' : 'Lady'} atajó! Intenta a una esquina',
           FootballResult.weak => 'Un poco más de fuerza en el próximo tiro',
@@ -183,6 +197,9 @@ class _FootballScreenState extends State<FootballScreen>
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, bounds) {
+            final lines = MediaQuery.textScalerOf(context).scale(12) > 16
+                ? 3
+                : 2;
             final panels = <Widget>[
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -190,11 +207,14 @@ class _FootballScreenState extends State<FootballScreen>
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 18),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Text(
+                child: SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    children: [
+                      Text(
                         '${game.goals} ${game.goals == 1 ? 'gol' : 'goles'}',
                         key: const ValueKey('goal-score'),
                         style: const TextStyle(
@@ -202,21 +222,15 @@ class _FootballScreenState extends State<FootballScreen>
                           fontWeight: FontWeight.w800,
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      flex: 2,
-                      child: Text(
+                      Text(
                         'Racha: ${game.streak} · Récord: ${widget.store.footballBestStreak}',
-                        textAlign: TextAlign.right,
-                        maxLines: 2,
                         style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
               Padding(
@@ -266,7 +280,7 @@ class _FootballScreenState extends State<FootballScreen>
                           height: height,
                           child: Semantics(
                             label:
-                                'Balón de fútbol: toca el balón, desliza hacia la portería y suelta para tirar',
+                                'Balón de fútbol: toca el balón, desliza hacia la portería y suelta para tirar. Dibuja un arco para darle efecto',
                             child: Listener(
                               key: const ValueKey('goal-field'),
                               behavior: HitTestBehavior.opaque,
@@ -284,13 +298,20 @@ class _FootballScreenState extends State<FootballScreen>
                                 }
                                 _pointer = event.pointer;
                                 _start = _end = position(event.localPosition);
+                                _path
+                                  ..clear()
+                                  ..add(_start);
                                 _downAt = event.timeStamp;
                                 game.point(game.ball);
                               },
                               onPointerMove: (event) {
                                 if (_pointer != event.pointer) return;
                                 _end = position(event.localPosition);
-                                game.point(game.ball + _end - _start);
+                                _path.add(_end);
+                                game.point(
+                                  game.ball + _end - _start,
+                                  curve: FootballGame.curveOf(_path),
+                                );
                               },
                               onPointerCancel: (event) {
                                 if (_pointer == event.pointer) {
@@ -311,6 +332,7 @@ class _FootballScreenState extends State<FootballScreen>
                                   _end,
                                   (event.timeStamp - _downAt).inMicroseconds /
                                       1000000,
+                                  curve: FootballGame.curveOf([..._path, _end]),
                                 )) {
                                   GameAudio.instance.play(GameSfx.jump);
                                   setState(() => _message = '');
@@ -345,13 +367,17 @@ class _FootballScreenState extends State<FootballScreen>
                 ),
               ),
               SizedBox(
-                height: 40,
+                // Reserved up front so a longer message never moves the pitch.
+                height: math.max(
+                  40,
+                  MediaQuery.textScalerOf(context).scale(12) * 1.4 * lines + 4,
+                ),
                 child: Center(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Text(
                       _paused ? 'En pausa · toca ▶ para continuar' : _message,
-                      maxLines: 2,
+                      maxLines: lines,
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 12,
@@ -377,6 +403,26 @@ class _FootballScreenState extends State<FootballScreen>
                     ),
                   ),
                   panels[3],
+                ],
+              );
+            }
+            if (lines == 3) {
+              // Large text: the pitch keeps a playable size and the details
+              // scroll below it, outside the area used for swiping.
+              return Column(
+                children: [
+                  SizedBox(
+                    height: bounds.maxHeight * .6,
+                    child: Column(children: [panels[3]]),
+                  ),
+                  panels[4],
+                  Expanded(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        children: [panels[1], panels[2], panels[0]],
+                      ),
+                    ),
+                  ),
                 ],
               );
             }
@@ -492,7 +538,13 @@ class FootballPainter extends CustomPainter {
       Paint()..color = const Color(0x24324135),
     );
     c.save();
-    c.translate(game.keeperX - 55, FootballGame.keeperY - 76);
+    // A committed dive leans and hops; the hit box stays the same.
+    final dive = reducedMotion || !game.flying || game.result != null
+        ? 0.0
+        : math.sin((game.age / .5).clamp(0.0, 1.0) * math.pi) * game.diveSide;
+    c.translate(game.keeperX, FootballGame.keeperY + 24 - dive.abs() * 9);
+    c.rotate(dive * .42);
+    c.translate(-55, -100);
     final CatPainter painter = keeper == CatKind.maru
         ? MaruPainter(
             phase: breeze.value,
@@ -534,13 +586,36 @@ class FootballPainter extends CustomPainter {
         ..color = strength.withValues(alpha: .9)
         ..strokeWidth = 3
         ..strokeCap = StrokeCap.round;
+      final side = Offset(-dir.dy, dir.dx);
+      // Parabola matching the launch angle of the curved shot.
+      Offset along(double n) =>
+          game.ball +
+          dir * n +
+          side * (math.tan(game.aimCurve) * n * (1 - n / length));
       for (var n = 28.0; n < length; n += 17) {
-        c.drawLine(game.ball + dir * n, game.ball + dir * (n + 7), p);
+        c.drawLine(along(n), along(n + 7), p);
       }
       final end = game.ball + dir * length;
-      final side = Offset(-dir.dy, dir.dx);
       c.drawLine(end, end - dir * 12 + side * 8, p);
       c.drawLine(end, end - dir * 12 - side * 8, p);
+    }
+    if (!reducedMotion && game.curve != 0 && game.result == null) {
+      // Short spin trail behind a curved shot.
+      final speed = game.velocity.distance;
+      if (speed > 1) {
+        final back = -game.velocity / speed;
+        final lateral = Offset(-back.dy, back.dx) * game.curve.sign;
+        for (var i = 1; i <= 6; i++) {
+          c.drawCircle(
+            game.ball + back * (i * 11.0) + lateral * (i * i * .55),
+            13 - i * 1.6,
+            Paint()
+              ..color = const Color(
+                0xffffe08a,
+              ).withValues(alpha: .42 * (1 - i / 7)),
+          );
+        }
+      }
     }
     c.drawOval(
       Rect.fromCenter(

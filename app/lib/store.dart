@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'football_game.dart';
 import 'game.dart';
 import 'backend.dart';
 import 'meme_cards.dart';
@@ -229,6 +230,10 @@ class GameStore extends ChangeNotifier {
   int tenPackPriceAt(DateTime now) {
     final opened = lastDiscountPackDay == _packDay(now) ? dailyPacksOpened : 0;
     return List.generate(
+
+  /// Kept while the app is open and never saved: leaving the pitch does not
+  /// reset what the keeper learned.
+  final footballKeeperMemory = FootballKeeperMemory();
       10,
       (i) => (20 + 5 * (opened + i)).clamp(20, 70),
     ).fold(0, (sum, price) => sum + price);
@@ -970,7 +975,11 @@ class GameStore extends ChangeNotifier {
   }
 
   static const footballGoalCoins = 40;
-  Future<void> recordFootballGoal(String claimId, int streak) async {
+  Future<void> recordFootballGoal(
+    String claimId,
+    int streak, {
+    int reward = footballGoalCoins,
+  }) async {
     final separator = claimId.lastIndexOf(':');
     if (separator <= 0) return;
     final session = claimId.substring(0, separator);
@@ -978,7 +987,7 @@ class GameStore extends ChangeNotifier {
     if (attempt == null || attempt <= (_footballClaims[session] ?? 0)) return;
     // One high-water mark per run, rather than an ever-growing ID per goal.
     _footballClaims[session] = attempt;
-    coins += footballGoalCoins;
+    coins += reward.clamp(0, footballGoalCoins);
     footballGoals++;
     footballBestStreak = max(footballBestStreak, streak);
     await save(mural: false);
