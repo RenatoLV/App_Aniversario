@@ -41,6 +41,9 @@ void main() {
         'leap.trail': 'galaxy',
         'leap.trails': ['rainbow', 'galaxy', 'comet'],
         'marusZombies.v1': '{"stars":{"0":3},"cookies":150}',
+        'space.best': 4200,
+        'space.unlocked': 4,
+        'space.cat': 'lady',
       });
       final prefs = await SharedPreferences.getInstance();
       final sync = ProgressSync(prefs, () {});

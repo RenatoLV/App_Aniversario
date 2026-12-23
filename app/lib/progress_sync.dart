@@ -103,6 +103,9 @@ class ProgressSync extends ChangeNotifier {
     'leap.trail',
     'leap.trails',
     'marusZombies.v1',
+    'space.best',
+    'space.unlocked',
+    'space.cat',
   ];
   Timer? _timer;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _subscription;
@@ -388,6 +391,8 @@ class ProgressSync extends ChangeNotifier {
     try {
       for (final key in keys) {
         if (!_currentAccount(user)) throw StateError('La sesión cambió');
+        // Older backups never included Miau Invaders.
+        if (key.startsWith('space.') && !data.containsKey(key)) continue;
         await _put(key, data[key]);
       }
       if (!_currentAccount(user)) throw StateError('La sesión cambió');

@@ -38,8 +38,6 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
   int _selectedLevel = 1;
   int _lastPaidWave = 1;
   int _paidFieldCoins = 0;
-  int _coinClaimSeq = 0;
-  String _runId = '';
   Duration? _lastTick;
   double? _dragLastX;
 
@@ -58,7 +56,6 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
   }
 
   void _initRun(SpaceCat cat, int level) {
-    _runId = DateTime.now().microsecondsSinceEpoch.toString();
     _game = SpaceInvadersGame(
       leadCat: cat,
       startingLevel: level,
@@ -66,7 +63,6 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
     );
     _lastPaidWave = _game.wave;
     _paidFieldCoins = 0;
-    _coinClaimSeq = 0;
     _endSaved = false;
     _lastTick = null;
   }
@@ -79,6 +75,8 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Also when already paused: Android may close the app from here.
+    if (state != AppLifecycleState.resumed) _saveBest();
     if (state != AppLifecycleState.resumed &&
         _started &&
         !_paused &&
@@ -96,6 +94,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
 
   @override
   void dispose() {
+    _saveBest();
     GameAudio.instance.pauseGame(false);
     WidgetsBinding.instance.removeObserver(this);
     _ticker.dispose();
@@ -133,10 +132,9 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
     if (_game.coinsCollected > _paidFieldCoins) {
       final delta = _game.coinsCollected - _paidFieldCoins;
       _paidFieldCoins = _game.coinsCollected;
-      _coinClaimSeq++;
-      unawaited(
-        widget.store.rewardGameCoins('space:$_runId:coin:$_coinClaimSeq', delta),
-      );
+      // Runs are never restored, so these counters already prevent paying twice
+      // and no receipt has to live in the save forever.
+      unawaited(widget.store.collectLeapCoins(delta));
     }
     if (_game.level > _unlockedLevel && _game.level <= spaceLevels.length) {
       _unlockedLevel = _game.level;
@@ -147,10 +145,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
       _lastPaidWave = _game.wave;
       final isBossClear = clearedWave % 3 == 0;
       unawaited(
-        widget.store.rewardGameCoins(
-          'space:$_runId:wave:$clearedWave',
-          isBossClear ? 60 : 25,
-        ),
+        widget.store.collectLeapCoins(isBossClear ? 60 : 25),
       );
     }
   }
@@ -191,16 +186,19 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
     _game.pendingEvents.clear();
   }
 
+  void _saveBest() {
+    if (_game.score <= _best) return;
+    _best = _game.score;
+    unawaited(widget.store.prefs.setInt('space.best', _best));
+  }
+
   void _finishRun() {
     _endSaved = true;
     _syncRewards();
-    if (_game.score > _best) {
-      _best = _game.score;
-      unawaited(widget.store.prefs.setInt('space.best', _best));
-    }
+    _saveBest();
     if (_game.score > 0) {
       final bonus = (_game.score ~/ 25).clamp(5, 100);
-      unawaited(widget.store.rewardGameCoins('space:$_runId:score', bonus));
+      unawaited(widget.store.collectLeapCoins(bonus));
     }
   }
 
@@ -220,6 +218,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
   }
 
   void _startOrRestart([SpaceCat? cat]) {
+    _saveBest();
     GameAudio.instance.pauseGame(false);
     setState(() {
       _initRun(cat ?? _game.leadCat, _selectedLevel);

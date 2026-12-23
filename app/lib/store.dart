@@ -403,7 +403,13 @@ class GameStore extends ChangeNotifier {
       coins = j['coins'] as int? ?? 30;
       _mzCoinsClaimed = (j['mzCoinsClaimed'] as int?) ?? 0;
       _wordleRewards.addAll(List<String>.from(j['wordleRewards'] ?? []));
-      _gameRewards.addAll(List<String>.from(j['gameRewards'] ?? []));
+      // 1.12.4 kept one receipt per Miau Invaders coin; finished runs never pay
+      // again, so dropping them frees space in the synced save.
+      _gameRewards.addAll(
+        List<String>.from(
+          j['gameRewards'] ?? [],
+        ).where((id) => !id.startsWith('space:')),
+      );
       best = j['best'] as int? ?? 0;
       lastOpenedCardId = j['lastOpenedCardId'] is int
           ? j['lastOpenedCardId']
@@ -935,6 +941,7 @@ class GameStore extends ChangeNotifier {
     await save(mural: false);
   }
 
+  /// Coins from runs that are never restored (Ascenso and Miau Invaders).
   Future<void> collectLeapCoins(int amount) async {
     if (amount <= 0) return;
     coins += amount;
