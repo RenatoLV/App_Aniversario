@@ -286,6 +286,14 @@ class SpaceInvadersGame {
   int wave = 1;
   bool over = false;
   bool campaignCompleted = false;
+
+  /// Seconds left of the fly-past after the last boss, before [victory].
+  double celebrationTimer = 0;
+  static const celebrationSeconds = 2.8;
+
+  /// The campaign ended and the player has to choose what to do next.
+  bool victory = false;
+  double _fireworkCooldown = 0;
   double time = 0;
 
   double _fireCooldown = 0;
@@ -652,7 +660,7 @@ class SpaceInvadersGame {
     double moveInput = 0,
     bool firing = false,
   }) {
-    if (over) return;
+    if (over || victory) return;
     final clampedDt = dt.clamp(0.0, 0.05);
     time += clampedDt;
     if (_fireCooldown > 0) _fireCooldown = math.max(0, _fireCooldown - clampedDt);
@@ -687,19 +695,64 @@ class SpaceInvadersGame {
     final mainThreatAlive = enemies.any(
       (e) => e.kind != SpaceEnemyKind.ufo && e.kind != SpaceEnemyKind.meteor,
     );
-    if (!mainThreatAlive && !over) {
+    if (celebrationTimer > 0) {
+      _updateCelebration(clampedDt);
+    } else if (!mainThreatAlive && !over) {
       if (waveInLevel < 3) {
         score += 100 * level;
         pendingEvents.add(SpaceEvent.waveClear);
         spawnStage(level, waveInLevel + 1);
       } else {
         // Boss cleared -> advance to next level!
-        if (level == 5) campaignCompleted = true;
         score += 250 * level;
         pendingEvents.add(SpaceEvent.waveClear);
-        startLevel(level + 1);
+        if (level == spaceLevels.length) {
+          _beginCelebration();
+        } else {
+          startLevel(level + 1);
+        }
       }
     }
+  }
+
+  void _beginCelebration() {
+    campaignCompleted = true;
+    celebrationTimer = celebrationSeconds;
+    wave++; // The last boss counts as a cleared wave even if the run ends here.
+    enemies.clear();
+    bullets.removeWhere((b) => !b.fromPlayer);
+    waveBannerText = '¡GALAXIA A SALVO!';
+    waveBannerTimer = celebrationSeconds;
+  }
+
+  void _updateCelebration(double dt) {
+    celebrationTimer = math.max(0, celebrationTimer - dt);
+    _fireworkCooldown -= dt;
+    if (_fireworkCooldown <= 0) {
+      _fireworkCooldown = .22;
+      _spawnSparks(
+        40 + _rng.nextDouble() * (arenaWidth - 80),
+        60 + _rng.nextDouble() * 200,
+        const [0xffffe580, 0xffff84c6, 0xff70ffcf, 0xff8df7ff][_rng.nextInt(4)],
+        count: 14,
+      );
+    }
+    if (celebrationTimer > 0) return;
+    // Nothing the last boss dropped is lost to the final screen.
+    for (final coin in coinDrops) {
+      coinsCollected += coin.value;
+    }
+    coinDrops.clear();
+    drops.clear();
+    bullets.clear();
+    victory = true;
+  }
+
+  /// Leaves the ending behind and keeps the same run going, now harder.
+  void continueAfterVictory() {
+    if (!victory) return;
+    victory = false;
+    startLevel(level + 1);
   }
 
   void _updateEnemies(double dt) {
@@ -832,7 +885,9 @@ class SpaceInvadersGame {
 
     // Bonus UFO spawns periodically.
     _ufoCooldown -= dt;
-    if (_ufoCooldown <= 0 && !enemies.any((e) => e.kind == SpaceEnemyKind.ufo)) {
+    if (_ufoCooldown <= 0 &&
+        celebrationTimer <= 0 &&
+        !enemies.any((e) => e.kind == SpaceEnemyKind.ufo)) {
       final fromLeft = _rng.nextBool();
       enemies.add(
         SpaceEnemy(
@@ -993,8 +1048,10 @@ class SpaceInvadersGame {
         continue;
       }
 
+      // The bunkers belong to the player: only enemy fire wears them down.
       var hitBunker = false;
       for (final block in bunkers) {
+        if (b.fromPlayer) break;
         if (block.hp <= 0) continue;
         if ((b.x - block.x).abs() <= block.width / 2 + b.radius &&
             (b.y - block.y).abs() <= block.height / 2 + b.radius) {

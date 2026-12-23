@@ -9,6 +9,7 @@ import '../game_audio.dart';
 import '../store.dart';
 import 'space_invaders_game.dart';
 import 'space_invaders_painter.dart';
+import 'space_victory_overlay.dart';
 
 class SpaceInvadersScreen extends StatefulWidget {
   const SpaceInvadersScreen({super.key, required this.store});
@@ -38,6 +39,14 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
   int _selectedLevel = 1;
   int _lastPaidWave = 1;
   int _paidFieldCoins = 0;
+  int _paidScoreBonus = 0;
+
+  /// Prize of this run's ending; null until the last boss falls.
+  int? _victoryReward;
+  bool _firstVictory = false;
+
+  /// Nothing is being played: defeat, or the ending waiting for a choice.
+  bool get _ended => _game.over || _game.victory;
   Duration? _lastTick;
   double? _dragLastX;
 
@@ -63,6 +72,9 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
     );
     _lastPaidWave = _game.wave;
     _paidFieldCoins = 0;
+    _paidScoreBonus = 0;
+    _victoryReward = null;
+    _firstVictory = false;
     _endSaved = false;
     _lastTick = null;
   }
@@ -80,7 +92,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
     if (state != AppLifecycleState.resumed &&
         _started &&
         !_paused &&
-        !_game.over) {
+        !_ended) {
       setState(() {
         _paused = true;
         _leftHeld = false;
@@ -103,7 +115,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
   }
 
   void _onTick(Duration elapsed) {
-    if (!_started || _paused || _game.over) {
+    if (!_started || _paused || _ended) {
       _lastTick = elapsed;
       return;
     }
@@ -122,7 +134,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
     _drainEvents();
     _syncRewards();
 
-    if (_game.over && !_endSaved) {
+    if (_ended && !_endSaved) {
       _finishRun();
     }
     if (mounted) setState(() {});
@@ -148,7 +160,38 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
         widget.store.collectLeapCoins(isBossClear ? 60 : 25),
       );
     }
+    if (_game.campaignCompleted && _victoryReward == null) _payVictory();
   }
+
+  /// Paid as soon as the last boss falls, so leaving early never loses it.
+  void _payVictory() {
+    const id = GameStore.spaceCampaignAchievement;
+    _firstVictory = !widget.store.achievementUnlocked(id);
+    if (_firstVictory) {
+      _victoryReward = GameStore.achievementRewards[id]!.$2;
+      unawaited(widget.store.unlockAchievement(id));
+    } else {
+      _victoryReward = GameStore.spaceRepeatVictoryCoins;
+      unawaited(widget.store.collectLeapCoins(_victoryReward!));
+    }
+    HapticFeedback.heavyImpact();
+  }
+
+  void _continueAfterVictory() {
+    setState(() {
+      _game.continueAfterVictory();
+      _endSaved = false;
+      _lastTick = null;
+      _leftHeld = _rightHeld = _fireHeld = false;
+    });
+    _focusNode.requestFocus();
+  }
+
+  void _chooseLevel() => setState(() {
+    _initRun(_game.leadCat, _selectedLevel);
+    _started = false;
+    _paused = false;
+  });
 
   void _drainEvents() {
     if (_game.pendingEvents.isEmpty) return;
@@ -198,7 +241,12 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
     _saveBest();
     if (_game.score > 0) {
       final bonus = (_game.score ~/ 25).clamp(5, 100);
-      unawaited(widget.store.collectLeapCoins(bonus));
+      // A run that goes on after the ending only adds what is missing.
+      final missing = bonus - _paidScoreBonus;
+      if (missing > 0) {
+        _paidScoreBonus = bonus;
+        unawaited(widget.store.collectLeapCoins(missing));
+      }
     }
   }
 
@@ -232,7 +280,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
   }
 
   void _togglePause() {
-    if (!_started || _game.over) return;
+    if (!_started || _ended) return;
     setState(() {
       _paused = !_paused;
       _lastTick = null;
@@ -242,14 +290,14 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
 
   void _openAudioSettings() {
     final wasPaused = _paused;
-    if (_started && !_paused && !_game.over) {
+    if (_started && !_paused && !_ended) {
       setState(() => _paused = true);
     }
     showDialog<void>(
       context: context,
       builder: (_) => AudioSettingsPanel(audio: GameAudio.instance),
     ).then((_) {
-      if (mounted && _started && !wasPaused && !_game.over) {
+      if (mounted && _started && !wasPaused && !_ended) {
         setState(() {
           _paused = false;
           _lastTick = null;
@@ -260,7 +308,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
 
   void _showHelp() {
     final wasPaused = _paused;
-    if (_started && !_paused && !_game.over) {
+    if (_started && !_paused && !_ended) {
       setState(() => _paused = true);
     }
     showDialog<void>(
@@ -269,7 +317,8 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
         title: const Text('Cómo jugar Miau Invaders'),
         content: const SingleChildScrollView(
           child: Text(
-            'Supera los 5 niveles espaciales y derrota al jefe de cada sector.\n\n'
+            'Supera los 5 niveles espaciales y derrota al jefe de cada sector. Al vencer al último ganas un premio y puedes seguir sin fin.\n\n'
+            'Los refugios son tuyos: tus disparos los atraviesan y solo los rompe el enemigo.\n\n'
             'Monedas y controles:\n'
             '• Desliza el dedo por el espacio o usa las flechas.\n'
             '• Atrapa monedas doradas en pleno vuelo para sumarlas directo a tu monedero.\n\n'
@@ -287,7 +336,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
         ],
       ),
     ).then((_) {
-      if (mounted && _started && !wasPaused && !_game.over) {
+      if (mounted && _started && !wasPaused && !_ended) {
         setState(() {
           _paused = false;
           _lastTick = null;
@@ -313,7 +362,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
     if (key == LogicalKeyboardKey.space || key == LogicalKeyboardKey.arrowUp) {
       if (down) {
         _fireHeld = true;
-        if (_started && !_paused && !_game.over) _game.tryFire();
+        if (_started && !_paused && !_ended) _game.tryFire();
       }
       if (up) _fireHeld = false;
       return KeyEventResult.handled;
@@ -342,7 +391,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
           foregroundColor: Colors.white,
           title: Text('Miau Invaders · Nv.${_game.level}'),
           actions: [
-            if (_started && !_game.over)
+            if (_started && !_ended)
               IconButton(
                 tooltip: _paused ? 'Reanudar' : 'Pausar',
                 icon: Icon(_paused ? Icons.play_arrow_rounded : Icons.pause_rounded),
@@ -376,7 +425,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
                             behavior: HitTestBehavior.opaque,
                             onPanStart: (d) => _dragLastX = d.localPosition.dx,
                             onPanUpdate: (d) {
-                              if (!_started || _paused || _game.over) return;
+                              if (!_started || _paused || _ended) return;
                               final prev = _dragLastX ?? d.localPosition.dx;
                               _dragLastX = d.localPosition.dx;
                               final scale = math.min(
@@ -391,7 +440,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
                             onPanEnd: (_) => _dragLastX = null,
                             onPanCancel: () => _dragLastX = null,
                             onTap: () {
-                              if (_started && !_paused && !_game.over) {
+                              if (_started && !_paused && !_ended) {
                                 _game.tryFire();
                                 setState(() {});
                               }
@@ -410,12 +459,16 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
                               leadCat: _game.leadCat,
                               selectedLevel: _selectedLevel,
                               unlockedLevel: _unlockedLevel,
+                              campaignCompleted: widget.store
+                                  .achievementUnlocked(
+                                    GameStore.spaceCampaignAchievement,
+                                  ),
                               onSelectCat: _selectLead,
                               onSelectLevel: _selectLevel,
                               onAudioSettings: _openAudioSettings,
                               onStart: () => _startOrRestart(),
                             ),
-                          if (_started && _paused && !_game.over)
+                          if (_started && _paused && !_ended)
                             _PauseOverlay(
                               onResume: _togglePause,
                               onAudioSettings: _openAudioSettings,
@@ -429,11 +482,20 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
                               coins: _game.coinsCollected,
                               best: math.max(_best, _game.score),
                               onAgain: () => _startOrRestart(),
-                              onChangeLevel: () => setState(() {
-                                _initRun(_game.leadCat, _selectedLevel);
-                                _started = false;
-                                _paused = false;
-                              }),
+                              onChangeLevel: _chooseLevel,
+                              onHome: () => Navigator.pop(context),
+                            ),
+                          if (_game.victory)
+                            SpaceVictoryOverlay(
+                              score: _game.score,
+                              coins: _game.coinsCollected,
+                              best: math.max(_best, _game.score),
+                              reward: _victoryReward ?? 0,
+                              firstTime: _firstVictory,
+                              maruOutfit: maruOutfit,
+                              ladyOutfit: ladyOutfit,
+                              onContinue: _continueAfterVictory,
+                              onChangeLevel: _chooseLevel,
                               onHome: () => Navigator.pop(context),
                             ),
                         ],
@@ -443,12 +505,12 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
                 ),
               ),
               _ControlsBar(
-                enabled: _started && !_paused && !_game.over,
+                enabled: _started && !_paused && !_ended,
                 autoFire: _autoFire,
                 onLeftChanged: (v) => setState(() => _leftHeld = v),
                 onRightChanged: (v) => setState(() => _rightHeld = v),
                 onFireTap: () {
-                  if (_started && !_paused && !_game.over) {
+                  if (_started && !_paused && !_ended) {
                     _game.tryFire();
                     setState(() {});
                   }
@@ -601,6 +663,7 @@ class _PilotStartOverlay extends StatelessWidget {
     required this.leadCat,
     required this.selectedLevel,
     required this.unlockedLevel,
+    required this.campaignCompleted,
     required this.onSelectCat,
     required this.onSelectLevel,
     required this.onAudioSettings,
@@ -610,6 +673,7 @@ class _PilotStartOverlay extends StatelessWidget {
   final SpaceCat leadCat;
   final int selectedLevel;
   final int unlockedLevel;
+  final bool campaignCompleted;
   final ValueChanged<SpaceCat> onSelectCat;
   final ValueChanged<int> onSelectLevel;
   final VoidCallback onAudioSettings;
@@ -653,6 +717,19 @@ class _PilotStartOverlay extends StatelessWidget {
                     fontSize: 13,
                   ),
                 ),
+                if (campaignCompleted) ...[
+                  const SizedBox(height: 4),
+                  const Text(
+                    '⭐ Campaña completada',
+                    semanticsLabel: 'Campaña completada',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Color(0xffffe566),
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 6,

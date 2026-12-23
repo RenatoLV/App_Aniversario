@@ -203,7 +203,10 @@ class GameStore extends ChangeNotifier {
       .length;
   Future<void> unlockAchievement(String id) async {
     final reward = achievementRewards[id];
+    spaceCampaignAchievement: ('Miau Invaders: salvar la galaxia', 1000),
     if (reward == null) return;
+  static const spaceCampaignAchievement = 'space:campaign';
+  static const spaceRepeatVictoryCoins = 150;
     await rewardGameCoins('achievement:$id', reward.$2);
   }
 
