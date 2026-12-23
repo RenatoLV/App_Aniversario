@@ -4,6 +4,8 @@ La aplicación Flutter está en `app/`. Al trabajar desde la raíz, consulta las
 
 Para pantallas adaptables, animación y accesibilidad, consulta las tres guías de Flutter. Usa `ui-ux-pro-max` como referencia de diseño y `systematic-debugging` para investigar regresiones. `design-mobile-apps` integra el servicio externo Sleek para prototipos solicitados.
 
+La lógica del sistema (guardado, economía, Lucky Palace y cómo agregar un juego) está en `app/docs/sistema/README.md`. Léela antes de tocar esas áreas y actualízala en el mismo cambio.
+
 ## Correcciones de Flutter
 
 - Trabaja primero en el fallo de mayor prioridad. Haz cambios pequeños y reversibles y conserva los refactors para cuando se pidan.

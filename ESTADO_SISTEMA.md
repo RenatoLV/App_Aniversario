@@ -1,5 +1,7 @@
 # Anivermaru — cambios y estado del sistema
 
+> Registro histórico de septiembre. La descripción vigente está en [app/docs/sistema](app/docs/sistema/README.md).
+
 Actualizado: 30 de septiembre de 2026. Resumen completo; distingue los cambios de esta entrega de funcionalidades incorporadas previamente.
 
 ## Cambios de esta entrega
