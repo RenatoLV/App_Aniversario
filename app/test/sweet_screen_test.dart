@@ -27,7 +27,7 @@ void main() {
   testWidgets(
     'A restored defeat distinguishes the remaining layers from their cells',
     (t) async {
-      final game = SweetGame(level: 3)
+      final game = SweetGame()
         ..lost = true
         ..moves = 0;
       for (final cell in game.cells) {
@@ -37,7 +37,7 @@ void main() {
       game.cells[21].jelly = 1;
       await openBoard(t, game);
       await t.pump(const Duration(milliseconds: 350));
-      expect(find.text('47 de 50 capas despejadas'), findsOneWidget);
+      expect(find.text('22 de 25 capas despejadas'), findsOneWidget);
       expect(
         find.textContaining('Te faltaron 3 capas en 2 casillas.'),
         findsOneWidget,

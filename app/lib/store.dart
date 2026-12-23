@@ -164,6 +164,14 @@ class GameStore extends ChangeNotifier {
   int coins = 30, best = 0;
   final Set<String> _wordleRewards = {};
   final Set<String> _gameRewards = {};
+
+  /// What the current Candy board already paid. Only one board exists at a
+  /// time, so this replaces the permanent receipt that every blast used to add.
+  ({String id, int blasts, bool won}) _sweetClaim = (
+    id: '',
+    blasts: 0,
+    won: false,
+  );
   static const maruversaryGiftId = 'maruversary:first-year:gift';
   bool get maruversaryGiftClaimed => _gameRewards.contains(maruversaryGiftId);
   Future<void> claimMaruversaryGift() =>
@@ -195,7 +203,10 @@ class GameStore extends ChangeNotifier {
     'leap:5': ('Ascenso: Cielo estrellado', 1100),
     'leap:6': ('Ascenso: Universo', 1500),
     'leap:7': ('Ascenso: Cielo', 2000),
+    spaceCampaignAchievement: ('Miau Invaders: salvar la galaxia', 1000),
   };
+  static const spaceCampaignAchievement = 'space:campaign';
+  static const spaceRepeatVictoryCoins = 150;
   bool achievementUnlocked(String id) =>
       _gameRewards.contains('achievement:$id');
   int get bomberWins => _gameRewards
@@ -203,10 +214,7 @@ class GameStore extends ChangeNotifier {
       .length;
   Future<void> unlockAchievement(String id) async {
     final reward = achievementRewards[id];
-    spaceCampaignAchievement: ('Miau Invaders: salvar la galaxia', 1000),
     if (reward == null) return;
-  static const spaceCampaignAchievement = 'space:campaign';
-  static const spaceRepeatVictoryCoins = 150;
     await rewardGameCoins('achievement:$id', reward.$2);
   }
 
@@ -222,6 +230,10 @@ class GameStore extends ChangeNotifier {
   String? lastDiscountPackDay;
   int dailyPacksOpened = 0;
   int footballGoals = 0, footballBestStreak = 0;
+
+  /// Kept while the app is open and never saved: leaving the pitch does not
+  /// reset what the keeper learned.
+  final footballKeeperMemory = FootballKeeperMemory();
   int _mzCoinsClaimed = 0;
   Map<String, int> _footballClaims = {};
   String _packDay(DateTime now) => '${now.year}-${now.month}-${now.day}';
@@ -233,10 +245,6 @@ class GameStore extends ChangeNotifier {
   int tenPackPriceAt(DateTime now) {
     final opened = lastDiscountPackDay == _packDay(now) ? dailyPacksOpened : 0;
     return List.generate(
-
-  /// Kept while the app is open and never saved: leaving the pitch does not
-  /// reset what the keeper learned.
-  final footballKeeperMemory = FootballKeeperMemory();
       10,
       (i) => (20 + 5 * (opened + i)).clamp(20, 70),
     ).fold(0, (sum, price) => sum + price);
@@ -418,6 +426,7 @@ class GameStore extends ChangeNotifier {
           j['gameRewards'] ?? [],
         ).where((id) => !id.startsWith('space:')),
       );
+      _restoreSweetClaim(j['sweetClaim']);
       best = j['best'] as int? ?? 0;
       lastOpenedCardId = j['lastOpenedCardId'] is int
           ? j['lastOpenedCardId']
@@ -823,6 +832,7 @@ class GameStore extends ChangeNotifier {
     _gameRewards
       ..clear()
       ..addAll(restored._gameRewards);
+    _sweetClaim = restored._sweetClaim;
     notifyListeners();
   }
 
@@ -892,6 +902,11 @@ class GameStore extends ChangeNotifier {
       'catCare': catCare.toJson(),
       'wordleRewards': _wordleRewards.toList(),
       'gameRewards': _gameRewards.toList(),
+      'sweetClaim': {
+        'id': _sweetClaim.id,
+        'blasts': _sweetClaim.blasts,
+        'won': _sweetClaim.won,
+      },
       'best': best,
       'lastOpenedCardId': ?lastOpenedCardId,
       'packsSinceLegendary': packsSinceLegendary,
@@ -965,6 +980,60 @@ class GameStore extends ChangeNotifier {
       return;
     }
     await save(mural: false);
+  }
+
+  static const sweetBlastCoins = 5, sweetWinCoins = 100;
+
+  /// Folds the receipts of older versions into one claim: they are kept in
+  /// payment order, so the last one belongs to the board still being played.
+  void _restoreSweetClaim(Object? saved) {
+    if (saved case {
+      'id': final String id,
+      'blasts': final int blasts,
+      'won': final bool won,
+    } when blasts >= 0) {
+      _sweetClaim = (id: id, blasts: blasts, won: won);
+    }
+    final receipt = RegExp(r'^sweet:(.+):(?:blast:(\d+)|win)$');
+    _gameRewards.removeWhere((entry) {
+      final match = receipt.firstMatch(entry);
+      if (match == null) return false;
+      final id = match[1]!, blast = match[2];
+      final same = _sweetClaim.id == id;
+      _sweetClaim = (
+        id: id,
+        blasts: max(
+          same ? _sweetClaim.blasts : 0,
+          int.tryParse(blast ?? '') ?? 0,
+        ),
+        won: same && _sweetClaim.won || blast == null,
+      );
+      return true;
+    });
+  }
+
+  /// Pays what a Candy board earned since the last call, with a single save.
+  /// [paidBlasts] is what the board itself remembers as already paid.
+  Future<void> rewardSweet(
+    String gameId, {
+    required int blasts,
+    required bool won,
+    int paidBlasts = 0,
+  }) async {
+    if (_sweetClaim.id != gameId) {
+      _sweetClaim = (id: gameId, blasts: max(0, paidBlasts), won: false);
+    }
+    final newBlasts = max(0, blasts - _sweetClaim.blasts);
+    final winDue = won && !_sweetClaim.won;
+    if (newBlasts == 0 && !winDue && saveError == null) return;
+    coins += newBlasts * sweetBlastCoins + (winDue ? sweetWinCoins : 0);
+    _sweetClaim = (
+      id: gameId,
+      blasts: _sweetClaim.blasts + newBlasts,
+      won: _sweetClaim.won || won,
+    );
+    await save(mural: false);
+    if (saveError != null) throw StateError(saveError!);
   }
 
   /// Cumulative durable entitlement from Marus; repeated transfers pay no extra.

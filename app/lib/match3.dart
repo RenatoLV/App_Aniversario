@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'sweet_levels.dart';
 
 enum SweetSpecial { none, row, column, wrapped, bomb }
 
@@ -19,6 +20,8 @@ enum SweetPhase {
 }
 
 class SweetCell {
+  /// A churu travels as a sweet, but never matches nor breaks.
+  static const churuColor = 7;
   int color, jelly, frosting;
   SweetSpecial special;
   bool hole, chocolate, locked;
@@ -31,6 +34,7 @@ class SweetCell {
     this.chocolate = false,
     this.locked = false,
   });
+  bool get churu => color == churuColor;
   bool get playable => !hole && frosting == 0 && !chocolate;
   bool get movable => playable && !locked && color >= 0;
   SweetCell copy() => SweetCell(
@@ -43,7 +47,9 @@ class SweetCell {
     locked: locked,
   );
   Map<String, dynamic> toJson() => {
-    'c': color,
+    // Older versions reject unknown colors, so a churu has its own field.
+    'c': churu ? -1 : color,
+    if (churu) 'u': true,
     'j': jelly,
     'f': frosting,
     's': special.index,
@@ -52,7 +58,7 @@ class SweetCell {
     'l': locked,
   };
   factory SweetCell.fromJson(Map<String, dynamic> j) => SweetCell(
-    color: j['c'] as int,
+    color: j['u'] == true ? churuColor : j['c'] as int,
     jelly: j['j'] as int,
     frosting: j['f'] as int,
     special: SweetSpecial.values[j['s'] as int],
@@ -74,7 +80,7 @@ class SweetFrame {
   final SweetPhase phase;
   final Set<int> affected;
   final Map<int, int> tileSources;
-  final List<int> celebrations;
+  final List<int> celebrations, collected;
   final int chain, score, moves;
   final String caption;
   final SweetEffect effect;
@@ -89,6 +95,7 @@ class SweetFrame {
        affected = {...?affected},
        tileSources = Map.unmodifiable(tileSources ?? const {}),
        celebrations = [...game._celebrations],
+       collected = [...game.collected],
        effect = game._effect,
        score = game.score,
        moves = game.moves;
@@ -98,10 +105,17 @@ class SweetFrame {
 class SweetGame {
   static const size = 9;
   late List<SweetCell> cells;
-  int level, score = 0, moves = 26, randomState;
+  int level, score = 0, moves = 0, randomState;
   int hammers = 3, switches = 2, extraMoves = 1;
   int explosions = 0;
-  late final int initialJelly;
+  int initialJelly = 0, initialFrosting = 0, initialChurus = 0;
+
+  /// Sweets of each color removed so far, for the collecting goals.
+  List<int> collected = List.filled(6, 0);
+  List<SweetGoal> goals = const [];
+
+  /// Boards saved before the 20 maps keep their only goal: all the jelly.
+  bool _oldRules = false;
   bool won = false, lost = false;
   String id;
   List<SweetFrame> frames = [];
@@ -122,29 +136,30 @@ class SweetGame {
     this.switches = switches ?? 2;
     this.extraMoves = extraMoves ?? 1;
     cells = List.generate(size * size, (i) => SweetCell());
-    // New mechanics enter progressively; targets stay visible under the pieces.
-    for (var y = 2; y <= 6; y++) {
-      for (var x = 2; x <= 6; x++) {
-        cells[y * size + x].jelly = level >= 3 ? 2 : 1;
-      }
-    }
-    if (level >= 2) {
-      for (final i in [20, 24, 56, 60]) {
-        cells[i].frosting = level >= 4 ? 2 : 1;
-      }
-      for (final i in [30, 32, 48, 50]) {
-        cells[i].locked = true;
-      }
-    }
-    if (level >= 3) {
-      cells[72].chocolate = true;
-      cells[80].chocolate = true;
-    }
-    if (level >= 4) {
-      cells[18].hole = true;
-      cells[26].hole = true;
+    final plan = sweetLevel(level);
+    moves = plan.moves;
+    goals = plan.goals;
+    for (var i = 0; i < cells.length; i++) {
+      final mark = plan.map[i ~/ size][i % size];
+      cells[i]
+        ..jelly = switch (mark) {
+          '1' || 'a' || 'k' => 1,
+          '2' || 'b' => 2,
+          _ => 0,
+        }
+        ..frosting = switch (mark) {
+          'f' || 'a' => 1,
+          'F' || 'b' => 2,
+          _ => 0,
+        }
+        ..locked = mark == 'l' || mark == 'k'
+        ..chocolate = mark == 'c'
+        ..hole = mark == '#';
+      if (mark == 'u') cells[i].color = SweetCell.churuColor;
     }
     initialJelly = jellyLeft;
+    initialFrosting = _count((c) => c.frosting > 0);
+    initialChurus = _count((c) => c.churu);
     _fillStable();
     ensureMoves();
     frames.clear();
@@ -156,6 +171,46 @@ class SweetGame {
   }
 
   int get jellyLeft => cells.fold(0, (n, c) => n + c.jelly);
+  int _count(bool Function(SweetCell) test) => cells.where(test).length;
+  int get churusDelivered => initialChurus - _count((c) => c.churu);
+
+  int goalTotal(SweetGoal goal) => switch (goal.kind) {
+    SweetGoalKind.jelly => initialJelly,
+    SweetGoalKind.frosting => initialFrosting,
+    SweetGoalKind.churu => initialChurus,
+    SweetGoalKind.collect || SweetGoalKind.score => goal.target,
+  };
+
+  /// What is missing for [goal], now or in an earlier [frame] of the replay.
+  int goalLeft(SweetGoal goal, [SweetFrame? frame]) {
+    final board = frame?.cells ?? cells;
+    return switch (goal.kind) {
+      SweetGoalKind.jelly => board.fold(0, (n, c) => n + c.jelly),
+      SweetGoalKind.frosting => board.where((c) => c.frosting > 0).length,
+      SweetGoalKind.churu => board.where((c) => c.churu).length,
+      SweetGoalKind.collect => math.max(
+        0,
+        goal.target - (frame?.collected ?? collected)[goal.color],
+      ),
+      SweetGoalKind.score => math.max(0, goal.target - (frame?.score ?? score)),
+    };
+  }
+
+  String get name =>
+      _oldRules ? sweetLevels.first.name : sweetLevel(level).name;
+  String get tip => _oldRules ? sweetLevels.first.tip : sweetLevel(level).tip;
+
+  bool get goalsDone => goals.every((goal) => goalLeft(goal) == 0);
+
+  /// Lowest square of each column that is not a hole: churus leave there.
+  Set<int> get exits => {
+    for (var i = 0; i < cells.length; i++)
+      if (!cells[i].hole &&
+          [
+            for (var n = i + size; n < 81; n += size) n,
+          ].every((n) => cells[n].hole))
+        i,
+  };
   bool adjacent(int a, int b) =>
       a >= 0 &&
       b >= 0 &&
@@ -172,7 +227,7 @@ class SweetGame {
   void _fillStable() {
     for (var i = 0; i < cells.length; i++) {
       final c = cells[i];
-      if (!c.playable) continue;
+      if (!c.playable || c.churu) continue;
       final forbidden = <int>{};
       if (i % size >= 2 && cells[i - 1].color == cells[i - 2].color) {
         forbidden.add(cells[i - 1].color);
@@ -208,6 +263,7 @@ class SweetGame {
           final value =
               i < 0 ||
                   !cells[i].playable ||
+                  cells[i].churu ||
                   cells[i].special == SweetSpecial.bomb
               ? -1
               : cells[i].color;
@@ -262,13 +318,23 @@ class SweetGame {
   }
 
   bool _specialPair(int a, int b) =>
-      cells[a].special == SweetSpecial.bomb ||
-      cells[b].special == SweetSpecial.bomb ||
-      (cells[a].special != SweetSpecial.none &&
-          cells[b].special != SweetSpecial.none);
+      !cells[a].churu &&
+      !cells[b].churu &&
+      (cells[a].special == SweetSpecial.bomb ||
+          cells[b].special == SweetSpecial.bomb ||
+          (cells[a].special != SweetSpecial.none &&
+              cells[b].special != SweetSpecial.none));
+
+  /// A churu right above an exit may be pushed out without a match: the last
+  /// rows leave too few matches to bring it down otherwise.
+  bool _pushesOut(int a, int b) {
+    final top = math.min(a, b), bottom = math.max(a, b);
+    return bottom - top == size && cells[top].churu && exits.contains(bottom);
+  }
+
   bool validSwap(int a, int b) {
     if (!adjacent(a, b) || !cells[a].movable || !cells[b].movable) return false;
-    if (_specialPair(a, b)) return true;
+    if (_specialPair(a, b) || _pushesOut(a, b)) return true;
     _swap(a, b);
     final matched = detect().any(
       (m) => m.cells.contains(a) || m.cells.contains(b),
@@ -284,6 +350,36 @@ class SweetGame {
       }
     }
     return null;
+  }
+
+  /// Whether clearing square [i] brings a goal closer or opens the board.
+  bool _helps(int i) =>
+      cells[i].jelly > 0 ||
+      cells[i].locked ||
+      goals.any(
+        (g) => g.kind == SweetGoalKind.collect && g.color == cells[i].color,
+      ) ||
+      neighbors(i).any((n) => cells[n].frosting > 0 || cells[n].chocolate) ||
+      [
+        for (var above = i - size; above >= 0; above -= size) above,
+      ].any((n) => cells[n].churu);
+
+  /// A legal move to suggest: the first one that helps with a goal or a
+  /// blocker, otherwise any. It never promises the best move.
+  List<int>? get hintMove {
+    List<int>? any;
+    for (var i = 0; i < 81; i++) {
+      for (final n in neighbors(i).where((n) => n > i)) {
+        if (!validSwap(i, n)) continue;
+        any ??= [i, n];
+        if (_specialPair(i, n) || _pushesOut(i, n)) return [i, n];
+        _swap(i, n);
+        final useful = detect().any((m) => m.cells.any(_helps));
+        _swap(i, n);
+        if (useful) return [i, n];
+      }
+    }
+    return any;
   }
 
   void _frame(
@@ -340,7 +436,7 @@ class SweetGame {
       _fall();
     }
     _resolve(pivot: b, verticalSwipe: a % size == b % size);
-    if (!_chocolateHit && !free && jellyLeft > 0) _growChocolate();
+    if (!_chocolateHit && !free && !goalsDone) _growChocolate();
     _finish();
     return true;
   }
@@ -499,17 +595,36 @@ class SweetGame {
         score += 60 * chain;
         continue;
       }
+      if (c.churu) continue;
       if (c.locked) {
         c.locked = false;
         c.special = SweetSpecial.none;
       } else if (_secondBlasts.any((b) => b.index == i)) {
         c.special = SweetSpecial.none;
       } else {
+        if (c.color >= 0 && c.color < 6) collected[c.color]++;
         c.color = -1;
         c.special = SweetSpecial.none;
       }
       score += 60 * chain;
     }
+  }
+
+  /// Whether an obstacle keeps [i] from being filled straight from above.
+  bool _covered(int i) {
+    for (var n = i - size; n >= 0; n -= size) {
+      final c = cells[n];
+      if (c.movable) return false;
+      if (c.frosting > 0 || c.chocolate || c.locked) return true;
+      if (c.hole) {
+        // Holes that reach the top edge do not cover anything.
+        for (var m = n - size; m >= 0; m -= size) {
+          if (!cells[m].hole) return true;
+        }
+        return false;
+      }
+    }
+    return false;
   }
 
   /// Vertical gravity plus diagonal slides beneath obstacles. Holes never fill.
@@ -523,10 +638,11 @@ class SweetGame {
           if (!cells[i].playable || cells[i].locked || cells[i].color >= 0) {
             continue;
           }
+          final covered = _covered(i);
           final sources = [
             i - size,
-            if (x > 0) i - size - 1,
-            if (x < 8) i - size + 1,
+            if (covered && x > 0) i - size - 1,
+            if (covered && x < 8) i - size + 1,
           ];
           for (final from in sources) {
             if (!cells[from].movable) continue;
@@ -564,11 +680,21 @@ class SweetGame {
         spawned.add(i);
       }
     }
-    _frame(
-      SweetPhase.spawn,
-      '¡Más premios para los gatitos!',
-      hit: spawned,
-    );
+    _frame(SweetPhase.spawn, '¡Más premios para los gatitos!', hit: spawned);
+  }
+
+  /// Churus on an exit leave the board. Returns whether any did.
+  bool _deliver() {
+    final out = exits.where((i) => cells[i].churu).toSet();
+    if (out.isEmpty) return false;
+    _celebrations = out.toList();
+    _effect = SweetEffect.match;
+    _frame(SweetPhase.clear, '¡Churu para los gatitos!', hit: out);
+    for (final i in out) {
+      cells[i].color = -1;
+      score += 600;
+    }
+    return true;
   }
 
   void _resolve({int? pivot, bool verticalSwipe = false}) {
@@ -597,7 +723,9 @@ class SweetGame {
       final matches = detect(pivot: pivot, verticalSwipe: verticalSwipe);
       pivot = null;
       if (matches.isEmpty && _secondBlasts.isEmpty && _secondColors.isEmpty) {
-        return;
+        if (!_deliver()) return;
+        _fall();
+        continue;
       }
       if (matches.isEmpty) continue;
       _celebrations = matches.map((m) => m.pivot).toList();
@@ -662,7 +790,7 @@ class SweetGame {
     if (possibleMove != null) return;
     final slots = [
       for (var i = 0; i < 81; i++)
-        if (cells[i].movable) i,
+        if (cells[i].movable && !cells[i].churu) i,
     ];
     for (var attempt = 0; attempt < 100; attempt++) {
       for (var n = slots.length - 1; n > 0; n--) {
@@ -679,7 +807,7 @@ class SweetGame {
     _fillStable();
     // A color bomb guarantees a playable special interaction, without removing objectives.
     for (final i in slots) {
-      if (neighbors(i).any((n) => cells[n].movable)) {
+      if (neighbors(i).any((n) => slots.contains(n))) {
         cells[i].special = SweetSpecial.bomb;
         cells[i].color = 6;
         break;
@@ -692,7 +820,9 @@ class SweetGame {
     final options = <int>{};
     for (var i = 0; i < 81; i++) {
       if (cells[i].chocolate) {
-        options.addAll(neighbors(i).where((n) => cells[n].movable));
+        options.addAll(
+          neighbors(i).where((n) => cells[n].movable && !cells[n].churu),
+        );
       }
     }
     if (options.isEmpty) return;
@@ -708,14 +838,17 @@ class SweetGame {
   }
 
   void _finish() {
-    if (jellyLeft == 0) {
+    if (goalsDone) {
       won = true;
       final spare = moves;
       moves = 0;
       for (var n = 0; n < spare; n++) {
         final options = [
           for (var i = 0; i < 81; i++)
-            if (cells[i].movable && cells[i].special == SweetSpecial.none) i,
+            if (cells[i].movable &&
+                !cells[i].churu &&
+                cells[i].special == SweetSpecial.none)
+              i,
         ];
         if (options.isEmpty) break;
         final i = options[nextInt(options.length)];
@@ -747,13 +880,19 @@ class SweetGame {
       _frame(SweetPhase.defeat, 'Nos faltó un poquito. ¡Otra oportunidad!');
     } else {
       ensureMoves();
-      _frame(SweetPhase.input, 'Combina premios y limpia la gelatina');
+      _frame(SweetPhase.input, 'Combina premios y cumple los objetivos');
     }
   }
 
   bool hammer(int i) {
     frames = [];
-    if (won || lost || hammers <= 0 || i < 0 || i >= 81 || cells[i].hole) {
+    if (won ||
+        lost ||
+        hammers <= 0 ||
+        i < 0 ||
+        i >= 81 ||
+        cells[i].hole ||
+        cells[i].churu) {
       return false;
     }
     hammers--;
@@ -769,7 +908,12 @@ class SweetGame {
     if (won || extraMoves <= 0) return false;
     extraMoves--;
     moves += 5;
-    lost = false;
+    frames = [];
+    if (lost) {
+      lost = false;
+      // Losing skips the usual check, so the board may have no legal move.
+      ensureMoves();
+    }
     return true;
   }
 
@@ -786,6 +930,8 @@ class SweetGame {
     'extra': extraMoves,
     'won': won,
     'lost': lost,
+    'collected': collected,
+    if (!_oldRules) 'rules': 2,
   };
   factory SweetGame.fromJson(Map<String, dynamic> j) {
     final game = SweetGame(level: j['level'] as int, seed: j['rng'] as int);
@@ -794,9 +940,21 @@ class SweetGame {
         .toList();
     if (game.cells.length != 81 ||
         game.cells.any(
-          (c) => c.color < -1 || c.color > 6 || c.jelly < 0 || c.jelly > 2,
+          (c) =>
+              c.color < -1 ||
+              c.color > SweetCell.churuColor ||
+              c.jelly < 0 ||
+              c.jelly > 2,
         )) {
       throw const FormatException('Invalid sweet board');
+    }
+    if (j['rules'] == null) {
+      game._oldRules = true;
+      game.goals = const [SweetGoal.jelly()];
+      game.initialJelly = game.level >= 3 ? 50 : 25;
+    }
+    if (j['collected'] case final List saved when saved.length == 6) {
+      game.collected = [for (final n in saved) (n as num).toInt()];
     }
     game.score = j['score'] as int;
     game.explosions = (j['explosions'] as num?)?.toInt() ?? 0;

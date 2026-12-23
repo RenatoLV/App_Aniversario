@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -6,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'cat_character.dart';
 import 'christmas_decor.dart';
 import 'match3.dart';
+import 'sweet_levels.dart';
 import 'store.dart';
 import 'game_audio.dart';
 import 'audio_settings_panel.dart';
@@ -38,6 +40,10 @@ class _SweetScreenState extends State<SweetScreen>
   late SweetFrame _frame;
   late final AnimationController _effects;
   late final AnimationController _power;
+  late final AnimationController _hintNudge;
+  Timer? _hintTimer;
+  List<int>? _hint;
+  static const _hintDelay = Duration(seconds: 6);
   bool _reduceMotion = false;
   late bool _wide = widget.store.prefs.getBool('ui.sweet.wide') ?? false;
   int _effectVariant = 0;
@@ -52,6 +58,12 @@ class _SweetScreenState extends State<SweetScreen>
     super.initState();
     _effects = AnimationController(vsync: this, value: 1);
     _power = AnimationController(vsync: this, value: 1);
+    _hintNudge = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1300),
+      value: 1,
+    );
+    _armHint();
     _game = SweetGame(seed: DateTime.now().millisecondsSinceEpoch & 0xffffffff);
     try {
       final raw = widget.store.prefs.getString('sweet.v1');
@@ -74,7 +86,9 @@ class _SweetScreenState extends State<SweetScreen>
           : _game.lost
           ? SweetPhase.defeat
           : SweetPhase.input,
-      'Desliza una ficha hacia su vecina para combinar 3.',
+      _game.explosions == 0
+          ? _game.tip
+          : 'Desliza una ficha hacia su vecina para combinar 3.',
     );
   }
 
@@ -91,9 +105,50 @@ class _SweetScreenState extends State<SweetScreen>
 
   @override
   void dispose() {
+    _hintTimer?.cancel();
+    _hintNudge.dispose();
     _effects.dispose();
     _power.dispose();
     super.dispose();
+  }
+
+  /// Drops any visible hint and starts waiting again.
+  void _armHint() {
+    _hintTimer?.cancel();
+    if (_hint != null) {
+      _hint = null;
+      _hintNudge.value = 1;
+      if (mounted) setState(() {});
+    }
+    _hintTimer = Timer(_hintDelay, _showHint);
+  }
+
+  void _showHint() {
+    if (!mounted || _game.won || _game.lost) return;
+    final waiting =
+        !_busy &&
+        _booster.isEmpty &&
+        _dragStart == null &&
+        (ModalRoute.of(context)?.isCurrent ?? true);
+    if (waiting) {
+      final move = _hint ?? _game.hintMove;
+      if (move != null) {
+        setState(() => _hint = move);
+        if (!_reduceMotion) _hintNudge.forward(from: 0);
+      }
+    }
+    // Nudges again while nobody plays; one short animation each time.
+    _hintTimer = Timer(_hintDelay, _showHint);
+  }
+
+  /// The two hinted tiles lean towards each other three times and rest.
+  Offset _hintOffset(int i) {
+    final hint = _hint;
+    if (hint == null || !hint.contains(i)) return Offset.zero;
+    final other = hint.firstWhere((n) => n != i);
+    final t = _hintNudge.value;
+    final reach = math.sin(t * math.pi * 3).abs() * .13 * (1 - t * .5);
+    return Offset((other % 9 - i % 9) * reach, (other ~/ 9 - i ~/ 9) * reach);
   }
 
   void _playPower(_SweetPower action, int from, int to) {
@@ -111,16 +166,13 @@ class _SweetScreenState extends State<SweetScreen>
 
   Future<void> _save() async {
     try {
-      for (var i = _paidBlasts + 1; i <= _game.explosions; i++) {
-        await widget.store.rewardGameCoins('sweet:${_game.id}:blast:$i', 5);
-        if (widget.store.saveError != null) {
-          throw StateError('Premio pendiente');
-        }
-        _paidBlasts = i;
-      }
-      if (_game.won) {
-        await widget.store.rewardGameCoins('sweet:${_game.id}:win', 100);
-      }
+      await widget.store.rewardSweet(
+        _game.id,
+        blasts: _game.explosions,
+        won: _game.won,
+        paidBlasts: _paidBlasts,
+      );
+      _paidBlasts = _game.explosions;
       for (final level in [5, 10]) {
         if (_game.level >= level) {
           await widget.store.unlockAchievement('sweet:$level');
@@ -145,6 +197,7 @@ class _SweetScreenState extends State<SweetScreen>
 
   Future<void> _play(int a, int b) async {
     if (_busy || _game.won || _game.lost) return;
+    _armHint();
     if (!_game.cells[a].movable || !_game.cells[b].movable) {
       setState(
         () => _frame = SweetFrame(
@@ -196,6 +249,7 @@ class _SweetScreenState extends State<SweetScreen>
       await Future<void>.delayed(duration);
     }
     if (!mounted) return;
+    _armHint();
     if (_game.won) GameAudio.instance.play(GameSfx.kitten);
     setState(() {
       _busy = false;
@@ -221,9 +275,25 @@ class _SweetScreenState extends State<SweetScreen>
     _resultShown = true;
     final layers = _game.jellyLeft;
     final cells = _game.cells.where((c) => c.jelly > 0).length;
-    final total = math.max(_game.initialJelly, layers);
-    final cleared = total - layers;
-    final progress = '$cleared de $total capas despejadas';
+    final goals = [
+      for (final goal in _game.goals)
+        (
+          goal: goal,
+          left: _game.goalLeft(goal),
+          // A damaged save may hold more than the map; never divide by zero.
+          total: math.max(
+            1,
+            math.max(_game.goalTotal(goal), _game.goalLeft(goal)),
+          ),
+        ),
+    ];
+    final onlyJelly =
+        goals.length == 1 && goals.first.goal.kind == SweetGoalKind.jelly;
+    final missing = [
+      for (final g in goals)
+        if (g.left > 0) _goalLabel(g.goal, g.left),
+    ].join(' y ');
+    var rescued = false;
     final next = await showGameResult(
       context,
       game: ResultTheme.sweet,
@@ -233,47 +303,107 @@ class _SweetScreenState extends State<SweetScreen>
       stat: '${_game.score} puntos',
       objective: Column(
         children: [
-          Text(
-            progress,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontWeight: FontWeight.w700,
-              color: Color(0xff70415b),
+          for (final (n, g) in goals.indexed) ...[
+            if (n > 0) const SizedBox(height: 10),
+            Text(
+              _goalProgress(g.goal, g.total - g.left, g.total),
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                color: Color(0xff70415b),
+              ),
             ),
-          ),
-          const SizedBox(height: 6),
-          LinearProgressIndicator(
-            value: cleared / total,
-            semanticsLabel: 'Gelatina despejada',
-            semanticsValue: progress,
-            minHeight: 8,
-            borderRadius: BorderRadius.circular(6),
-            color: const Color(0xff984273),
-            backgroundColor: const Color(0xffeedbe7),
-          ),
+            const SizedBox(height: 6),
+            LinearProgressIndicator(
+              value: (g.total - g.left) / g.total,
+              semanticsLabel: 'Avance del objetivo',
+              semanticsValue: _goalProgress(g.goal, g.total - g.left, g.total),
+              minHeight: 8,
+              borderRadius: BorderRadius.circular(6),
+              color: const Color(0xff984273),
+              backgroundColor: const Color(0xffeedbe7),
+            ),
+          ],
+          if (_game.lost && _game.extraMoves > 0) ...[
+            const SizedBox(height: 14),
+            Builder(
+              builder: (dialog) => SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  key: const ValueKey('sweet-rescue'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    backgroundColor: const Color(0xffffd36c),
+                    foregroundColor: const Color(0xff4e305f),
+                  ),
+                  onPressed: () {
+                    rescued = true;
+                    Navigator.pop(dialog);
+                  },
+                  icon: const Icon(Icons.pets),
+                  label: Text(
+                    _game.extraMoves == 1
+                        ? 'Seguir con +5'
+                        : 'Seguir con +5 (te quedan ${_game.extraMoves})',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
       caption: _game.won
-          ? '¡Gelatinas despejadas! +100 monedas. Recuperas un poder de cada tipo para el siguiente nivel.'
+          ? '¡Objetivos cumplidos! +100 monedas. Recuperas un poder de cada tipo para el siguiente nivel.'
+          : !onlyJelly
+          ? 'Te faltó: $missing. Tus poderes restantes se conservan al reintentar.'
           : 'Te ${layers == 1 ? 'faltó 1 capa' : 'faltaron $layers capas'} en $cells ${cells == 1 ? 'casilla' : 'casillas'}. Tus poderes restantes se conservan al reintentar.',
       again: _game.won ? 'Siguiente nivel' : 'Reintentar',
     );
     if (!mounted) return;
-    if (next == true) {
+    if (rescued) {
+      await _useExtraMoves();
+    } else if (next == true) {
       await _restart(next: _game.won);
     } else {
       Navigator.pop(context);
     }
   }
 
+  Future<void> _useExtraMoves() async {
+    if (_busy || !_game.addMoves()) return;
+    _resultShown = false;
+    _playPower(_SweetPower.extraMoves, 40, 40);
+    if (_game.frames.isNotEmpty) {
+      await _replay(caption: '¡Cinco patitas extra!'); // Reshuffled board.
+      return;
+    }
+    setState(
+      () =>
+          _frame = SweetFrame(_game, SweetPhase.input, '¡Cinco patitas extra!'),
+    );
+    _armHint();
+    await _save();
+  }
+
   void _tap(int i) {
     if (_busy || _game.won || _game.lost) return;
+    _armHint();
     if (_booster == 'hammer') {
       if (_game.hammer(i)) {
         _booster = '';
         _selected = null;
         _playPower(_SweetPower.hammer, i, i);
         _replay();
+      } else if (_game.cells[i].churu) {
+        setState(() {
+          _booster = '';
+          _frame = SweetFrame(
+            _game,
+            SweetPhase.input,
+            'El churu no se rompe: ábrele camino hacia la flecha.',
+          );
+        });
       }
       return;
     }
@@ -316,7 +446,7 @@ class _SweetScreenState extends State<SweetScreen>
         builder: (context) => AlertDialog(
           title: const Text('¿Reiniciar este nivel?'),
           content: const Text(
-            'Comenzarás con un tablero nuevo y los potenciadores del nivel.',
+            'Comenzarás con un tablero nuevo y conservas los potenciadores que te quedan.',
           ),
           actions: [
             TextButton(
@@ -347,12 +477,9 @@ class _SweetScreenState extends State<SweetScreen>
       _powerEffect = null;
       _power.value = 1;
       _effects.value = 1;
-      _frame = SweetFrame(
-        _game,
-        SweetPhase.input,
-        '¡Nuevos premios para nuestros bigotes!',
-      );
+      _frame = SweetFrame(_game, SweetPhase.input, _game.tip);
     });
+    _armHint();
     await _save();
   }
 
@@ -365,8 +492,10 @@ class _SweetScreenState extends State<SweetScreen>
           'Desliza un premio a una casilla vecina o toca dos casillas. Combina 3 del mismo tipo para limpiar gelatina. Un intercambio sin combinación vuelve atrás sin gastar turno.\n\n'
           '4 en línea: premio rayado que limpia una fila o columna.\n5 en L/T: regalo envuelto, dos explosiones.\n5 en línea: ovillo mágico que elimina un color.\n\n'
           'Combina dos especiales: rayados forman una cruz; rayado y envuelto limpian 3 filas y columnas; dos envueltos explotan dos veces en 5×5. Ovillo y rayado convierten un color en rayados; ovillo y envuelto activan regalos y otro color; dos ovillos limpian todo.\n\n'
-          'Nivel 2: glaseado y lazos. Nivel 3: doble gelatina y chocolate que crece si no lo eliminas. Nivel 4: huecos. Combina junto al glaseado o chocolate; combina un premio atrapado para liberar su lazo.\n\n'
-          'Cada explosión de dulces da 5 monedas y completar un nivel da 100. Llegar a los niveles 5 y 10 desbloquea logros de premio único.\n\nCada nivel trae 3 martillos, 2 cambios libres y un +5. El martillo y el cambio libre no gastan turno. Limpia toda la gelatina para ganar y convertir los movimientos sobrantes en una fiesta de rayados.',
+          'Cada nivel muestra sus objetivos arriba del tablero: limpiar gelatina, juntar premios, romper glaseado, sumar puntos o bajar churus. Debes cumplirlos todos.\n\n'
+          'Los churus no se combinan ni se rompen: combina debajo de ellos para bajarlos. Cuando uno esté justo sobre una flecha, deslízalo hacia ella.\n\n'
+          'Combina junto al glaseado o al chocolate para romperlos; el chocolate crece si no lo tocas. Combina un premio atado para soltar su lazo.\n\n'
+          'Cada explosión de dulces da 5 monedas y completar un nivel da 100. Llegar a los niveles 5 y 10 desbloquea logros de premio único.\n\nEmpiezas con 3 martillos, 2 cambios libres y un +5; al superar un nivel recuperas uno de cada uno. El martillo y el cambio libre no gastan turno. El +5 también sirve si te quedas sin movimientos.\n\nSi te detienes unos segundos, dos fichas se moverán para darte una pista. Al ganar, los movimientos sobrantes se convierten en una fiesta de rayados.',
         ),
       ),
       actions: [
@@ -470,7 +599,7 @@ class _SweetScreenState extends State<SweetScreen>
 
   @override
   Widget build(BuildContext context) {
-    final jelly = _frame.cells.fold(0, (n, c) => n + c.jelly);
+    final churusLeft = _frame.cells.any((c) => c.churu);
     final wide = canExpandBoard(context) && _wide;
     final ended = !_busy && (_game.won || _game.lost);
     return Scaffold(
@@ -569,9 +698,10 @@ class _SweetScreenState extends State<SweetScreen>
                                     color: Color(0xff73435b),
                                   ),
                                 ),
-                                const Text(
-                                  'Una fiesta de patitas',
-                                  style: TextStyle(
+                                Text(
+                                  _game.name,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
                                     fontWeight: FontWeight.w900,
                                     fontSize: 18,
                                   ),
@@ -660,10 +790,12 @@ class _SweetScreenState extends State<SweetScreen>
                         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                         children: [
                           Expanded(
-                            child: _stat(
-                              '🍮',
-                              '$jelly',
-                              jelly == 1 ? 'capa' : 'capas',
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              spacing: 6,
+                              children: [
+                                for (final goal in _game.goals) _goalStat(goal),
+                              ],
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -722,7 +854,7 @@ class _SweetScreenState extends State<SweetScreen>
                                               ? 'chocolate'
                                               : cell.frosting > 0
                                               ? 'glaseado'
-                                              : _sweetNames[cell.color.clamp(0, 6)]}',
+                                              : _sweetNames[cell.color.clamp(0, 7)]}${_hint?.contains(i) ?? false ? ', pista' : ''}',
                                       button: !cell.hole,
                                       child: GestureDetector(
                                         key: ValueKey('sweet-tile-$i'),
@@ -741,48 +873,59 @@ class _SweetScreenState extends State<SweetScreen>
                                         onPanCancel: () => _dragStart = null,
                                         onPanUpdate: (d) =>
                                             _swipe(i, d.globalPosition),
-                                        child: AnimatedScale(
-                                          scale: clearing ? .78 : 1,
-                                          duration: _reduceMotion
-                                              ? Duration.zero
-                                              : const Duration(
-                                                  milliseconds: 170,
-                                                ),
-                                          curve: Curves.easeInOutCubic,
-                                          child: AnimatedContainer(
+                                        child: AnimatedBuilder(
+                                          animation: _hintNudge,
+                                          builder: (_, child) =>
+                                              FractionalTranslation(
+                                                translation: _hintOffset(i),
+                                                child: child,
+                                              ),
+                                          child: AnimatedScale(
+                                            scale: clearing ? .78 : 1,
                                             duration: _reduceMotion
                                                 ? Duration.zero
                                                 : const Duration(
-                                                    milliseconds: 155,
+                                                    milliseconds: 170,
                                                   ),
-                                            decoration: BoxDecoration(
-                                              color: cell.hole
-                                                  ? Colors.transparent
-                                                  : clearing
-                                                  ? const Color(0xffffefaa)
-                                                  : cell.jelly == 2
-                                                  ? const Color(0xffc96fe0)
-                                                  : cell.jelly > 0
-                                                  ? const Color(0xff926ab0)
-                                                  : const Color(0xff74577e),
-                                              borderRadius:
-                                                  BorderRadius.circular(8),
-                                              border: Border.all(
-                                                color: _selected == i
-                                                    ? Colors.white
-                                                    : cell.jelly == 2
-                                                    ? const Color(0xffffb1f4)
-                                                    : Colors.transparent,
-                                                width: 2,
-                                              ),
-                                            ),
-                                            child: moving.containsKey(i)
-                                                ? null
-                                                : CustomPaint(
-                                                    painter: _SweetPainter(
-                                                      cell,
+                                            curve: Curves.easeInOutCubic,
+                                            child: AnimatedContainer(
+                                              duration: _reduceMotion
+                                                  ? Duration.zero
+                                                  : const Duration(
+                                                      milliseconds: 155,
                                                     ),
-                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: cell.hole
+                                                    ? Colors.transparent
+                                                    : clearing
+                                                    ? const Color(0xffffefaa)
+                                                    : cell.jelly == 2
+                                                    ? const Color(0xffc96fe0)
+                                                    : cell.jelly > 0
+                                                    ? const Color(0xff926ab0)
+                                                    : const Color(0xff74577e),
+                                                borderRadius:
+                                                    BorderRadius.circular(8),
+                                                border: Border.all(
+                                                  color: _selected == i
+                                                      ? Colors.white
+                                                      : _hint?.contains(i) ??
+                                                            false
+                                                      ? const Color(0xffffe28a)
+                                                      : cell.jelly == 2
+                                                      ? const Color(0xffffb1f4)
+                                                      : Colors.transparent,
+                                                  width: 2,
+                                                ),
+                                              ),
+                                              child: moving.containsKey(i)
+                                                  ? null
+                                                  : CustomPaint(
+                                                      painter: _SweetPainter(
+                                                        cell,
+                                                      ),
+                                                    ),
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -791,6 +934,15 @@ class _SweetScreenState extends State<SweetScreen>
                                 ),
                               ),
                             ),
+                            if (churusLeft)
+                              Positioned.fill(
+                                child: IgnorePointer(
+                                  child: CustomPaint(
+                                    key: const ValueKey('sweet-exits'),
+                                    painter: _SweetExits(_game.exits),
+                                  ),
+                                ),
+                              ),
                             if (!_reduceMotion &&
                                 (moving.isNotEmpty ||
                                     _hasSweetEffect(_frame.phase)))
@@ -852,6 +1004,8 @@ class _SweetScreenState extends State<SweetScreen>
                                 ? 'Toca una casilla con el martillo'
                                 : _booster == 'switch'
                                 ? 'Desliza una ficha para un cambio libre'
+                                : _hint != null
+                                ? 'Pista: junta las dos fichas marcadas'
                                 : _frame.caption,
                             textAlign: TextAlign.center,
                             style: const TextStyle(
@@ -883,20 +1037,10 @@ class _SweetScreenState extends State<SweetScreen>
                               minimumSize: const Size(48, 48),
                               visualDensity: VisualDensity.standard,
                             ),
-                            onPressed: _busy || ended || _game.extraMoves == 0
+                            onPressed:
+                                _busy || _game.won || _game.extraMoves == 0
                                 ? null
-                                : () {
-                                    if (!_game.addMoves()) return;
-                                    setState(
-                                      () => _frame = SweetFrame(
-                                        _game,
-                                        SweetPhase.input,
-                                        '¡Cinco patitas extra!',
-                                      ),
-                                    );
-                                    _playPower(_SweetPower.extraMoves, 40, 40);
-                                    _save();
-                                  },
+                                : _useExtraMoves,
                             child: Text('+5 (${_game.extraMoves})'),
                           ),
                         ],
@@ -936,17 +1080,71 @@ class _SweetScreenState extends State<SweetScreen>
     );
   }
 
-  Widget _stat(String icon, String value, String label) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(14),
-    ),
-    child: Text(
-      '$icon $value $label',
-      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-    ),
-  );
+  Widget _goalStat(SweetGoal goal) {
+    final left = _game.goalLeft(goal, _frame);
+    final done = left == 0;
+    final label = _goalLabel(goal, left);
+    final sample = switch (goal.kind) {
+      SweetGoalKind.jelly => SweetCell(jelly: 2),
+      SweetGoalKind.frosting => SweetCell(frosting: 1),
+      SweetGoalKind.churu => SweetCell(color: SweetCell.churuColor),
+      SweetGoalKind.collect => SweetCell(color: goal.color),
+      SweetGoalKind.score => null,
+    };
+    return Semantics(
+      label: done ? 'Objetivo cumplido' : 'Objetivo: faltan $label',
+      excludeSemantics: true,
+      child: AnimatedContainer(
+        key: ValueKey('sweet-goal-${goal.kind.name}-${goal.color}'),
+        duration: _reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 250),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: done ? const Color(0xffdcf5e6) : Colors.white,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(
+          children: [
+            if (done)
+              const Icon(
+                Icons.check_circle_rounded,
+                size: 20,
+                color: Color(0xff247a52),
+              )
+            else if (sample != null)
+              Container(
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  color: goal.kind == SweetGoalKind.jelly
+                      ? const Color(0xffc96fe0)
+                      : const Color(0xff74577e),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+                child: CustomPaint(painter: _SweetPainter(sample)),
+              )
+            else
+              const Icon(
+                Icons.star_rounded,
+                size: 22,
+                color: Color(0xffc9821d),
+              ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                done ? '¡Listo!' : label,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _movementStat() => Container(
     padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
@@ -992,6 +1190,7 @@ class _SweetScreenState extends State<SweetScreen>
           : () => setState(() {
               _booster = _booster == type ? '' : type;
               _selected = null;
+              _armHint();
             }),
       child: AnimatedScale(
         scale: !_reduceMotion && _booster == type ? 1.08 : 1,
@@ -1029,6 +1228,66 @@ class _SweetScreenState extends State<SweetScreen>
   );
 }
 
+String _goalLabel(SweetGoal goal, int n) {
+  final one = n == 1;
+  return switch (goal.kind) {
+    SweetGoalKind.jelly => '$n ${one ? 'capa' : 'capas'}',
+    SweetGoalKind.frosting => '$n ${one ? 'glaseado' : 'glaseados'}',
+    SweetGoalKind.churu => '$n ${one ? 'churu' : 'churus'}',
+    SweetGoalKind.score => '$n ${one ? 'punto' : 'puntos'}',
+    SweetGoalKind.collect =>
+      '$n ${one ? _collectNames[goal.color].$1 : _collectNames[goal.color].$2}',
+  };
+}
+
+String _goalProgress(SweetGoal goal, int done, int total) =>
+    '$done de ${_goalLabel(goal, total)} ${switch (goal.kind) {
+          SweetGoalKind.jelly => total == 1 ? 'despejada' : 'despejadas',
+          SweetGoalKind.frosting => total == 1 ? 'roto' : 'rotos',
+          SweetGoalKind.churu => total == 1 ? 'entregado' : 'entregados',
+          SweetGoalKind.score || SweetGoalKind.collect => '',
+        }}'
+        .trimRight();
+
+const _collectNames = [
+  ('patita', 'patitas'),
+  ('pez', 'peces'),
+  ('campana', 'campanas'),
+  ('leche', 'leches'),
+  ('ovillo', 'ovillos'),
+  ('pluma', 'plumas'),
+];
+
+/// Small arrows on the squares where a churu leaves the board.
+class _SweetExits extends CustomPainter {
+  _SweetExits(this.exits);
+  final Set<int> exits;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final step = _sweetStep(size);
+    final fill = Paint()..color = const Color(0xffffe28a);
+    final edge = Paint()
+      ..color = const Color(0xff4e305f)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    for (final i in exits) {
+      final at = _sweetCenter(i, step) + Offset(0, step * .34);
+      final arrow = Path()
+        ..moveTo(at.dx - step * .16, at.dy)
+        ..lineTo(at.dx + step * .16, at.dy)
+        ..lineTo(at.dx, at.dy + step * .15)
+        ..close();
+      canvas
+        ..drawPath(arrow, fill)
+        ..drawPath(arrow, edge);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SweetExits old) => old.exits.length != exits.length;
+}
+
 const _sweetNames = [
   'patita rosa',
   'pez naranja',
@@ -1037,6 +1296,7 @@ const _sweetNames = [
   'ovillo azul',
   'pluma violeta',
   'ovillo mágico',
+  'churu',
 ];
 
 /// Original vector tokens: recognizable by silhouette as well as color.
@@ -1076,6 +1336,8 @@ class _SweetPainter extends CustomPainter {
           ? Colors.transparent
           : cell.color == 6
           ? const Color(0xff473454)
+          : cell.churu
+          ? const Color(0xffffc2dc)
           : _sweetColors[cell.color];
     void oval(double x, double y, double w, double h) =>
         canvas.drawOval(Rect.fromLTWH(x, y, w, h), p);
@@ -1174,6 +1436,27 @@ class _SweetPainter extends CustomPainter {
             ..color = Colors.white.withValues(alpha: .6)
             ..strokeWidth = 2;
           canvas.drawLine(const Offset(7, 35), const Offset(28, 11), p);
+        case SweetCell.churuColor:
+          canvas
+            ..save()
+            ..translate(20, 20)
+            ..rotate(.5)
+            ..drawRRect(
+              RRect.fromRectAndRadius(
+                const Rect.fromLTWH(-7, -16, 14, 32),
+                const Radius.circular(4),
+              ),
+              p,
+            );
+          p.color = const Color(0xffd6407f);
+          canvas
+            ..drawRect(const Rect.fromLTWH(-7, -11, 14, 3), p)
+            ..drawRect(const Rect.fromLTWH(-7, 10, 14, 2), p)
+            ..drawOval(const Rect.fromLTWH(-4, -2, 8, 6.5), p);
+          for (final x in [-4.6, -1.3, 2.0]) {
+            canvas.drawOval(Rect.fromLTWH(x, -6, 2.6, 3.4), p);
+          }
+          canvas.restore();
         default:
           oval(4, 4, 32, 32);
           for (var n = 0; n < 8; n++) {
@@ -1224,10 +1507,9 @@ class _SweetPainter extends CustomPainter {
     }
     if (cell.jelly > 0 && !cell.hole) {
       final jellyPaint = Paint()
-        ..color = (cell.jelly > 1
-                ? const Color(0xffffe0fc)
-                : const Color(0xffffc9f5))
-            .withValues(alpha: cell.jelly > 1 ? .68 : .38)
+        ..color =
+            (cell.jelly > 1 ? const Color(0xffffe0fc) : const Color(0xffffc9f5))
+                .withValues(alpha: cell.jelly > 1 ? .68 : .38)
         ..style = PaintingStyle.stroke
         ..strokeWidth = cell.jelly > 1 ? 2.1 : 1.3;
       canvas.drawRRect(
@@ -1408,10 +1690,12 @@ class _SweetBackground extends CustomPainter {
         _paintPaw(canvas, at + const Offset(8, 16), 1.5, color);
       }
     }
-    ChristmasGarlandPainter(
-      swags: 4,
-    ).paint(canvas, Size(size.width, 16));
-    const ChristmasSnowPainter(.25, count: 16, opacity: .35).paint(canvas, size);
+    ChristmasGarlandPainter(swags: 4).paint(canvas, Size(size.width, 16));
+    const ChristmasSnowPainter(
+      .25,
+      count: 16,
+      opacity: .35,
+    ).paint(canvas, size);
     canvas.restore();
   }
 

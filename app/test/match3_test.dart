@@ -17,7 +17,7 @@ void main() {
         final g = SweetGame(level: level, seed: seed);
         expect(g.detect(), isEmpty);
         expect(g.possibleMove, isNotNull);
-        expect(g.jellyLeft, greaterThan(0));
+        expect(g.goalsDone, isFalse);
       }
     }
   });
@@ -130,9 +130,10 @@ void main() {
       expect(g.cells[39].jelly, 1);
 
       // Thick frosting shields jelly until the frosting layer actually breaks.
-      final g4 = SweetGame(level: 4, seed: 12345);
-      expect(g4.cells[20].frosting, 2);
-      expect(g4.cells[20].jelly, 2);
+      final g4 = board();
+      g4.cells[20]
+        ..frosting = 2
+        ..color = -1;
       expect(g4.hammer(20), isTrue);
       expect(g4.cells[20].frosting, 1);
       expect(g4.cells[20].jelly, 2);
