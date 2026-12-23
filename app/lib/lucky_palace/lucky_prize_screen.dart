@@ -2,9 +2,13 @@ import 'package:flutter/material.dart';
 import '../cat_character.dart';
 import '../cat_clothing.dart';
 import '../store.dart';
+import 'data/lucky_daily_wheel.dart';
 import 'data/lucky_database.dart';
 import 'data/lucky_prize_repository.dart';
 import 'data/local_lucky_repository.dart';
+import 'data/lucky_stats.dart';
+import 'lucky_daily_wheel_card.dart';
+import 'lucky_prize_reveal.dart';
 import 'lucky_prizes.dart';
 import 'lucky_palace_theme.dart';
 
@@ -13,7 +17,9 @@ class LuckyPrizeScreen extends StatefulWidget {
     super.key,
     required this.storage,
     required this.store,
+    this.wheel,
   });
+  final LuckyDailyWheel? wheel;
   final LuckyDatabase storage;
   final GameStore store;
   @override
@@ -24,7 +30,9 @@ class _LuckyPrizeScreenState extends State<LuckyPrizeScreen> {
   late final owner = widget.store.casinoPrizeOwner;
   late final repo = LuckyPrizeRepository(widget.storage, owner);
   final _showcaseKey = GlobalKey();
+  late final wheel = widget.wheel ?? LuckyDailyWheel(widget.storage);
   LuckyPrizeProgress? progress;
+  LuckyStats? stats;
   bool busy = true;
   String? error;
 
@@ -54,6 +62,7 @@ class _LuckyPrizeScreenState extends State<LuckyPrizeScreen> {
     try {
       await repo.recoverPurchase(widget.store);
       final next = await repo.progress();
+      final totals = await LuckyStats.load(widget.storage);
       _checkOwner();
       for (final id in next.claimed) {
         if (luckyPrizes.any((p) => p.id == id) &&
@@ -66,6 +75,7 @@ class _LuckyPrizeScreenState extends State<LuckyPrizeScreen> {
       if (mounted) {
         setState(() {
           progress = next;
+          stats = totals;
           busy = false;
           error = null;
         });
@@ -130,18 +140,10 @@ class _LuckyPrizeScreenState extends State<LuckyPrizeScreen> {
       if (!widget.store.ownsCasinoPrize(prize.id)) await repo.redeem(prize.id);
       _checkOwner();
       await widget.store.deliverCasinoPrize(prize.id);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              prize.clothingId == null
-                  ? '¡${prize.coins} monedas añadidas a tu monedero!'
-                  : '¡${prize.name} ya está en el probador de la casita!',
-            ),
-          ),
-        );
-      }
       await _load();
+      if (!mounted || error != null) return;
+      final dress = await showLuckyPrizeReveal(context, prize);
+      if (dress && mounted) await _dress(clothingById(prize.clothingId)!);
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -151,6 +153,19 @@ class _LuckyPrizeScreenState extends State<LuckyPrizeScreen> {
         });
       }
     }
+  }
+
+  Future<void> _dress(CatClothing garment) async {
+    for (final cat in CatKind.values) {
+      if (widget.store.catCare.outfit(cat).at(garment.slot) != garment.id) {
+        await widget.store.catCare.equip(cat, garment);
+      }
+    }
+    if (!mounted) return;
+    setState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('¡Maru y Lady ya lucen su premio!')),
+    );
   }
 
   Future<void> _refill() async {
@@ -336,6 +351,50 @@ class _LuckyPrizeScreenState extends State<LuckyPrizeScreen> {
     );
   }
 
+  Widget _statsPanel(LuckyStats totals) {
+    Widget row(String label, String value) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Expanded(child: Text(label, style: LuckyPalette.text(14))),
+          const SizedBox(width: 12),
+          Text(
+            value,
+            style: LuckyPalette.text(
+              15,
+              title: true,
+              color: LuckyPalette.goldLight,
+            ),
+          ),
+        ],
+      ),
+    );
+    return ExpansionTile(
+      key: const PageStorageKey('lucky-stats'),
+      iconColor: LuckyPalette.goldLight,
+      collapsedIconColor: LuckyPalette.goldLight,
+      leading: const Icon(
+        Icons.insights_rounded,
+        color: LuckyPalette.goldLight,
+      ),
+      title: Text('Tus jugadas', style: LuckyPalette.text(16, title: true)),
+      childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      children: [
+        row('Mejor premio', '${totals.best} fichas'),
+        row('Jugadas con ganancia', '${totals.wins} de ${totals.plays}'),
+        row('Giros pagados', '${totals.spins}'),
+        row('Giros gratis', '${totals.freeSpins}'),
+        row('Boletos raspados', '${totals.tickets}'),
+        row('Fichas jugadas', '${totals.spent}'),
+        row('Fichas ganadas', '${totals.won}'),
+        row(
+          'Balance jugando',
+          '${totals.net > 0 ? '+' : ''}${totals.net} fichas',
+        ),
+      ],
+    );
+  }
+
   Widget _chipExchangeBox() {
     final coins = widget.store.coins;
     return Container(
@@ -436,9 +495,49 @@ class _LuckyPrizeScreenState extends State<LuckyPrizeScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) =>
+      Theme(data: _casinoTheme(Theme.of(context)), child: _page(context));
+
+  ThemeData _casinoTheme(ThemeData base) => base.copyWith(
+    chipTheme: ChipThemeData(
+      backgroundColor: const Color(0xff38283d),
+      side: const BorderSide(color: Color(0xff8d6d44)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      labelStyle: LuckyPalette.text(14),
+      iconTheme: const IconThemeData(color: LuckyPalette.goldLight, size: 18),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(64, 48),
+        backgroundColor: LuckyPalette.gold,
+        foregroundColor: LuckyPalette.ink,
+        textStyle: LuckyPalette.text(15),
+        disabledBackgroundColor: const Color(0xff4a3851),
+        disabledForegroundColor: const Color(0xffd8c6d6),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        minimumSize: const Size(64, 48),
+        foregroundColor: LuckyPalette.goldLight,
+      ),
+    ),
+    progressIndicatorTheme: const ProgressIndicatorThemeData(
+      color: LuckyPalette.goldLight,
+      linearTrackColor: Color(0xff4a3851),
+    ),
+  );
+
+  Widget _page(BuildContext context) => Scaffold(
     backgroundColor: LuckyPalette.night,
-    appBar: AppBar(title: const Text('Premios de Lucky Palace')),
+    appBar: AppBar(
+      backgroundColor: const Color(0xff21172d),
+      foregroundColor: LuckyPalette.goldLight,
+      title: Text(
+        'Premios de Lucky Palace',
+        style: LuckyPalette.text(18, title: true),
+      ),
+    ),
     body: SafeArea(
       child: Center(
         child: ConstrainedBox(
@@ -482,6 +581,11 @@ class _LuckyPrizeScreenState extends State<LuckyPrizeScreen> {
                     ),
                   ],
                 ),
+                LuckyDailyWheelCard(
+                  wheel: wheel,
+                  enabled: !busy,
+                  onSettled: _load,
+                ),
                 if (progress case final current?) _nextPrize(current),
                 ExpansionTile(
                   key: const PageStorageKey('lucky-cashier'),
@@ -498,6 +602,8 @@ class _LuckyPrizeScreenState extends State<LuckyPrizeScreen> {
                   children: [_chipExchangeBox()],
                 ),
                 _vipShowcase(),
+                if (stats case final totals? when totals.plays > 0)
+                  _statsPanel(totals),
                 if (progress != null && progress!.balance < 25)
                   TextButton.icon(
                     onPressed: busy ? null : _refill,
@@ -643,25 +749,7 @@ class _LuckyPrizeScreenState extends State<LuckyPrizeScreen> {
             ),
             if (owned && garment != null)
               TextButton(
-                onPressed: busy
-                    ? null
-                    : () async {
-                        for (final cat in CatKind.values) {
-                          if (widget.store.catCare
-                                  .outfit(cat)
-                                  .at(garment.slot) !=
-                              garment.id) {
-                            await widget.store.catCare.equip(cat, garment);
-                          }
-                        }
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('¡Maru y Lady ya lucen su premio!'),
-                            ),
-                          );
-                        }
-                      },
+                onPressed: busy ? null : () => _dress(garment),
                 child: const Text('Vestir a Maru y Lady'),
               ),
           ],

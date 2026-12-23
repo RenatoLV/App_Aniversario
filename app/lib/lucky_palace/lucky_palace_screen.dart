@@ -2,11 +2,13 @@ import 'data/lucky_prize_repository.dart';
 import 'dart:math' as math;
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'art/lucky_cabinet_art.dart';
 import 'art/lucky_cabinet_geometry.dart';
 import 'art/lucky_symbol_art.dart';
 import 'lucky_palace_theme.dart';
 import 'lucky_demo.dart';
+import 'lucky_tempo.dart';
 import 'lucky_responsive_layout.dart';
 import 'lucky_console_controls.dart';
 import 'lucky_machine_audio.dart';
@@ -16,6 +18,7 @@ import 'scratch/scratch_local_repository.dart';
 import 'scratch/scratch_engine.dart';
 import 'engine/lucky_engine.dart';
 import 'data/lucky_models.dart';
+import 'data/lucky_daily_wheel.dart';
 import 'data/lucky_database.dart';
 import 'data/local_lucky_repository.dart';
 import '../christmas_decor.dart';
@@ -82,8 +85,24 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
   (bool, bool, bool)? clockPhase;
   final ruleCache = <String, LuckyRules>{};
   bool get presentationActive => started && clock.value < 1;
-  bool get visualSettled =>
-      started && clock.value * LuckyDemoFrame.duration >= 3.35;
+  LuckyTempo tempo = LuckyTempo.steady();
+  double get seconds => tempo.at(clock.value);
+  bool get visualSettled => started && seconds >= LuckyTempo.settle;
+
+  /// Rounds left in the automatic run, zero when the player is in control.
+  int autoLeft = 0;
+  static const autoRounds = 10;
+  Timer? autoTimer;
+  bool wheelReady = false;
+
+  /// The confirmed balance stays hidden until the reels show the result.
+  bool get _suspense => financial && presentationActive && !visualSettled;
+  int? get shownBalance => _suspense && receipt != null
+      ? receipt!.balance - receipt!.gross
+      : wallet?.balance;
+  int get shownFreeSpins => _suspense && round != null
+      ? round!.before.remaining - (round!.freeSpin ? 1 : 0)
+      : bonus.remaining;
   LuckyRound? get lastResult =>
       started && !visualSettled ? previousRound : round;
   bool get financial =>
@@ -121,16 +140,21 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
           duration: const Duration(milliseconds: 6200),
         )..addListener(() {
           if (!backgrounded && !userPaused) {
-            for (final cue in machineSound.advance(
-              clock.value * LuckyDemoFrame.duration,
-            )) {
+            for (final cue in machineSound.advance(seconds)) {
               GameAudio.instance.play(cue);
+              if (cue == GameSfx.casinoStop) {
+                HapticFeedback.selectionClick();
+              } else if (cue == GameSfx.casinoPayout) {
+                frame.bigWin
+                    ? HapticFeedback.heavyImpact()
+                    : HapticFeedback.mediumImpact();
+              }
             }
           }
           // HUD/controls change only on phase boundaries. The art owns frame ticks.
           final phase = (
             clock.isAnimating,
-            clock.value >= 3.35 / LuckyDemoFrame.duration,
+            visualSettled,
             clock.isCompleted,
           );
           if (clockPhase != phase) {
@@ -171,6 +195,10 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
         );
       }
       await _load(localRepository!);
+      final local = localRepository;
+      if (widget.store != null && local is LocalLuckyRoundRepository) {
+        await _checkWheel(local);
+      }
     } catch (e) {
       if (mounted) {
         setState(
@@ -264,9 +292,76 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
     }
   }
 
+  void _setTempo(LuckyRound? next) {
+    tempo = LuckyTempo.forRound(next);
+    clock.duration = tempo.duration;
+  }
+
+  bool get _autoAvailable =>
+      mode == LuckyPlayMode.local &&
+      wallet != null &&
+      recovered == null &&
+      !problems.containsKey(repository) &&
+      (bonus.remaining > 0 || wallet!.balance >= payRules.wager);
+
+  void _toggleAuto() {
+    if (autoLeft > 0) {
+      _stopAuto();
+      return;
+    }
+    if (!_autoAvailable || waiting || presentationActive) return;
+    setState(() => autoLeft = autoRounds);
+    _nextAuto();
+  }
+
+  void _stopAuto() {
+    autoTimer?.cancel();
+    if (autoLeft != 0 && mounted) setState(() => autoLeft = 0);
+  }
+
+  void _nextAuto() {
+    if (autoLeft == 0) return;
+    if (!_autoAvailable || backgrounded || userPaused) {
+      _stopAuto();
+      return;
+    }
+    setState(() => autoLeft--);
+    unawaited(_playReceipt());
+  }
+
+  /// A run always hands control back on free spins or a big prize.
+  void _afterRound(LuckyRound finished) {
+    if (autoLeft == 0) return;
+    if (finished.grantedSpins > 0 ||
+        finished.evaluation.total >= finished.rules.wager * 20 ||
+        !_autoAvailable) {
+      _stopAuto();
+      return;
+    }
+    autoTimer?.cancel();
+    autoTimer = Timer(
+      Duration(
+        milliseconds: MediaQuery.disableAnimationsOf(context) ? 1200 : 250,
+      ),
+      () {
+        if (mounted) _nextAuto();
+      },
+    );
+  }
+
+  Future<void> _checkWheel(LocalLuckyRoundRepository repo) async {
+    try {
+      final ready = await LuckyDailyWheel(repo.storage).available();
+      if (mounted) setState(() => wheelReady = ready);
+    } catch (_) {
+      // Only a reminder dot; the prize screen explains and retries.
+    }
+  }
+
   void _present(LuckyRoundReceipt result, LuckyRoundRepository repo) {
     if (!mounted || repository != repo) return;
     if (backgrounded) {
+      _stopAuto();
       setState(() {
         recovered = result;
         bonus = result.round.after;
@@ -287,6 +382,7 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
       started = true;
       initialPull = drag;
       drag = 0;
+      _setTempo(result.round);
     });
     widget.onRound?.call(result.round);
     _beginMachineAudio();
@@ -306,6 +402,7 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
     if (acknowledgements.contains(repo)) return;
     acknowledgements.add(repo);
     var confirmed = false;
+    final finished = receipt?.id == id ? receipt!.round : round;
     try {
       await repo.acknowledge(id, state);
       confirmed = true;
@@ -320,6 +417,11 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
     } finally {
       acknowledgements.remove(repo);
       if (mounted) setState(() {});
+    }
+    if (confirmed && mounted && repository == repo && finished != null) {
+      _afterRound(finished);
+    } else if (!confirmed) {
+      _stopAuto();
     }
     if (confirmed &&
         mounted &&
@@ -354,6 +456,7 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
           : repo.origin == LuckyOrigin.sandbox
           ? 'Comprobando resultado… Puedes continuar en Local.'
           : 'No se confirmó la escritura. $e';
+      _stopAuto();
     } finally {
       requests.remove(repo);
       if (mounted) setState(() {});
@@ -404,12 +507,18 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
   }
 
   LuckyDemoFrame get frame => LuckyDemoFrame(
-    seconds: clock.value * LuckyDemoFrame.duration,
+    seconds: seconds,
+    tensionFrom: tempo.tensionFrom,
     demo: demo,
     round: round,
     previousRound: previousRound,
     referenceCost: financial
-        ? (bonus.remaining > 0 ? 0 : payRules.wager)
+        // The next price would reveal a bonus before the reels stop.
+        ? (_suspense && round != null
+              ? round!.simulatedCost
+              : bonus.remaining > 0
+              ? 0
+              : payRules.wager)
         : null,
     previous: previous,
     drag: drag,
@@ -420,6 +529,7 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
   void start([LuckyDemo? example]) {
     if (presentationActive || backgrounded || userPaused) return;
     if (financial) {
+      _stopAuto(); // A manual spin takes control back.
       unawaited(_playReceipt());
       return;
     }
@@ -437,6 +547,7 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
       started = true;
       initialPull = drag;
       drag = 0;
+      _setTempo(next);
     });
     if (next != null) widget.onRound?.call(next);
     _beginMachineAudio();
@@ -449,6 +560,7 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
 
   void _togglePause() {
     if (!presentationActive || backgrounded) return;
+    _stopAuto();
     setState(() {
       userPaused = !userPaused;
       if (userPaused) {
@@ -488,7 +600,7 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
   }
 
   void _resumeMachineAudio() {
-    final cue = machineSound.resumeAt(clock.value * LuckyDemoFrame.duration);
+    final cue = machineSound.resumeAt(seconds);
     if (cue != null) GameAudio.instance.play(cue.$1, position: cue.$2);
   }
 
@@ -532,6 +644,7 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     backgrounded = state != AppLifecycleState.resumed;
     if (state != AppLifecycleState.resumed) {
+      _stopAuto();
       _silenceMachineAudio();
       resumeAfterPause = resumeAfterPause || clock.isAnimating;
       clock.stop();
@@ -559,6 +672,7 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
   void dispose() {
     machineSound.cancel();
     _silenceMachineAudio();
+    autoTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     clock.dispose();
     networkProbe?.cancel();
@@ -819,6 +933,7 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
   );
 
   Future<void> _openScratch() async {
+    _stopAuto();
     final resume = clock.isAnimating;
     clock.stop();
     _silenceMachineAudio();
@@ -856,6 +971,7 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
   }
 
   Future<void> _openPrizes() async {
+    _stopAuto();
     final local = localRepository;
     if (widget.store == null || local is! LocalLuckyRoundRepository) return;
     await Navigator.push<void>(
@@ -867,6 +983,7 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
       ),
     );
     if (mounted) await _load(local);
+    if (mounted) await _checkWheel(local);
   }
 
   Widget _status() => FittedBox(
@@ -980,12 +1097,12 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
     mainAxisSize: MainAxisSize.min,
     children: [
       Text(
-        'Fichas: ${wallet?.balance ?? '—'}',
+        'Fichas: ${shownBalance ?? '—'}',
         key: const ValueKey('lucky-wallet'),
         style: LuckyPalette.text(18, title: true),
       ),
       Text(
-        'Giros gratis restantes: ${bonus.remaining}',
+        'Giros gratis restantes: $shownFreeSpins',
         style: LuckyPalette.text(16),
       ),
       Text(
@@ -1123,13 +1240,13 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Fichas: ${wallet?.balance ?? '—'}',
+          'Fichas: ${shownBalance ?? '—'}',
           key: const ValueKey('lucky-wallet'),
           style: LuckyPalette.text(18, title: true),
         ),
         const SizedBox(height: 12),
         Text(
-          'Gratis: ${bonus.remaining}',
+          'Gratis: $shownFreeSpins',
           key: const ValueKey('lucky-free-count'),
           style: LuckyPalette.text(16, title: true),
         ),
@@ -1163,6 +1280,7 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
             style: LuckyPalette.text(14),
           ),
         ),
+        if (mode == LuckyPlayMode.local) _autoButton(),
         if (problems[repository] != null || storageError != null)
           Text(
             problems[repository] ?? storageError!,
@@ -1199,7 +1317,7 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
                     child: LuckyResourceValue(
                       key: const ValueKey('lucky-wallet'),
                       label: 'Fichas',
-                      value: '${wallet?.balance ?? '—'}',
+                      value: '${shownBalance ?? '—'}',
                       icon: Icons.toll_rounded,
                     ),
                   ),
@@ -1208,7 +1326,7 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
                     child: LuckyResourceValue(
                       key: const ValueKey('lucky-free-count'),
                       label: 'Giros gratis',
-                      value: '${bonus.remaining}',
+                      value: '$shownFreeSpins',
                       icon: Icons.confirmation_number_outlined,
                     ),
                   ),
@@ -1264,9 +1382,10 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Column(
         children: [
-          SizedBox(
+          Row(
+            children: [
+              Expanded(child: SizedBox(
             height: 48,
-            width: double.infinity,
             child: TextButton.icon(
               key: const ValueKey('lucky-details'),
               onPressed: () => unawaited(_details()),
@@ -1319,8 +1438,34 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
                 ),
               ),
             ),
+          ),),
+              if (mode == LuckyPlayMode.local) _autoButton(),
+            ],
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _autoButton() {
+    final running = autoLeft > 0 || autoTimer?.isActive == true;
+    return IconButton(
+      key: const ValueKey('lucky-auto'),
+      tooltip: running
+          ? 'Detener giros automáticos, quedan $autoLeft'
+          : 'Girar $autoRounds veces automáticamente',
+      onPressed:
+          running || (_autoAvailable && !waiting && !presentationActive)
+          ? _toggleAuto
+          : null,
+      icon: Badge(
+        isLabelVisible: running,
+        label: Text('$autoLeft', textScaler: TextScaler.noScaling),
+        backgroundColor: LuckyPalette.pink,
+        textColor: LuckyPalette.ink,
+        child: Icon(
+          running ? Icons.stop_circle_outlined : Icons.fast_forward_rounded,
+        ),
       ),
     );
   }
@@ -1391,8 +1536,15 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
                         waiting
                     ? null
                     : _openPrizes,
-                icon: const Icon(Icons.card_giftcard_rounded),
-                label: const Text('Premios'),
+                icon: Badge(
+                  isLabelVisible: wheelReady,
+                  backgroundColor: LuckyPalette.pink,
+                  child: const Icon(Icons.card_giftcard_rounded),
+                ),
+                label: const FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text('Premios'),
+                ),
               ),
       ),
     ],
@@ -1608,7 +1760,7 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
                       height: 68,
                       child: MotionAccent(
                         progress:
-                            ((clock.value * LuckyDemoFrame.duration - 3.35) /
+                            ((seconds - LuckyTempo.settle) /
                                     .52)
                                 .clamp(0.0, 1.0),
                         motif: portrait

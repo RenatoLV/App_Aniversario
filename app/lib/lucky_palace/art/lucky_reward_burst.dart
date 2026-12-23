@@ -102,7 +102,92 @@ abstract final class LuckyRewardBurst {
       );
       LuckyDrawing.star(c, p, 3 + (i % 3).toDouble(), ink);
     }
-    final count = grand ? 44 : 26;
+    _confetti(c, center, radius, t, fade, expansion, accent, grand ? 44 : 26);
+    // An elastic plaque expands locally, without shaking the board or controls.
+    final arrival = (t / .2).clamp(0.0, 1.0);
+    final bounce = 1 + math.sin(arrival * math.pi) * .13;
+    c.translate(center.dx, center.dy);
+    c.scale((.72 + .28 * arrival) * bounce);
+    final plaque = Rect.fromCenter(
+      center: Offset.zero,
+      width: bounds.width * .72,
+      height: bounds.height * .39,
+    );
+    final shape = RRect.fromRectAndRadius(plaque, const Radius.circular(18));
+    c.drawRRect(
+      shape.shift(const Offset(0, 5)),
+      LuckyDrawing.fill(const Color(0xff33132f).withValues(alpha: .7 * fade)),
+    );
+    c.drawRRect(
+      shape,
+      LuckyDrawing.fill(LuckyPalette.gold.withValues(alpha: fade)),
+    );
+    c.drawRRect(
+      shape.deflate(3),
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            const Color(0xffb53772).withValues(alpha: fade),
+            const Color(0xff421e49).withValues(alpha: fade),
+          ],
+        ).createShader(plaque),
+    );
+    final font = math.min(bounds.height * .1, bounds.width * .055);
+    LuckyDrawing.text(
+      c,
+      heading,
+      Offset(0, -font * .95),
+      font * .78,
+      color: LuckyPalette.goldLight.withValues(alpha: fade),
+    );
+    LuckyDrawing.text(
+      c,
+      '+$amount',
+      Offset(0, font * .5),
+      font * 1.7,
+      color: LuckyPalette.cream.withValues(alpha: fade),
+      outline: LuckyPalette.ink.withValues(alpha: fade),
+      width: 2,
+    );
+    c.restore();
+  }
+
+  /// The same coins, paws and paper without rays or plaque.
+  static void confetti(
+    Canvas c,
+    Rect bounds, {
+    required double progress,
+    required Color accent,
+    required int count,
+  }) {
+    if (progress <= 0 || progress >= 1 || bounds.isEmpty) return;
+    c.save();
+    c.clipRect(bounds);
+    _confetti(
+      c,
+      bounds.center,
+      bounds.shortestSide * .43,
+      progress,
+      1 - ((progress - .66) / .34).clamp(0.0, 1.0),
+      1 - math.pow(1 - progress, 3).toDouble(),
+      accent,
+      count,
+    );
+    c.restore();
+  }
+
+  static void _confetti(
+    Canvas c,
+    Offset center,
+    double radius,
+    double t,
+    double fade,
+    double expansion,
+    Color accent,
+    int count,
+  ) {
     for (var i = 0; i < count; i++) {
       final angle = i * 2.399963 + .4;
       final speed = .6 + (i * 7 % 13) / 13;
@@ -165,54 +250,5 @@ abstract final class LuckyRewardBurst {
       }
       c.restore();
     }
-    // An elastic plaque expands locally, without shaking the board or controls.
-    final arrival = (t / .2).clamp(0.0, 1.0);
-    final bounce = 1 + math.sin(arrival * math.pi) * .13;
-    c.translate(center.dx, center.dy);
-    c.scale((.72 + .28 * arrival) * bounce);
-    final plaque = Rect.fromCenter(
-      center: Offset.zero,
-      width: bounds.width * .72,
-      height: bounds.height * .39,
-    );
-    final shape = RRect.fromRectAndRadius(plaque, const Radius.circular(18));
-    c.drawRRect(
-      shape.shift(const Offset(0, 5)),
-      LuckyDrawing.fill(const Color(0xff33132f).withValues(alpha: .7 * fade)),
-    );
-    c.drawRRect(
-      shape,
-      LuckyDrawing.fill(LuckyPalette.gold.withValues(alpha: fade)),
-    );
-    c.drawRRect(
-      shape.deflate(3),
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            const Color(0xffb53772).withValues(alpha: fade),
-            const Color(0xff421e49).withValues(alpha: fade),
-          ],
-        ).createShader(plaque),
-    );
-    final font = math.min(bounds.height * .1, bounds.width * .055);
-    LuckyDrawing.text(
-      c,
-      heading,
-      Offset(0, -font * .95),
-      font * .78,
-      color: LuckyPalette.goldLight.withValues(alpha: fade),
-    );
-    LuckyDrawing.text(
-      c,
-      '+$amount',
-      Offset(0, font * .5),
-      font * 1.7,
-      color: LuckyPalette.cream.withValues(alpha: fade),
-      outline: LuckyPalette.ink.withValues(alpha: fade),
-      width: 2,
-    );
-    c.restore();
   }
 }

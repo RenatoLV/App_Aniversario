@@ -26,7 +26,11 @@ class LuckyDemoFrame {
     this.round,
     this.previousRound,
     this.referenceCost,
+    this.tensionFrom,
   });
+
+  /// Last landed reel when two Scatters are waiting for a possible third.
+  final int? tensionFrom;
   final LuckyRound? round, previousRound;
   final int? referenceCost;
   final double seconds, drag;
@@ -101,6 +105,7 @@ class LuckyDemoFrame {
   bool get hasReward => amount > 0 || (round?.grantedSpins ?? 0) > 0;
   bool get bigWin =>
       round != null ? amount >= round!.rules.wager * 20 : demo == LuckyDemo.big;
+  bool get legendaryWin => round != null && amount >= round!.rules.wager * 50;
   List<LuckyLineWin> get wins =>
       round?.evaluation.wins ??
       (demo == LuckyDemo.none
@@ -162,6 +167,38 @@ class LuckyDemoFrame {
     final p = ((seconds - .45) / (1.55 + column * .22)).clamp(0.0, 1.0);
     return travel(column) * (p * p * p * (10 - 15 * p + 6 * p * p));
   }
+
+  /// 0 while still, 1 at the fastest point of the same easing curve.
+  double reelSpeed(int column) {
+    if (!started || reduced) return 0;
+    final p = ((seconds - .45) / (1.55 + column * .22)).clamp(0.0, 1.0);
+    return 16 * p * p * (1 - p) * (1 - p);
+  }
+
+  /// Reel in the spotlight: the next one that can bring the missing Scatter.
+  int? get tensionColumn {
+    final from = tensionFrom;
+    if (from == null || !started || reduced) return null;
+    for (var column = from + 1; column < 5; column++) {
+      if (seconds >= 2 + (column - 1) * .22 && seconds < 2 + column * .22) {
+        return column;
+      }
+    }
+    return null;
+  }
+
+  /// How much of every winning line is already drawn.
+  double get lineReveal => !settled
+      ? 0
+      : reduced
+      ? 1
+      : ((seconds - 3.35) / .55).clamp(0.0, 1.0);
+
+  /// Darkens cells without prize while the winning ones celebrate.
+  double get spotlight => reduced || !settled || amount == 0
+      ? 0
+      : ((seconds - 3.35) / .3).clamp(0.0, 1.0) *
+            ((5.9 - seconds) / .5).clamp(0.0, 1.0);
 
   LuckySymbol symbolAt(int column, int index) {
     if (round != null) {

@@ -255,6 +255,49 @@ class LuckyCabinetPainter extends CustomPainter {
     _cost(c, geometry.console);
     _prize(c, geometry.console);
     if (frame.settled && frame.hasReward) _celebration(c, geometry);
+    if (frame.settled && frame.bigWin && !frame.reduced) {
+      _coinRain(c, -geometry.origin(size) / scale & size / scale);
+    }
+    c.restore();
+  }
+
+  /// Deterministic coins over the whole cabinet, only for a 20x prize or more.
+  void _coinRain(Canvas c, Rect area) {
+    final t = (frame.seconds - 3.35) / 2.6;
+    if (t <= 0 || t >= 1) return;
+    c.save();
+    c.clipRect(area);
+    for (var i = 0; i < 40; i++) {
+      final age = t * 1.7 - (i * 37 % 40) / 40 * .7;
+      if (age <= 0 || age >= 1) continue;
+      final x =
+          area.left +
+          ((i * 61 + 17) % 100) / 100 * area.width +
+          math.sin(age * 5 + i) * 7;
+      final y = area.top - 14 + (area.height + 28) * age * (.45 + .55 * age);
+      final radius = 6.0 + i % 3 * 1.6;
+      final alpha = ((1 - age) / .2).clamp(0.0, 1.0);
+      c.save();
+      c.translate(x, y);
+      c.rotate(math.sin(age * 7 + i) * .5);
+      c.scale(.25 + .75 * math.cos(age * 13 + i).abs(), 1);
+      c.drawCircle(
+        Offset.zero,
+        radius,
+        LuckyDrawing.fill(LuckyPalette.goldDark.withValues(alpha: alpha)),
+      );
+      c.drawCircle(
+        const Offset(0, -1),
+        radius - 1.2,
+        LuckyDrawing.fill(LuckyPalette.gold.withValues(alpha: alpha)),
+      );
+      c.drawCircle(
+        const Offset(0, -1),
+        radius - 3,
+        LuckyDrawing.stroke(LuckyPalette.goldLight.withValues(alpha: alpha), 1),
+      );
+      c.restore();
+    }
     c.restore();
   }
 
@@ -267,13 +310,16 @@ class LuckyCabinetPainter extends CustomPainter {
     LuckyRewardBurst.paint(
       c,
       g.board.deflate(6),
-      progress: (frame.seconds - 3.35) / 1.95,
+      // The winning lines are drawn first, then the plaque covers them.
+      progress: (frame.seconds - 3.85) / 1.95,
       accent: free > 0 ? LuckyPalette.mint : LuckyPalette.goldLight,
       amount: frame.amount > 0 ? frame.shownAmount : free,
       heading: frame.amount == 0 && free > 0
           ? '¡GIROS GRATIS!'
           : profit <= 0
           ? 'PREMIO BRUTO'
+          : frame.legendaryWin
+          ? '¡PREMIO LEGENDARIO!'
           : frame.bigWin
           ? '¡GRAN PREMIO!'
           : '¡PREMIO!',
@@ -510,6 +556,14 @@ class LuckyCabinetPainter extends CustomPainter {
       );
     }
     c.restore();
+  }
+
+  /// Bulbs travel around the frame while spinning, and faster on a prize.
+  int get _lightStep {
+    if (!foreground || !frame.started || frame.reduced) return 0;
+    if (frame.celebration > 0) return (frame.seconds * 12).floor();
+    if (frame.tensionColumn != null) return (frame.seconds * 45).floor();
+    return frame.seconds < 3.35 ? (frame.seconds * 8).floor() : 0;
   }
 
   double get _hostLift => frame.hasReward
@@ -939,6 +993,7 @@ class LuckyCabinetPainter extends CustomPainter {
           ).paint(c, Size.square(symbolSize));
           c.restore();
         }
+        _reelEffects(c, strip, column, cellH);
         c.restore();
       }
       if (foreground) {
@@ -999,13 +1054,22 @@ class LuckyCabinetPainter extends CustomPainter {
             LuckyDrawing.stroke(colors[i % colors.length], 2),
           );
         }
-        c.drawPath(
-          path,
-          LuckyDrawing.stroke(
-            colors[i % colors.length].withValues(alpha: .72),
-            3,
-          ),
-        );
+        final color = colors[i % colors.length];
+        if (frame.lineReveal >= 1) {
+          c.drawPath(path, LuckyDrawing.stroke(color.withValues(alpha: .72), 3));
+        } else {
+          for (final metric in path.computeMetrics()) {
+            final reach = metric.length * frame.lineReveal;
+            c.drawPath(
+              metric.extractPath(0, reach),
+              LuckyDrawing.stroke(color, 6),
+            );
+            final tip = metric.getTangentForOffset(reach)?.position;
+            if (tip != null) {
+              LuckyDrawing.star(c, tip, 17, LuckyPalette.goldLight);
+            }
+          }
+        }
       }
     }
     c.restore();
@@ -1021,13 +1085,13 @@ class LuckyCabinetPainter extends CustomPainter {
         _bulb(
           c,
           Offset(x, y),
-          (i + (frame.celebration > 0 ? (frame.seconds * 12).floor() : 0)) % 5,
+          (i + _lightStep) % 5,
         );
       }
     }
     for (var i = 0; i < 11; i++) {
       for (final x in [15.0, 745.0]) {
-        _bulb(c, Offset(x, 42 + i * 31), i % 5);
+        _bulb(c, Offset(x, 42 + i * 31), (i + _lightStep) % 5);
       }
     }
     LuckyDrawing.line(
@@ -1046,6 +1110,117 @@ class LuckyCabinetPainter extends CustomPainter {
       1.5,
     );
     c.restore();
+  }
+
+  /// Speed streaks, landing flash, suspense glow and prize spotlight.
+  void _reelEffects(Canvas c, Rect strip, int column, double cellH) {
+    if (!frame.started || frame.reduced) return;
+    final speed = frame.reelSpeed(column);
+    if (speed > .12) {
+      c.drawRect(
+        strip,
+        LuckyDrawing.fill(
+          const Color(0xfffff4dc).withValues(alpha: .42 * speed),
+        ),
+      );
+      for (var i = 0; i < 5; i++) {
+        final x = strip.left + strip.width * (.16 + i * .17);
+        final length = strip.height * (.25 + (i * 3 % 5) * .09);
+        final y =
+            strip.top +
+            (frame.seconds * 1900 + i * 131) % (strip.height + length) -
+            length;
+        LuckyDrawing.line(
+          c,
+          Offset(x, y),
+          Offset(x, y + length),
+          (i.isEven ? LuckyPalette.gold : LuckyPalette.pink).withValues(
+            alpha: .55 * speed,
+          ),
+          4,
+        );
+      }
+    }
+    final landed = frame.seconds - (2 + column * .22);
+    if (landed >= 0 && landed < .22) {
+      c.drawRect(
+        strip,
+        LuckyDrawing.fill(
+          Colors.white.withValues(alpha: .4 * (1 - landed / .22)),
+        ),
+      );
+    }
+    if (frame.tensionColumn case final target?) {
+      if (column == target) {
+        const glow = Color(0xff00a894);
+        final beat = .5 + .5 * math.sin(frame.seconds * 70);
+        c.drawRect(
+          strip,
+          Paint()
+            ..shader = LinearGradient(
+              colors: [
+                glow.withValues(alpha: .55 + .3 * beat),
+                glow.withValues(alpha: 0),
+                glow.withValues(alpha: 0),
+                glow.withValues(alpha: .55 + .3 * beat),
+              ],
+              stops: const [0, .3, .7, 1],
+            ).createShader(strip),
+        );
+        c.drawRect(
+          strip.deflate(3),
+          LuckyDrawing.stroke(
+            glow.withValues(alpha: .7 + .3 * beat),
+            10,
+          ),
+        );
+      } else if (column < target) {
+        for (var row = 0; row < 3; row++) {
+          if (frame.result[row * 5 + column] != LuckySymbol.scatter) continue;
+          c.drawCircle(
+            Offset(strip.center.dx, strip.top + (row + .5) * cellH),
+            cellH * .47,
+            LuckyDrawing.stroke(const Color(0xff00a894), 7),
+          );
+        }
+      } else {
+        c.drawRect(
+          strip,
+          LuckyDrawing.fill(const Color(0xff24102c).withValues(alpha: .4)),
+        );
+      }
+    }
+    final spotlight = frame.spotlight;
+    if (spotlight > 0) {
+      for (var row = 0; row < 3; row++) {
+        final cell = Rect.fromLTWH(
+          strip.left,
+          strip.top + row * cellH,
+          strip.width,
+          cellH,
+        );
+        if (frame.winningCell(column, row)) {
+          c.drawRRect(
+            RRect.fromRectAndRadius(cell.deflate(5), const Radius.circular(12)),
+            LuckyDrawing.stroke(
+              LuckyPalette.gold.withValues(
+                alpha:
+                    spotlight *
+                    (.55 + .45 * math.sin(frame.seconds * 10).abs()),
+              ),
+              6,
+            ),
+          );
+        } else {
+          c.drawRect(
+            cell,
+            LuckyDrawing.fill(
+              const Color(0xff24102c).withValues(alpha: .5 * spotlight),
+            ),
+          );
+        }
+      }
+    }
   }
 
   void _bulb(Canvas c, Offset point, int level) {
