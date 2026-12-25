@@ -1,41 +1,41 @@
 # Bomber Miau
 
-Las arenas nuevas miden 13×15, con entradas libres junto a ambos puntos de inicio.
-Hay monedas personales de 5 en esos caminos y cada victoria entrega 150 monedas.
-Ganar 5 y 10 partidas desbloquea premios únicos de 500 y 1.500 monedas.
-La bomba en línea conserva la casilla al pulsar; una bomba que llega con retraso
-permite salir si el cuerpo del gato todavía toca su casilla, sin permitir reingresar.
-El fuego daña durante 650 ms desde la detonación programada, incluidas las
-reacciones en cadena. Un procesamiento tardío no reinicia esa duración.
-Las casillas peligrosas mantienen una llama visible hasta el cierre del daño;
-las posiciones de red antiguas no se usan para aplicar daño inmediato.
+> Ficha técnica y mapa de archivos en [docs/sistema/bomber-miau.md](docs/sistema/bomber-miau.md); arquitectura de red en [docs/sistema/tiempo-real.md](docs/sistema/tiempo-real.md).
 
-Inicio incluye Bomber Miau. Hay cuatro arenas con colores y recorridos diferentes:
-Jardín de patitas, Azotea lunar, Dulce despensa y Templo del sol. Los bloques tienen
-caras, relieve y sombra, mientras la colisión conserva una cuadrícula clara.
-Se puede elegir Maru, Lady, Milo o Nube; tienen las mismas estadísticas. Maru y Lady
-usan su ropa guardada también en partidas en línea.
+Duelo de dos gatos en una arena de **11 × 13** con entradas libres junto a ambos puntos de inicio (el cliente adapta el tablero al tamaño que envíe el servidor, por compatibilidad con despliegues previos de 13 × 15). Hay monedas personales de 5 en el mapa, 150 monedas por victoria y logros únicos de 500 y 1.500 monedas al ganar 5 y 10 partidas. Los premios se consolidan con `rewardBomber(partida, coins, won)` en un solo registro (`bomberClaim`) dentro de `rincon.v1`, sin acumular recibos por partida.
 
-La IA funciona sin conexión. Para jugar con otra persona se requiere iniciar sesión
-con Google: buscar un rival en la arena elegida o buscar un usuario por nombre y
-enviarle una invitación. El destinatario puede aceptar o rechazar desde este menú.
-Las invitaciones y la búsqueda duran un minuto. Las partidas duran tres minutos,
-con cuenta atrás inicial y diez segundos de margen después de perder conexión.
+## Arenas, gatos y dificultad
 
-El control izquierdo sigue el dedo y el botón derecho coloca una bomba; admite
-ambos dedos a la vez. En computadora se usan WASD/flechas y espacio. Las bombas
-explotan en 2,8 segundos, paran en paredes, rompen la primera caja y provocan cadenas.
-Ovillo: alcance; atún: bombas; pez: velocidad; caja: atravesar cajas durante cuatro
-segundos; patita: proteger un impacto; tortita: escudo durante cinco segundos.
-Los límites son cinco de alcance, tres bombas y 1,5 veces la velocidad inicial.
-Al terminar el efecto de caja se permite salir de la caja actual sin teletransportarse.
+- **Cuatro arenas** con paletas y recorridos distintos: *Jardín de patitas*, *Azotea lunar*, *Dulce despensa* y *Templo del sol*, mostradas también con vista previa viva en el menú (`bomber_screen.dart`).
+- **Cuatro personajes** con las mismas estadísticas: Maru, Lady, Milo y Nube. Maru y Lady usan el modelo compartido de `lib/cat_character.dart` (`WalkingCatPainter` en `bomber_cats.dart`) y conservan su ropa de la casita incluso en partidas en línea; Milo y Nube reutilizan el mismo modelo con otro pelaje.
+- **IA sin conexión en tres niveles** (`BomberLevel` en `bomber_ai.dart`): **Fácil**, **Normal** y **Difícil**. Cambian el ritmo, tiempo de reacción, espera entre bombas y estrategia (juntar poderes, perseguir o encerrar).
 
-Firebase RTDB comparte movimiento, arena, bombas y presencia. Las funciones
-`bomberMatch`, `bomberBomb` y `bomberContact` controlan emparejamiento, invitaciones,
-cuenta atrás, poderes, detonaciones y resultado. Los clientes solo escriben su
-movimiento y presencia: no pueden cambiar estadísticas, bombas o resultado.
-El servidor procesa también el contacto con fuego que sigue activo después de explotar.
+## Controles y poderes
 
-Pruebas: `flutter test test/bomber_test.dart`, `npm test` desde functions y, desde app:
-`firebase emulators:exec --project demo-cumplemes --only auth,firestore,database,storage,functions "node tool/firebase_tests/run_all.cjs"`.
-La release de GitHub ejecuta estas comprobaciones antes de firmar la APK.
+- Movimiento en cuatro direcciones a velocidad completa con giro anticipado antes de llegar a la esquina.
+- **Táctil (`bomber_controls.dart`):** palanca flotante que aparece donde se apoya el pulgar y botón de bomba simultáneo. En **Opciones** se puede cambiar a flechas fijas y activar **modo zurdo**. Las preferencias se guardan solo en ese dispositivo en `bomber.settings`.
+- **Computador / web:** WASD o flechas y barra espaciadora.
+- **Bombas y fuego:** explotan a los 2,8 s, se detienen en paredes, rompen la primera caja y provocan cadenas. El fuego daña durante 650 ms desde la detonación programada y mantiene llama visible hasta cerrar el daño. Una bomba que llega con retraso permite salir si el gato todavía toca su casilla, sin dejar reingresar.
+- **Seis poderes:**
+  - *Ovillo:* +1 alcance (máximo 5).
+  - *Atún:* +1 bomba simultánea (máximo 3).
+  - *Pez:* más velocidad (máximo 1,5×).
+  - *Caja:* atravesar cajas durante 4 s (al terminar permite salir de la caja actual sin teletransporte).
+  - *Patita de la suerte:* protege de un impacto.
+  - *La tortita:* escudo durante 5 s.
+
+## Partidas en línea
+
+Requiere iniciar sesión con Google. Permite buscar rival en la arena elegida o buscar otro jugador por nombre (`PeopleSearch`) para enviarle una invitación; el destinatario puede aceptar o rechazar desde el menú de Bomber Miau. Invitaciones y búsqueda duran un minuto; las partidas duran tres minutos con cuenta atrás inicial y diez segundos de margen tras desconexión.
+
+Firebase Realtime Database comparte `members`, `state`, `motion` y `presence` en escuchas separadas por rama (`bomber_network.dart`). El movimiento local se muestra de inmediato y los giros se envían en 40 ms o menos (marcha cada 100 ms), sobre una sola conexión HTTP reutilizada. Las Cloud Functions `bomberMatch`, `bomberBomb` y `bomberContact` validan emparejamiento, invitaciones, cuenta atrás, bombas, poderes, contacto tardío con fuego y resultado.
+
+## Pruebas
+
+- Lógica, simulación y niveles de IA (desde `app/`):
+  `flutter test test/bomber_test.dart test/bomber_play_test.dart`
+- Motor del servidor (desde `app/functions/`):
+  `npm test`
+- Emuladores Firebase y duelo real de navegador (desde `app/`):
+  `firebase emulators:exec --project demo-cumplemes --only auth,firestore,database,storage,functions "node tool/firebase_tests/run_all.cjs"`
+  y con emuladores encendidos: `CLIENT_ONLY=Bomber node tool/firebase_tests/run_client.cjs`

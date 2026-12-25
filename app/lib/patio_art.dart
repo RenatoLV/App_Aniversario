@@ -9,16 +9,26 @@ class PatioDoorPainter extends CustomPainter {
     this.conditions,
     this.phase = 0,
     this.cloudPhase = 0,
+    this.accent,
+    this.ajar = 0,
   });
   final HouseLight light;
   final PatioConditions? conditions;
   final double phase;
   final double cloudPhase;
 
+  /// The room's color, so the door belongs to the house it is in.
+  final Color? accent;
+
+  /// 0 closed, 1 while pressed: the leaf swings and lets the garden in.
+  final double ajar;
+
   @override
   void paint(Canvas c, Size size) {
+    // One scale for both axes: the sun and the knob stay round at any height.
     c.save();
-    c.scale(size.width / 80, size.height / 120);
+    c.scale(size.width / 80);
+    final h = size.height * 80 / size.width;
     final sky = conditions?.sky ?? PatioSky.clear;
     final wet = sky == PatioSky.rain || sky == PatioSky.storm;
     final cloudy = sky != PatioSky.clear;
@@ -30,87 +40,111 @@ class PatioDoorPainter extends CustomPainter {
     final skyTop = cloudy
         ? Color.lerp(light.skyTop, const Color(0xff6c7f8b), haze)!
         : light.skyTop;
+    RRect rounded(Rect at, double r) =>
+        RRect.fromRectAndRadius(at, Radius.circular(r));
+    RRect arch(Rect at) => RRect.fromRectAndCorners(
+      at,
+      topLeft: Radius.circular(at.width / 2),
+      topRight: Radius.circular(at.width / 2),
+      bottomLeft: const Radius.circular(4),
+      bottomRight: const Radius.circular(4),
+    );
 
-    // Ambient wall shadow so the casing sits flush in the wall.
+    // Same wood as the window frame and the baseboard.
+    final wood = light.tint(
+      const Color(0xffb59273),
+      const Color(0xff675349),
+      const Color(0xffb68768),
+    );
+    final woodLight = Color.lerp(wood, Colors.white, .2)!;
+    final woodDark = Color.lerp(wood, const Color(0xff3a2822), .24)!;
     c.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(-1.5, 0.5, 83, 118.5),
-        const Radius.circular(10),
+      rounded(Rect.fromLTWH(2, 3, 79, h - 3), 8),
+      Paint()
+        ..color = const Color(0x2b2a1a14)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+    );
+    c.drawRRect(
+      RRect.fromRectAndCorners(
+        Rect.fromLTWH(3, 4, 74, h - 4),
+        topLeft: const Radius.circular(5),
+        topRight: const Radius.circular(5),
       ),
-      Paint()..color = Color.lerp(const Color(0x1e382418), const Color(0x36070914), light.night)!,
+      Paint()..color = wood,
     );
-
-    // Molded wooden door casing adapted to room lighting.
-    final trimLight = light.tint(
-      const Color(0xffcfb088),
-      const Color(0xff6f5c52),
-      const Color(0xffcfa27a),
-    );
-    final trimDark = light.tint(
-      const Color(0xffa9845c),
-      const Color(0xff4e3e39),
-      const Color(0xffa67a54),
-    );
-    final frame = RRect.fromRectAndRadius(
-      const Rect.fromLTWH(1, 1, 78, 117),
-      const Radius.circular(9),
-    );
+    for (final x in [5.0, 75.0]) {
+      c.drawLine(
+        Offset(x, 10),
+        Offset(x, h - 12),
+        Paint()
+          ..color = woodLight.withValues(alpha: .6)
+          ..strokeWidth = 1,
+      );
+    }
+    // Lintel on top and plinths where the baseboard arrives.
     c.drawRRect(
-      frame,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [trimLight, trimDark],
-        ).createShader(const Rect.fromLTWH(1, 1, 78, 117)),
+      rounded(const Rect.fromLTWH(0, 0, 80, 8), 3),
+      Paint()..color = woodLight,
     );
-    c.drawRRect(
-      frame,
+    c.drawLine(
+      const Offset(2, 8),
+      const Offset(78, 8),
       Paint()
-        ..color = Colors.white.withValues(alpha: .16 * light.daylight + .05)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.1,
+        ..color = woodDark.withValues(alpha: .6)
+        ..strokeWidth = 1,
     );
-
-    // Subtle plinth blocks at both bottom jambs joining the room baseboard.
-    for (final px in [1.0, 72.0]) {
+    for (final x in [1.0, 71.0]) {
       c.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(px, 108, 7, 10),
-          const Radius.circular(1.5),
-        ),
-        Paint()..color = trimDark,
+        rounded(Rect.fromLTWH(x, h - 13, 8, 13), 1.5),
+        Paint()..color = woodDark,
       );
     }
 
-    // Inner recessed door leaf.
-    final leafTop = light.tint(
-      const Color(0xff7fa28a),
-      const Color(0xff3e5950),
-      const Color(0xff778c77),
+    // The garden behind the leaf, seen when the door swings.
+    final opening = Rect.fromLTRB(9, 11, 71, h - 3);
+    c.save();
+    c.clipRect(opening);
+    c.drawRect(
+      opening,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            skyTop,
+            light.skyBottom,
+            light.tint(const Color(0xff80ba76), const Color(0xff2c5243)),
+          ],
+          stops: const [0, .55, .7],
+        ).createShader(opening),
     );
-    final leafBottom = light.tint(
-      const Color(0xff49715b),
-      const Color(0xff263a37),
-      const Color(0xff445d4f),
-    );
-    c.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(7, 7, 66, 108),
-        const Radius.circular(5),
-      ),
+    c.translate(9, 0);
+    c.scale(1 - ajar * .3, 1);
+    c.translate(-9, 0);
+
+    final tone = accent ?? const Color(0xff6f967e);
+    final leafTop = Color.lerp(
+      light.tint(tone, Color.lerp(tone, const Color(0xff20283a), .6)!),
+      Colors.white,
+      .1 * light.daylight,
+    )!;
+    final leafBottom = Color.lerp(leafTop, const Color(0xff22332c), .26)!;
+    c.drawRect(
+      opening,
       Paint()
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [leafTop, leafBottom],
-        ).createShader(const Rect.fromLTWH(7, 7, 66, 108)),
+        ).createShader(opening),
     );
 
-    // Transom plaque space at top rail (y = 8..18) + arched glass below.
-    final glass = RRect.fromRectAndRadius(
-      const Rect.fromLTWH(15, 20, 50, 48),
-      const Radius.circular(15),
+    final glassBottom = 20 + (h - 20) * .46;
+    final pane = Rect.fromLTRB(16, 19, 64, glassBottom);
+    final glass = arch(pane);
+    c.drawRRect(
+      arch(pane.inflate(2.6)),
+      Paint()..color = Color.lerp(leafTop, Colors.white, .28)!,
     );
     c.drawRRect(
       glass,
@@ -119,7 +153,7 @@ class PatioDoorPainter extends CustomPainter {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [skyTop, light.skyBottom],
-        ).createShader(const Rect.fromLTWH(15, 20, 50, 48)),
+        ).createShader(pane),
     );
     c.save();
     c.clipRRect(glass);
@@ -129,7 +163,7 @@ class PatioDoorPainter extends CustomPainter {
       for (var i = 0; i < 6; i++) {
         final twinkle = .55 + .45 * math.sin(phase * math.pi * 2 + i * 1.9).abs();
         c.drawCircle(
-          Offset(21 + (i * 11 % 38).toDouble(), 24 + (i * 7 % 20).toDouble()),
+          Offset(21 + (i * 11 % 38).toDouble(), 30 + (i * 9 % 26).toDouble()),
           .9,
           Paint()
             ..color = const Color(
@@ -138,19 +172,19 @@ class PatioDoorPainter extends CustomPainter {
         );
       }
       c.drawCircle(
-        const Offset(50, 31),
+        const Offset(49, 41),
         6.5,
         Paint()..color = const Color(0xffffefd0).withValues(alpha: light.night),
       );
       c.drawCircle(
-        const Offset(53, 29),
+        const Offset(52, 39),
         5.8,
         Paint()..color = skyTop.withValues(alpha: light.night),
       );
     }
     if (light.daylight > .05) {
       c.drawCircle(
-        Offset(50, 31 + light.warmth * 7),
+        Offset(49, 41 + light.warmth * 7),
         6.5,
         Paint()
           ..color = const Color(
@@ -162,7 +196,7 @@ class PatioDoorPainter extends CustomPainter {
     // Mini clouds drifting across the door glass.
     for (var i = 0; i < (cloudy ? 3 : 2); i++) {
       final cx = 15 + ((i * 23 + cloudPhase * 120) % 62) - 6;
-      final cy = 28 + i * 7.0;
+      final cy = 36 + i * 8.0;
       c.drawOval(
         Rect.fromCenter(center: Offset(cx, cy), width: 16, height: 6),
         Paint()
@@ -174,7 +208,7 @@ class PatioDoorPainter extends CustomPainter {
 
     // Patio lawn visible through the lower pane.
     c.drawOval(
-      const Rect.fromLTWH(2, 49, 78, 34),
+      Rect.fromLTWH(-6, glassBottom - 22, 92, 50),
       Paint()
         ..color = light.tint(
           const Color(0xff80ba76),
@@ -185,14 +219,14 @@ class PatioDoorPainter extends CustomPainter {
 
     if (sky == PatioSky.fog) {
       c.drawRect(
-        const Rect.fromLTWH(15, 38, 50, 28),
+        Rect.fromLTWH(15, 38, 50, glassBottom - 38),
         Paint()..color = const Color(0x66b2c7cc),
       );
     }
     if (wet || sky == PatioSky.snow) {
       for (var i = 0; i < 8; i++) {
         final rx = 17 + ((i * 13 + phase * 22) % 46);
-        final ry = 21 + ((i * 17 + phase * (wet ? 84 : 28)) % 46);
+        final ry = 21 + ((i * 17 + phase * (wet ? 84 : 28)) % (glassBottom - 24));
         final rp = Paint()
           ..color = const Color(0xffd7eff4).withValues(alpha: wet ? .6 : .85)
           ..strokeWidth = 1.0;
@@ -204,88 +238,107 @@ class PatioDoorPainter extends CustomPainter {
       }
     }
 
-    // Subtle glass sheen reflection.
+    // Garden fence and flowers: the glass says where the door goes.
+    final fence = Paint()
+      ..color = light
+          .tint(const Color(0xfffff8ea), const Color(0xff8a8fa6))
+          .withValues(alpha: .9)
+      ..strokeWidth = 2.6
+      ..strokeCap = StrokeCap.round;
+    for (var x = 19.0; x < 66; x += 7) {
+      c.drawLine(
+        Offset(x, glassBottom - 17),
+        Offset(x, glassBottom - 6),
+        fence,
+      );
+    }
     c.drawLine(
-      const Offset(21, 24),
-      const Offset(29, 36),
+      Offset(14, glassBottom - 12),
+      Offset(66, glassBottom - 12),
+      fence..strokeWidth = 1.6,
+    );
+    for (var i = 0; i < 5; i++) {
+      c.drawCircle(
+        Offset(20 + i * 10.0, glassBottom - 4 - (i % 2) * 2),
+        2.1,
+        Paint()
+          ..color = light.tint(
+            i.isEven ? const Color(0xfff2a0b4) : const Color(0xffffd977),
+            const Color(0xff9a88a8),
+          ),
+      );
+    }
+    c.drawLine(
+      const Offset(23, 42),
+      const Offset(32, 30),
       Paint()
-        ..color = Colors.white.withValues(alpha: .22)
-        ..strokeWidth = 2
+        ..color = Colors.white.withValues(alpha: .3)
+        ..strokeWidth = 2.4
         ..strokeCap = StrokeCap.round,
     );
     c.restore();
 
-    // Window muntin bars.
-    c.drawLine(
-      const Offset(40, 20),
-      const Offset(40, 68),
-      Paint()
-        ..color = const Color(0xffe9dec2)
-        ..strokeWidth = 2.6,
-    );
-    c.drawLine(
-      const Offset(15, 44),
-      const Offset(65, 44),
-      Paint()
-        ..color = const Color(0xffe9dec2)
-        ..strokeWidth = 2.6,
-    );
-    c.drawRRect(
-      glass,
-      Paint()
-        ..color = trimDark.withValues(alpha: .55)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.3,
-    );
+    // Slim bars in the same wood as the window.
+    final bar = Paint()
+      ..color = Color.lerp(leafTop, Colors.white, .28)!
+      ..strokeWidth = 2.2;
+    c.drawLine(const Offset(40, 19), Offset(40, glassBottom), bar);
+    final crossY = 19 + (glassBottom - 19) * .5;
+    c.drawLine(Offset(16, crossY), Offset(64, crossY), bar);
 
-    // Lower wooden recessed panel + brass handle.
+    // Lower panel with a cat flap.
+    final panel = Rect.fromLTRB(16, glassBottom + 9, 64, h - 12);
     c.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(16, 77, 48, 28),
-        const Radius.circular(4),
-      ),
-      Paint()..color = leafBottom.withValues(alpha: .85),
+      rounded(panel, 4),
+      Paint()..color = const Color(0xff1c2a24).withValues(alpha: .13),
     );
     c.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(19, 80, 42, 22),
-        const Radius.circular(3),
-      ),
+      rounded(panel, 4),
       Paint()
-        ..color = Colors.white.withValues(alpha: .08)
+        ..color = Colors.white.withValues(alpha: .2)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1,
     );
-    c.drawCircle(
-      const Offset(64, 74),
-      3.8,
-      Paint()..color = const Color(0xfff6d489),
+    final flapHeight = math.min(32.0, panel.height - 8);
+    if (flapHeight > 16) {
+      final flap = Rect.fromLTWH(
+        27,
+        panel.bottom - flapHeight - 3,
+        26,
+        flapHeight,
+      );
+      c.drawRRect(arch(flap.inflate(2)), Paint()..color = woodDark);
+      c.drawRRect(
+        arch(flap),
+        Paint()..color = Color.lerp(leafBottom, Colors.white, .2)!,
+      );
+      final paw = Paint()..color = Colors.white.withValues(alpha: .65);
+      final at = flap.center + const Offset(0, 2);
+      c.drawOval(
+        Rect.fromCenter(center: at + const Offset(0, 3), width: 9, height: 7),
+        paw,
+      );
+      for (final (x, y) in const [(-5.0, -1.0), (-1.8, -4.5), (1.8, -4.5), (5.0, -1.0)]) {
+        c.drawCircle(at + Offset(x, y), 1.6, paw);
+      }
+    }
+
+    // Brass handle.
+    final knob = Offset(67, glassBottom + 5);
+    c.drawRRect(
+      rounded(Rect.fromCenter(center: knob, width: 5, height: 17), 2.5),
+      Paint()..color = const Color(0xffc99a48),
     );
+    c.drawCircle(knob, 3.3, Paint()..color = const Color(0xfff6d489));
     c.drawCircle(
-      const Offset(63.2, 73.2),
-      1.2,
-      Paint()..color = Colors.white.withValues(alpha: .55),
+      knob - const Offset(.9, .9),
+      1,
+      Paint()..color = Colors.white.withValues(alpha: .7),
     );
+    c.restore();
 
     // The threshold meets the wall/floor seam instead of floating above it.
-    c.drawRect(
-      const Rect.fromLTWH(0, 115, 80, 5),
-      Paint()..color = trimDark,
-    );
-    c.drawLine(
-      const Offset(3, 116),
-      const Offset(77, 116),
-      Paint()
-        ..color = const Color(0xfff1d2a1).withValues(alpha: .7 + .3 * light.daylight)
-        ..strokeWidth = 1.5,
-    );
-    c.drawLine(
-      const Offset(0, 120),
-      const Offset(80, 120),
-      Paint()
-        ..color = const Color(0x55312424)
-        ..strokeWidth = 2,
-    );
+    c.drawRect(Rect.fromLTWH(3, h - 3, 74, 3), Paint()..color = woodDark);
     c.restore();
   }
 
@@ -294,7 +347,9 @@ class PatioDoorPainter extends CustomPainter {
       old.light != light ||
       old.conditions != conditions ||
       old.phase != phase ||
-      old.cloudPhase != cloudPhase;
+      old.cloudPhase != cloudPhase ||
+      old.accent != accent ||
+      old.ajar != ajar;
 }
 
 class PatioBackdrop extends CustomPainter {

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 class BomberConfig {
-  static const columns = 13, rows = 15;
+  static const columns = 11, rows = 13;
   static const speed = 2.6, radius = .22;
   static const fuse = 2800,
       fire = 650,
@@ -83,13 +83,15 @@ extension KittenPowerLook on KittenPower {
     'Patita de la suerte',
     'La tortita',
   ][index];
-  IconData get glyph => [
-    Icons.sports_baseball_rounded,
-    Icons.inventory_2_rounded,
-    Icons.set_meal_rounded,
-    Icons.all_inbox_rounded,
-    Icons.pets_rounded,
-    Icons.cake_rounded,
+
+  /// What floats over the cat when it picks one up.
+  String get gain => [
+    '+1 alcance',
+    '+1 bomba',
+    '¡Más rápido!',
+    '¡A través!',
+    '¡Protegido!',
+    '¡Escudo!',
   ][index];
   String get effect => [
     '+1 alcance',

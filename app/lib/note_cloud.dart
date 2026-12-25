@@ -4,7 +4,13 @@ import 'backend.dart';
 abstract interface class NoteCloud {
   String? get userId;
   String newId();
-  Stream<List<Map<String, dynamic>>> watch(String spaceId);
+
+  /// [hasImage] says which photos this phone already keeps, so they are not
+  /// downloaded again.
+  Stream<List<Map<String, dynamic>>> watch(
+    String spaceId, {
+    bool Function(String mediaPath)? hasImage,
+  });
   Future<void> put(String spaceId, String id, Map<String, dynamic> note);
   Future<void> startPresence(String spaceId);
 }
@@ -15,8 +21,10 @@ class FirebaseNoteCloud implements NoteCloud {
   @override
   String newId() => Backend.newNoteId();
   @override
-  Stream<List<Map<String, dynamic>>> watch(String spaceId) =>
-      Backend.notes(spaceId);
+  Stream<List<Map<String, dynamic>>> watch(
+    String spaceId, {
+    bool Function(String mediaPath)? hasImage,
+  }) => Backend.notes(spaceId, hasImage: hasImage);
   @override
   Future<void> put(String spaceId, String id, Map<String, dynamic> note) =>
       Backend.putNote(spaceId, id, note);

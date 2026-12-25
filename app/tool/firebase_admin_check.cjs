@@ -10,8 +10,11 @@ async function main() {
     const info=await (await fetch(url,{headers})).json();
     console.log('Storage CORS',JSON.stringify(info.cors || []));
     if (process.argv.includes('--fix-cors')) {
-      const rule={origin:['http://127.0.0.1:7360','http://localhost:7360','https://cumplemes.web.app','https://cumplemes.firebaseapp.com'],method:['GET','HEAD'],responseHeader:['Content-Type','Content-Length'],maxAgeSeconds:3600};
-      const response=await fetch(url,{method:'PATCH',headers,body:JSON.stringify({cors:[...(info.cors||[]),rule]})});
+      const origins=['http://127.0.0.1:7360','http://localhost:7360','https://cumplemes.web.app','https://cumplemes.firebaseapp.com','https://renatolv.github.io'];
+      const current=Array.isArray(info.cors)?info.cors:[];
+      const others=current.filter(c=>!(Array.isArray(c.origin)&&c.origin.some(o=>origins.includes(o))));
+      const rule={origin:origins,method:['GET','HEAD'],responseHeader:['Content-Type','Content-Length'],maxAgeSeconds:3600};
+      const response=await fetch(url,{method:'PATCH',headers,body:JSON.stringify({cors:[...others,rule]})});
       if(!response.ok) throw Error('No se pudo actualizar CORS: '+response.status);
       console.log('Storage CORS updated for app origins.');
     }

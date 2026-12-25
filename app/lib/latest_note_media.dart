@@ -4,9 +4,15 @@ typedef NoteRows = List<Map<String, dynamic>>;
 
 /// Show new geometry immediately; a slow image from an older snapshot must not
 /// replay old positions/sizes after a newer write has been acknowledged.
+/// `emit` delivers photos as they arrive; returning the same rows adds nothing.
 Stream<NoteRows> latestNoteMedia(
   Stream<NoteRows> source,
-  Future<NoteRows> Function(NoteRows rows, bool Function() isCurrent) hydrate,
+  Future<NoteRows> Function(
+    NoteRows rows,
+    bool Function() isCurrent,
+    void Function(NoteRows partial) emit,
+  )
+  hydrate,
 ) => Stream<NoteRows>.multi((out) {
   var generation = 0;
   var closed = false;
@@ -19,8 +25,13 @@ Stream<NoteRows> latestNoteMedia(
           final loaded = await hydrate(
             rows,
             () => !closed && current == generation,
+            (partial) {
+              if (!closed && current == generation) out.add(partial);
+            },
           );
-          if (!closed && current == generation) out.add(loaded);
+          if (!closed && current == generation && !identical(loaded, rows)) {
+            out.add(loaded);
+          }
         } catch (error, stack) {
           if (!closed && current == generation) out.addError(error, stack);
         }

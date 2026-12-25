@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'backend.dart';
@@ -7,11 +8,11 @@ class BlocPeople {
       Backend.db.collection('user_directory');
   static CollectionReference<Map<String, dynamic>> get requests =>
       Backend.db.collection('bloc_requests');
-  static Stream<QuerySnapshot<Map<String, dynamic>>> people(String prefix) {
+  static Future<QuerySnapshot<Map<String, dynamic>>> people(String prefix) {
     var query = directory.orderBy('nameKey');
     final key = prefix.toLowerCase().trim();
     if (key.isNotEmpty) query = query.startAt([key]).endAt(['$key\uf8ff']);
-    return query.limit(30).snapshots();
+    return query.limit(30).get();
   }
 
   static Future<void> request(String target) async {
@@ -73,6 +74,82 @@ class BlocPeople {
       'updatedAt': FieldValue.serverTimestamp(),
     });
   }
+}
+
+/// Busca jugadores una vez por texto, tras una pausa al escribir. Conserva la
+/// lista anterior mientras llega la nueva y no repite la consulta al redibujar.
+class PeopleSearch extends StatefulWidget {
+  const PeopleSearch({
+    super.key,
+    required this.query,
+    required this.builder,
+    this.search = BlocPeople.people,
+  });
+  final String query;
+  final Future<QuerySnapshot<Map<String, dynamic>>> Function(String) search;
+  final AsyncWidgetBuilder<QuerySnapshot<Map<String, dynamic>>> builder;
+
+  @override
+  State<PeopleSearch> createState() => _PeopleSearchState();
+}
+
+class _PeopleSearchState extends State<PeopleSearch> {
+  Timer? _pause, _limit;
+  int _request = 0;
+  AsyncSnapshot<QuerySnapshot<Map<String, dynamic>>> _result =
+      const AsyncSnapshot.waiting();
+
+  static String _key(String text) => text.toLowerCase().trim();
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(PeopleSearch old) {
+    super.didUpdateWidget(old);
+    if (_key(old.query) == _key(widget.query)) return;
+    _pause?.cancel();
+    _pause = Timer(const Duration(milliseconds: 300), _load);
+  }
+
+  Future<void> _load() async {
+    final request = ++_request;
+    void show(AsyncSnapshot<QuerySnapshot<Map<String, dynamic>>> next) {
+      if (!mounted || request != _request) return;
+      _limit?.cancel();
+      setState(() => _result = next);
+    }
+
+    _limit?.cancel();
+    _limit = Timer(
+      const Duration(seconds: 12),
+      () => show(
+        AsyncSnapshot.withError(
+          ConnectionState.done,
+          TimeoutException('Búsqueda sin respuesta'),
+        ),
+      ),
+    );
+    try {
+      final people = await widget.search(widget.query);
+      show(AsyncSnapshot.withData(ConnectionState.done, people));
+    } catch (error) {
+      show(AsyncSnapshot.withError(ConnectionState.done, error));
+    }
+  }
+
+  @override
+  void dispose() {
+    _pause?.cancel();
+    _limit?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _result);
 }
 
 class BlocPeopleSheet extends StatefulWidget {
@@ -173,8 +250,8 @@ class _BlocPeopleSheetState extends State<BlocPeopleSheet> {
                         ),
                       ),
                       Expanded(
-                        child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                          stream: BlocPeople.people(search),
+                        child: PeopleSearch(
+                          query: search,
                           builder: (context, s) {
                             if (s.hasError) {
                               return const Center(

@@ -184,7 +184,10 @@ class HouseTimeBadge extends StatelessWidget {
 /// A gentle lamp halo behind the cats keeps night scenes legible.
 class HouseLampPainter extends CustomPainter {
   final HouseLight light;
-  const HouseLampPainter(this.light);
+
+  /// The wall fixture; rooms with a picture there keep only its glow.
+  final bool fixture;
+  const HouseLampPainter(this.light, {this.fixture = true});
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width * .5, size.height * .35);
@@ -203,6 +206,7 @@ class HouseLampPainter extends CustomPainter {
           ],
         ).createShader(halo),
     );
+    if (!fixture) return;
     final p = Paint()
       ..color = light.tint(const Color(0xffb48e69), const Color(0xffedcba0));
     canvas.drawRRect(
@@ -225,5 +229,6 @@ class HouseLampPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant HouseLampPainter old) => old.light != light;
+  bool shouldRepaint(covariant HouseLampPainter old) =>
+      old.light != light || old.fixture != fixture;
 }

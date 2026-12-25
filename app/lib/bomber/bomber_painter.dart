@@ -1,479 +1,605 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import '../cat_character.dart';
+
+import '../cat_care.dart';
+import 'bomber_art.dart';
+import 'bomber_cats.dart';
 import 'bomber_config.dart';
 import 'bomber_simulation.dart';
 
-class BomberKittenPainter extends CustomPainter {
-  const BomberKittenPainter(
-    this.cat, {
-    this.phase = 0,
-    this.outfit = const CatOutfit(),
-  });
-  final BomberCat cat;
-  final double phase;
-  final CatOutfit outfit;
+const bomberRivalColor = Color(0xffff8a75);
+
+/// The arena only changes when a crate breaks, so it is recorded once: the
+/// floor in one picture and each row of blocks in another, to put cats between.
+class _ArenaCache {
+  Object? board;
+  double cell = 0;
+  ui.Picture? floor;
+  List<ui.Picture> rows = const [];
+  Set<String> walls = {};
+
+  void prepare(BomberSimulation sim, int map, double size) {
+    final ref = sim.state['board'];
+    if (identical(ref, board) && size == cell) return;
+    if (size != cell || floor == null || !setEquals(walls, sim.walls)) {
+      floor?.dispose();
+      floor = _record((c) {
+        for (var y = 0; y < sim.rows; y++) {
+          for (var x = 0; x < sim.columns; x++) {
+            _tile(c, x, y, size, () {
+              paintFloor(c, map, x, y, bomberHash(7, x, y) % 1000);
+            });
+          }
+        }
+      });
+    }
+    for (final row in rows) {
+      row.dispose();
+    }
+    rows = [
+      for (var y = 0; y < sim.rows; y++)
+        _record((c) {
+          for (var x = 0; x < sim.columns; x++) {
+            final k = cellKey(x, y), seed = bomberHash(7, x, y) % 1000;
+            if (sim.walls.contains(k)) {
+              final border =
+                  x == 0 || y == 0 || x == sim.columns - 1 || y == sim.rows - 1;
+              _tile(
+                c,
+                x,
+                y,
+                size,
+                () => paintWall(c, map, seed, border: border),
+              );
+            } else if (sim.crates.contains(k)) {
+              _tile(c, x, y, size, () => paintCrate(c, map, seed));
+            }
+          }
+        }),
+    ];
+    board = ref;
+    cell = size;
+    walls = sim.walls;
+  }
+
+  static ui.Picture _record(void Function(Canvas) draw) {
+    final recorder = ui.PictureRecorder();
+    draw(Canvas(recorder));
+    return recorder.endRecording();
+  }
+}
+
+void _tile(Canvas c, num x, num y, double cell, void Function() draw) {
+  c.save();
+  c.translate(x * cell, y * cell);
+  c.scale(cell / 100);
+  draw();
+  c.restore();
+}
+
+class BomberBoardPainter extends CustomPainter {
+  BomberBoardPainter(this.sim, {this.reducedMotion = false})
+    : super(repaint: sim);
+  final BomberSimulation sim;
+  final bool reducedMotion;
+
+  static final _caches = Expando<_ArenaCache>();
+  static const _flames = [
+    Color(0xffff7a2f),
+    Color(0xff8a6bff),
+    Color(0xffff5c8f),
+    Color(0xffff9a1f),
+  ];
+
+  Offset _at(dynamic v) =>
+      Offset(valueNum(objectMap(v)['x']), valueNum(objectMap(v)['y']));
+
   @override
   void paint(Canvas c, Size size) {
-    if (cat == BomberCat.maru || cat == BomberCat.lady) {
-      (cat == BomberCat.maru
-              ? MaruPainter(phase: phase, outfit: outfit)
-              : LadyPainter(phase: phase, outfit: outfit))
-          .paint(c, size);
-      return;
-    }
+    if (sim.state.isEmpty) return;
+    final cell = size.width / sim.columns,
+        map = valueNum(sim.board['mapId']).toInt().clamp(0, 3),
+        arena = bomberArenas[map],
+        cache = _caches[sim] ??= _ArenaCache();
+    cache.prepare(sim, map, cell);
     c.save();
-    c.scale(size.width / 100, size.height / 100);
-    final fur = cat == BomberCat.milo
-            ? const Color(0xffe7a552)
-            : const Color(0xffe3e9ef),
-        ink = Paint()..color = const Color(0xff384456),
-        body = Paint()..color = fur;
-    c.drawOval(
-      Rect.fromCenter(center: const Offset(53, 73), width: 53, height: 42),
-      body,
-    );
-    c.drawArc(
-      const Rect.fromLTWH(62, 52, 29, 36),
-      -.2,
-      2.7,
-      false,
-      Paint()
-        ..color = fur
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 10
-        ..strokeCap = StrokeCap.round,
-    );
-    final ears = Path()
-      ..moveTo(22, 45)
-      ..lineTo(22, 11)
-      ..lineTo(44, 30)
-      ..moveTo(58, 30)
-      ..lineTo(80, 11)
-      ..lineTo(78, 46);
-    c.drawPath(ears, body);
-    c.drawPath(
-      Path()
-        ..moveTo(27, 33)
-        ..lineTo(27, 19)
-        ..lineTo(40, 32)
-        ..moveTo(62, 32)
-        ..lineTo(75, 19)
-        ..lineTo(74, 34),
-      Paint()..color = const Color(0xffde98ab),
-    );
-    c.drawOval(const Rect.fromLTWH(20, 27, 61, 50), body);
-    if (cat == BomberCat.milo) {
-      final stripe = Paint()
-        ..color = const Color(0xffae6b38)
-        ..strokeWidth = 3
-        ..strokeCap = StrokeCap.round;
-      for (final x in [41.0, 51.0, 61.0]) {
-        c.drawLine(Offset(x, 30), Offset(x - 2, 39), stripe);
+    c.clipRect(Offset.zero & size);
+    final fires = [
+      for (final v in sim.events.values)
+        if (valueNum(objectMap(v)['until']) > sim.now) objectMap(v),
+    ];
+    if (!reducedMotion) {
+      for (final e in fires) {
+        final age = sim.now - valueNum(e['at']);
+        if (age >= 0 && age < 170) {
+          final force = cell * .07 * (1 - age / 170);
+          c.translate(math.sin(age * .11) * force, math.cos(age * .15) * force);
+          break;
+        }
       }
     }
-    for (final x in [37.0, 65.0]) {
-      c.drawOval(
-        Rect.fromCenter(center: Offset(x, 50), width: 16, height: 21),
-        Paint()
-          ..color = cat == BomberCat.milo
-              ? const Color(0xff6c9567)
-              : const Color(0xff78b9d2),
-      );
-      c.drawOval(
-        Rect.fromCenter(center: Offset(x, 51), width: 6, height: 17),
-        ink,
-      );
-      c.drawCircle(Offset(x - 3, 45), 3, Paint()..color = Colors.white);
+    c.drawPicture(cache.floor!);
+    _danger(c, cell);
+    _coins(c, cell);
+    _powers(c, cell, arena);
+    _debris(c, cell, arena);
+
+    final cats = sim.positions.entries.toList()
+      ..sort((a, b) => a.value.dy.compareTo(b.value.dy));
+    final bombs = sim.bombs.values.toList();
+    for (var y = 0; y < sim.rows; y++) {
+      c.drawPicture(cache.rows[y]);
+      for (final b in bombs) {
+        if (_at(b).dy.toInt() == y) _bomb(c, cell, objectMap(b), arena);
+      }
+      for (final cat in cats) {
+        if (cat.value.dy.floor() == y && sim.alive(cat.key)) {
+          _cat(c, cell, cat.key, cat.value, arena);
+        }
+      }
     }
-    c.drawOval(
-      const Rect.fromLTWH(43, 61, 14, 7),
-      Paint()..color = const Color(0xffdc88a1),
+    for (final e in fires) {
+      _fire(c, cell, e, _flames[map]);
+    }
+    for (final fall in sim.deaths.entries) {
+      _fallen(c, cell, fall.key, fall.value);
+    }
+    _pickup(c, cell);
+    c.restore();
+  }
+
+  /// Tiles a lit bomb will reach: tint plus corner marks, not colour alone.
+  void _danger(Canvas c, double cell) {
+    final soonest = <String, double>{};
+    for (final v in sim.bombs.values) {
+      final b = objectMap(v), left = valueNum(b['explodeAt']) - sim.now;
+      for (final k in sim.blast(
+        valueNum(b['x']).toInt(),
+        valueNum(b['y']).toInt(),
+        valueNum(b['range']).toInt(),
+      )) {
+        soonest[k] = math.min(soonest[k] ?? double.infinity, left);
+      }
+    }
+    for (final MapEntry(key: k, value: left) in soonest.entries) {
+      if (sim.crates.contains(k)) continue;
+      final near = 1 - (left / BomberConfig.fuse).clamp(0.0, 1.0),
+          alpha = .16 + near * .34;
+      final xy = k.split('_').map(int.parse).toList(),
+          r = Rect.fromLTWH(
+            xy[0] * cell,
+            xy[1] * cell,
+            cell,
+            cell,
+          ).deflate(cell * .07),
+          corner = cell * (.16 + near * .12);
+      c.drawRect(
+        r,
+        Paint()..color = const Color(0xffff4b3e).withValues(alpha: alpha),
+      );
+      final marks = Path();
+      for (final (p, dx, dy) in [
+        (r.topLeft, 1.0, 1.0),
+        (r.topRight, -1.0, 1.0),
+        (r.bottomLeft, 1.0, -1.0),
+        (r.bottomRight, -1.0, -1.0),
+      ]) {
+        marks
+          ..moveTo(p.dx + dx * corner, p.dy)
+          ..lineTo(p.dx, p.dy)
+          ..lineTo(p.dx, p.dy + dy * corner);
+      }
+      c.drawPath(
+        marks,
+        Paint()
+          ..color = const Color(0xfffff1d6).withValues(alpha: .45 + near * .5)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = cell * .05,
+      );
+    }
+  }
+
+  void _coins(Canvas c, double cell) {
+    for (final k in sim.coinCells) {
+      final xy = k.split('_').map(int.parse).toList(),
+          spin = reducedMotion
+              ? 1.0
+              : math.cos(sim.now / 420 + xy[0] + xy[1] * .7).abs() * .75 + .25;
+      _tile(c, xy[0], xy[1], cell, () {
+        c.drawOval(
+          const Rect.fromLTWH(28, 76, 44, 12),
+          Paint()..color = Colors.black.withValues(alpha: .22),
+        );
+        c.translate(50, 50);
+        c.scale(spin, 1);
+        c.drawCircle(Offset.zero, 27, Paint()..color = const Color(0xffa9681a));
+        c.drawCircle(
+          const Offset(0, -2),
+          24,
+          Paint()..color = const Color(0xffffcf4a),
+        );
+        paintPaw(c, const Offset(0, -2), 13, const Color(0xffb97716));
+      });
+    }
+  }
+
+  void _powers(Canvas c, double cell, BomberArena arena) {
+    for (final item in sim.powers.values) {
+      final v = objectMap(item), at = _at(item);
+      final power = KittenPower.values
+          .where((p) => p.name == v['type'])
+          .firstOrNull;
+      if (power == null) continue;
+      final since = sim.now - valueNum(v['availableAt']),
+          pop = reducedMotion
+              ? 1.0
+              : Curves.easeOutBack.transform(
+                  ((since + 200) / 420).clamp(0.0, 1.0),
+                ),
+          float = reducedMotion ? 0.0 : math.sin(sim.now / 300 + at.dx) * 4;
+      _tile(c, at.dx, at.dy, cell, () {
+        final glow = Paint()
+          ..shader = RadialGradient(
+            colors: [
+              power.color.withValues(alpha: .75),
+              power.color.withValues(alpha: 0),
+            ],
+          ).createShader(const Rect.fromLTWH(0, 0, 100, 100));
+        c.drawCircle(const Offset(50, 50), 50, glow);
+        c.drawOval(
+          const Rect.fromLTWH(14, 66, 72, 26),
+          Paint()..color = const Color(0xff2a2430),
+        );
+        c.drawOval(
+          const Rect.fromLTWH(18, 64, 64, 22),
+          Paint()..color = power.color,
+        );
+        c.translate(50, 44 + float);
+        c.scale(.72 * pop);
+        c.translate(-50, -50);
+        paintPowerIcon(c, power);
+      });
+    }
+  }
+
+  void _debris(Canvas c, double cell, BomberArena arena) {
+    if (reducedMotion) return;
+    for (final MapEntry(key: k, value: at) in sim.brokenCrates.entries) {
+      final t = (sim.now - at) / 520;
+      if (t < 0 || t >= 1) continue;
+      final xy = k.split('_').map(int.parse).toList();
+      _tile(c, xy[0], xy[1], cell, () {
+        for (var i = 0; i < 8; i++) {
+          final a = i * math.pi / 4 + xy[0], reach = 20 + t * 62;
+          c.save();
+          c.translate(
+            50 + math.cos(a) * reach,
+            50 + math.sin(a) * reach * .8 - math.sin(t * math.pi) * 34,
+          );
+          c.rotate(t * 7 + i);
+          c.drawRRect(
+            RRect.fromRectAndRadius(
+              Rect.fromCenter(
+                center: Offset.zero,
+                width: 22 * (1 - t * .6),
+                height: 14 * (1 - t * .6),
+              ),
+              const Radius.circular(3),
+            ),
+            Paint()
+              ..color = (i.isEven ? arena.crate : arena.accent).withValues(
+                alpha: 1 - t * t,
+              ),
+          );
+          c.restore();
+        }
+      });
+    }
+  }
+
+  void _bomb(Canvas c, double cell, Map<String, dynamic> b, BomberArena arena) {
+    final born = (sim.now - valueNum(b['createdAt'])) / 180,
+        drop = reducedMotion
+            ? 1.0
+            : Curves.easeOutBack.transform(born.clamp(0.0, 1.0));
+    _tile(c, valueNum(b['x']), valueNum(b['y']), cell, () {
+      c.drawOval(
+        const Rect.fromLTWH(16, 78, 68, 20),
+        Paint()..color = Colors.black.withValues(alpha: .3),
+      );
+      c.translate(50, 56);
+      c.scale(.92 * drop);
+      c.translate(-50, -56);
+      paintBomb(
+        c,
+        collar: b['owner'] == sim.localId ? arena.accent : bomberRivalColor,
+        left: ((valueNum(b['explodeAt']) - sim.now) / BomberConfig.fuse).clamp(
+          0.0,
+          1.0,
+        ),
+        time: reducedMotion ? 0 : sim.now / 1000 % 1000,
+      );
+    });
+  }
+
+  void _fire(Canvas c, double cell, Map<String, dynamic> e, Color flame) {
+    final cells = (e['cells'] as List? ?? []).cast<String>(),
+        all = cells.toSet();
+    if (cells.isEmpty) return;
+    final t = ((sim.now - valueNum(e['at'])) / BomberConfig.fire).clamp(
+      0.0,
+      1.0,
     );
-    c.drawPath(
-      Path()
-        ..moveTo(50, 67)
-        ..lineTo(50, 72)
-        ..moveTo(43, 73)
-        ..quadraticBezierTo(50, 77, 57, 73),
-      ink
+    // Full width while it hurts; it only thins out in the last instants.
+    final grow = reducedMotion ? 1.0 : math.min(1.0, t * 7),
+        thick = grow * (t < .75 ? 1 : 1 - (t - .75) * 1.6),
+        origin = cells.first.split('_').map(int.parse).toList();
+    for (final (width, color) in [
+      (.92, flame),
+      (.64, const Color(0xffffc93d)),
+      (.32, const Color(0xfffffbe6)),
+    ]) {
+      final paint = Paint()
+        ..color = color
+        ..strokeWidth = cell * width * thick
+        ..strokeCap = StrokeCap.round;
+      for (final k in cells) {
+        final xy = k.split('_').map(int.parse).toList(),
+            at = Offset((xy[0] + .5) * cell, (xy[1] + .5) * cell),
+            dx = (origin[0] - xy[0]).sign,
+            dy = (origin[1] - xy[1]).sign;
+        final wave = reducedMotion
+            ? 0.0
+            : math.sin(sim.now / 38 + xy[0] * 2 + xy[1]) * cell * .05;
+        c.drawCircle(at, cell * width * thick * .5 + wave, paint);
+        if (all.contains(cellKey(xy[0] + dx, xy[1] + dy))) {
+          c.drawLine(at, at + Offset(dx * cell, dy * cell), paint);
+        }
+      }
+    }
+    if (reducedMotion) return;
+    final centre = Offset((origin[0] + .5) * cell, (origin[1] + .5) * cell);
+    c.drawCircle(
+      centre,
+      cell * (.4 + t * 1.6),
+      Paint()
+        ..color = Colors.white.withValues(alpha: (1 - t) * .7)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2,
+        ..strokeWidth = cell * .14 * (1 - t),
     );
-    c.drawOval(const Rect.fromLTWH(29, 83, 21, 11), body);
-    c.drawOval(const Rect.fromLTWH(57, 83, 21, 11), body);
-    final whisker = Paint()
-      ..color = Colors.white
-      ..strokeWidth = 1.5;
-    for (final y in [59.0, 65.0]) {
-      c.drawLine(Offset(12, y - 4), Offset(34, y), whisker);
-      c.drawLine(Offset(68, y), Offset(91, y - 3), whisker);
+    for (var i = 0; i < 7; i++) {
+      final a = i * math.pi * 2 / 7 + origin[0],
+          at =
+              centre +
+              Offset(math.cos(a), math.sin(a) - t * .4) * cell * (.5 + t * 1.5);
+      paintPaw(
+        c,
+        at,
+        cell * .15 * (1 - t * .5),
+        Colors.white.withValues(alpha: 1 - t),
+      );
+    }
+  }
+
+  BomberCat _kind(String uid) =>
+      BomberCat.values
+          .where((v) => v.name == objectMap(sim.members[uid])['cat'])
+          .firstOrNull ??
+      BomberCat.maru;
+
+  bool _inDanger(Offset at) {
+    final k = cellKey(at.dx.floor(), at.dy.floor());
+    return sim.bombs.values.any((v) {
+      final b = objectMap(v);
+      return sim
+          .blast(
+            valueNum(b['x']).toInt(),
+            valueNum(b['y']).toInt(),
+            valueNum(b['range']).toInt(),
+          )
+          .contains(k);
+    });
+  }
+
+  void _cat(Canvas c, double cell, String uid, Offset at, BomberArena arena) {
+    final p = sim.stats(uid),
+        mine = uid == sim.localId,
+        ring = mine ? arena.accent : bomberRivalColor,
+        time = reducedMotion ? 1.0 : sim.now / 1000 % 1000,
+        walking = (sim.velocities[uid]?.distance ?? 0) > .15,
+        won = objectMap(sim.state['result'])['winner'] == uid;
+    void timed(String key, void Function(double left) draw) {
+      final left = valueNum(p[key]) - sim.now;
+      if (left > 0 && (left > 900 || sim.now % 220 < 140)) draw(left);
+    }
+
+    c.save();
+    c.translate(at.dx * cell, at.dy * cell);
+    c.scale(cell / 100);
+    final feet = Rect.fromCenter(
+      center: const Offset(0, 22),
+      width: 86,
+      height: 34,
+    );
+    c.drawOval(feet, Paint()..color = Colors.black.withValues(alpha: .3));
+    c.drawOval(
+      feet,
+      Paint()
+        ..color = ring
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 7,
+    );
+    if (valueNum(p['speed'], 1) > 1.1 && walking && !reducedMotion) {
+      final d = sim.facing[uid] ?? Offset.zero;
+      for (var i = 1; i < 4; i++) {
+        c.drawCircle(
+          Offset(0, 24) - d * (26.0 + i * 15),
+          13.0 - i * 3,
+          Paint()..color = Colors.white.withValues(alpha: .5 - i * .12),
+        );
+      }
+    }
+    final ghost = valueNum(p['boxUntil']) > sim.now;
+    if (ghost) {
+      c.saveLayer(null, Paint()..color = Colors.white.withValues(alpha: .62));
+    }
+    c.save();
+    c.translate(-64, -91);
+    c.scale(1.28);
+    if (won && !reducedMotion) c.translate(0, -math.sin(time * 9).abs() * 14);
+    paintBomberCat(
+      c,
+      _kind(uid),
+      outfit: CatOutfit.fromJson(objectMap(sim.members[uid])['outfit']),
+      facing: won ? const Offset(0, 1) : sim.facing[uid] ?? const Offset(0, 1),
+      stride: sim.strides[uid] ?? 0,
+      walking: walking,
+      time: time,
+      mood: won
+          ? CatMood.happy
+          : valueNum(p['stunUntil']) > sim.now
+          ? CatMood.dizzy
+          : _inDanger(at)
+          ? CatMood.scared
+          : CatMood.calm,
+    );
+    c.restore();
+    if (ghost) c.restore();
+    timed('shieldUntil', (_) {
+      final bubble = Rect.fromCircle(center: const Offset(0, -28), radius: 64);
+      c.drawOval(
+        bubble,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              const Color(0x00c79bff),
+              KittenPower.cake.color.withValues(alpha: .55),
+            ],
+            stops: const [.6, 1],
+          ).createShader(bubble),
+      );
+      c.drawOval(
+        bubble,
+        Paint()
+          ..color = Colors.white
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 5,
+      );
+    });
+    timed('boxUntil', (_) {
+      c.save();
+      c.translate(26, -128);
+      c.scale(.42);
+      paintPowerIcon(c, KittenPower.box);
+      c.restore();
+    });
+    timed('immuneUntil', (_) {
+      c.drawCircle(
+        const Offset(0, -28),
+        62,
+        Paint()
+          ..color = Colors.white.withValues(alpha: .8)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 6,
+      );
+    });
+    if (p['paw'] == true) {
+      c.save();
+      c.translate(-62, -128);
+      c.scale(.42);
+      paintPowerIcon(c, KittenPower.paw);
+      c.restore();
+    }
+    if (mine && sim.now - valueNum(sim.state['startsAt']) < 3500) {
+      final bob = reducedMotion ? 0.0 : math.sin(sim.now / 160) * 8;
+      final arrow = Path()
+        ..moveTo(-18, -142 + bob)
+        ..lineTo(18, -142 + bob)
+        ..lineTo(0, -116 + bob)
+        ..close();
+      c.drawPath(arrow, Paint()..color = ring);
+      c.drawPath(
+        arrow,
+        Paint()
+          ..color = const Color(0xff2a2430)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 5,
+      );
     }
     c.restore();
   }
 
-  @override
-  bool shouldRepaint(BomberKittenPainter old) =>
-      cat != old.cat || outfit != old.outfit || phase != old.phase;
-}
-
-class BomberBombSymbol extends CustomPainter {
-  const BomberBombSymbol();
-  @override
-  void paint(Canvas c, Size s) {
-    final d = s.shortestSide, center = Offset(d * .45, d * .6);
-    c.drawCircle(center, d * .34, Paint()..color = const Color(0xff252e42));
-    c.drawCircle(
-      center - Offset(d * .12, d * .12),
-      d * .075,
-      Paint()..color = Colors.white54,
+  /// The cat spins, then drifts up as a small ghost with a halo.
+  void _fallen(Canvas c, double cell, String uid, ({Offset at, int time}) f) {
+    final t = ((sim.now - f.time) / 1300).clamp(0.0, 1.0);
+    if (t >= 1) return;
+    final rise = reducedMotion ? 0.0 : math.max(0.0, t - .35) * 190;
+    c.save();
+    c.translate(f.at.dx * cell, f.at.dy * cell);
+    c.scale(cell / 100);
+    c.saveLayer(
+      null,
+      Paint()..color = Colors.white.withValues(alpha: 1 - t * t),
     );
-    final fuse = Path()
-      ..moveTo(d * .57, d * .29)
-      ..quadraticBezierTo(d * .63, d * .09, d * .82, d * .14);
-    c.drawPath(
-      fuse,
-      Paint()
-        ..color = const Color(0xff744b31)
-        ..strokeWidth = d * .09
-        ..style = PaintingStyle.stroke,
+    c.translate(0, -28 - rise);
+    if (!reducedMotion) c.rotate(math.sin(math.min(1, t / .35) * math.pi) * .5);
+    if (t > .35) {
+      c.drawOval(
+        const Rect.fromLTWH(-26, -76, 52, 16),
+        Paint()
+          ..color = const Color(0xffffe27a)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 7,
+      );
+    }
+    c.translate(-64, -63);
+    c.scale(1.28);
+    paintBomberCat(
+      c,
+      _kind(uid),
+      outfit: CatOutfit.fromJson(objectMap(sim.members[uid])['outfit']),
+      mood: CatMood.dizzy,
+      time: reducedMotion ? 1 : t * 3,
     );
-    c.drawCircle(
-      Offset(d * .82, d * .14),
-      d * .08,
-      Paint()..color = const Color(0xffff7b3d),
-    );
+    c.restore();
+    c.restore();
   }
 
-  @override
-  bool shouldRepaint(BomberBombSymbol old) => false;
-}
-
-class BomberBoardPainter extends CustomPainter {
-  BomberBoardPainter(this.sim, {this.reducedMotion = false}) : super(repaint: sim);
-  final BomberSimulation sim;
-  final bool reducedMotion;
-  @override
-  void paint(Canvas c, Size size) {
-    if (sim.state.isEmpty) return;
-    final cell = size.width / sim.columns, h = size.height / sim.rows;
-    final arena =
-        bomberArenas[(valueNum(sim.board['mapId']).toInt()).clamp(0, 3)];
-    void text(
-      String value,
-      Offset center,
-      double font, {
-      Color color = Colors.white,
-    }) {
-      final t = TextPainter(
-        text: TextSpan(
-          text: value,
-          style: TextStyle(
-            fontSize: font,
-            color: color,
-            fontWeight: FontWeight.w800,
-          ),
+  void _pickup(Canvas c, double cell) {
+    final t = (sim.now - sim.powerAt) / 1100;
+    final power = KittenPower.values
+        .where((p) => p.name == sim.lastPower)
+        .firstOrNull;
+    if (power == null || t < 0 || t >= 1 || !sim.alive(sim.localId)) return;
+    final label = TextPainter(
+      text: TextSpan(
+        text: power.gain,
+        style: TextStyle(
+          fontFamily: 'Fredoka',
+          fontSize: cell * .5,
+          fontWeight: FontWeight.w700,
+          color: Colors.white,
+          shadows: const [
+            Shadow(color: Color(0xff2a2430), blurRadius: 3),
+            Shadow(color: Color(0xff2a2430), offset: Offset(0, 1.5)),
+          ],
         ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      t.paint(c, center - Offset(t.width / 2, t.height / 2));
-    }
-
-    void block(Rect rect, Color color, {bool crate = false}) {
-      final base = RRect.fromRectAndRadius(
-            rect.deflate(cell * .07),
-            Radius.circular(cell * .12),
-          ),
-          top = base.shift(Offset(0, -h * .16));
-      c.drawRRect(
-        base.shift(Offset(0, h * .08)),
-        Paint()..color = Colors.black.withValues(alpha: .22),
-      );
-      c.drawRRect(base, Paint()..color = Color.lerp(color, Colors.black, .3)!);
-      c.drawRRect(top, Paint()..color = color);
-      c.drawLine(
-        top.outerRect.topLeft + Offset(cell * .12, h * .07),
-        top.outerRect.topRight + Offset(-cell * .12, h * .07),
-        Paint()
-          ..color = Colors.white.withValues(alpha: .27)
-          ..strokeWidth = 2,
-      );
-      if (crate) {
-        final r = top.outerRect.deflate(cell * .16),
-            p = Paint()
-              ..color = Colors.black.withValues(alpha: .19)
-              ..strokeWidth = cell * .06;
-        c.drawLine(r.topLeft, r.bottomRight, p);
-        c.drawLine(r.topRight, r.bottomLeft, p);
-        c.drawCircle(
-          top.outerRect.center,
-          cell * .085,
-          Paint()..color = arena.accent,
-        );
-      }
-    }
-
-    final walls = objectMap(sim.board['walls']),
-        crates = objectMap(sim.board['crates']);
-    for (var y = 0; y < sim.rows; y++) {
-      for (var x = 0; x < sim.columns; x++) {
-        final rect = Rect.fromLTWH(x * cell, y * h, cell, h), k = cellKey(x, y);
-        c.drawRect(
-          rect,
-          Paint()
-            ..color = Color.lerp(
-              arena.floor,
-              Colors.white,
-              (x + y).isEven ? .045 : 0,
-            )!,
-        );
-        c.drawRect(
-          rect.deflate(.5),
-          Paint()
-            ..color = Colors.white.withValues(alpha: .05)
-            ..style = PaintingStyle.stroke,
-        );
-        if (walls.containsKey(k)) {
-          block(rect, arena.wall);
-        } else if (crates.containsKey(k)) {
-          block(rect, arena.crate, crate: true);
-        }
-        if (!walls.containsKey(k) &&
-            !crates.containsKey(k) &&
-            bomberHash(4, x, y) % 17 == 0) {
-          final p = Paint()..color = Colors.white.withValues(alpha: .09),
-              o = rect.center;
-          c.drawOval(
-            Rect.fromCenter(center: o, width: cell * .18, height: h * .13),
-            p,
-          );
-          for (var i = 0; i < 3; i++) {
-            c.drawCircle(
-              o + Offset((i - 1) * cell * .09, -h * .13),
-              cell * .04,
-              p,
-            );
-          }
-        }
-      }
-    }
-    for (final key in sim.coinCells) {
-      final xy = key.split('_').map(int.parse).toList();
-      final center = Offset((xy[0] + .5) * cell, (xy[1] + .5) * h);
-      c.drawCircle(center, cell * .3, Paint()..color = const Color(0xffffcd45));
-      c.drawCircle(
-        center,
-        cell * .24,
-        Paint()
-          ..color = const Color(0xfffff0a1)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2,
-      );
-      final label = TextPainter(
-        text: TextSpan(
-          text: '5',
-          style: TextStyle(
-            color: const Color(0xff714400),
-            fontSize: cell * .38,
-            fontWeight: FontWeight.w900,
-          ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final double width = sim.columns * cell,
+        x = (sim.local.dx * cell - label.width / 2).clamp(
+          2.0,
+          math.max(2.0, width - label.width - 2),
         ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      label.paint(c, center - Offset(label.width / 2, label.height / 2));
-    }
-    for (final item in sim.powers.values) {
-      final v = objectMap(item),
-          center = Offset(
-            (valueNum(v['x']) + .5) * cell,
-            (valueNum(v['y']) + .5) * h,
-          );
-      c.drawCircle(
-        center,
-        cell * .36,
-        Paint()..color = Colors.white.withValues(alpha: .85),
-      );
-      final power = KittenPower.values
-          .where((p) => p.name == v['type'])
-          .firstOrNull;
-      if (power != null) {
-        final icon = TextPainter(
-          text: TextSpan(
-            text: String.fromCharCode(power.glyph.codePoint),
-            style: TextStyle(
-              fontFamily: power.glyph.fontFamily,
-              fontSize: cell * .5,
-              color: arena.background,
-            ),
-          ),
-          textDirection: TextDirection.ltr,
-        )..layout();
-        icon.paint(c, center - Offset(icon.width / 2, icon.height / 2));
-      }
-    }
-    for (final item in sim.bombs.values) {
-      final b = objectMap(item),
-          center = Offset(
-            (valueNum(b['x']) + .5) * cell,
-            (valueNum(b['y']) + .53) * h,
-          ),
-          pulse = 1 + .07 * math.sin(sim.now / 90);
-      c.drawOval(
-        Rect.fromCenter(
-          center: center + Offset(0, h * .17),
-          width: cell * .65,
-          height: h * .22,
-        ),
-        Paint()..color = Colors.black.withValues(alpha: .28),
-      );
-      c.drawCircle(
-        center,
-        cell * .3 * pulse,
-        Paint()
-          ..shader = const RadialGradient(
-            colors: [Color(0xff6b608c), Color(0xff20243f)],
-          ).createShader(Rect.fromCircle(center: center, radius: cell * .3)),
-      );
-      c.drawArc(
-        Rect.fromCenter(
-          center: center - Offset(0, h * .3),
-          width: cell * .23,
-          height: h * .3,
-        ),
-        math.pi,
-        math.pi * .6,
-        false,
-        Paint()
-          ..color = arena.accent
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2,
-      );
-      c.drawCircle(
-        center + Offset(cell * .12, -h * .41),
-        cell * .07,
-        Paint()
-          ..color = Color.lerp(
-            Colors.amber,
-            Colors.white,
-            (pulse - 1).abs() * 10,
-          )!,
-      );
-      if (!reducedMotion) {
-        final phaseOffset = valueNum(b['x']) * .13 + valueNum(b['y']) * .21;
-        final sparks = Paint();
-        final fuse = center + Offset(cell * .12, -h * .41);
-        for (var i = 0; i < 3; i++) {
-          final phase = (sim.now / 460 + i / 3 + phaseOffset) % 1;
-          final drift = math.sin(phase * math.pi + phaseOffset) * cell * .18;
-          sparks.color = (i.isEven ? const Color(0xffffc56f) : arena.accent)
-              .withValues(alpha: math.sin(phase * math.pi) * .62);
-          c.drawCircle(
-            fuse.translate(drift, -h * .44 * phase),
-            cell * (.045 - .025 * phase),
-            sparks,
-          );
-        }
-      }
-      final left = math.max(
-        0,
-        ((valueNum(b['explodeAt']) - sim.now) / 1000).ceil(),
-      );
-      text('$left', center, cell * .26);
-    }
-    for (final item in sim.events.values) {
-      final e = objectMap(item);
-      if (valueNum(e['until']) <= sim.now) continue;
-      final fade = ((valueNum(e['until']) - sim.now) / BomberConfig.fire).clamp(
-        0.0,
-        1.0,
-      );
-      // A tile remains visibly dangerous until its damage window closes.
-      final dangerAlpha = .65 + fade * .35;
-      for (final k in (e['cells'] as List? ?? [])) {
-        final xy = (k as String).split('_').map(int.parse).toList(),
-            r = Rect.fromLTWH(
-              xy[0] * cell,
-              xy[1] * h,
-              cell,
-              h,
-            ).deflate(cell * .06);
-        c.drawRRect(
-          RRect.fromRectAndRadius(r, Radius.circular(cell * .23)),
-          Paint()..color = Colors.orange.withValues(alpha: dangerAlpha * .85),
+        y = math.max<double>(
+          2,
+          (sim.local.dy - 1.5 - (reducedMotion ? 0.0 : t * .7)) * cell,
         );
-        c.drawOval(
-          r.deflate(cell * .17),
-          Paint()..color = Colors.yellowAccent.withValues(alpha: dangerAlpha),
-        );
-        text(
-          '✦',
-          r.center,
-          cell * .5,
-          color: Colors.white.withValues(alpha: dangerAlpha),
-        );
-      }
-    }
-    final cats = sim.positions.entries.toList()
-      ..sort((a, b) => a.value.dy.compareTo(b.value.dy));
-    for (final entry in cats) {
-      if (!sim.alive(entry.key)) continue;
-      final member = objectMap(sim.members[entry.key]),
-          kind =
-              BomberCat.values
-                  .where((v) => v.name == member['cat'])
-                  .firstOrNull ??
-              BomberCat.maru,
-          pos = Offset(entry.value.dx * cell, entry.value.dy * h),
-          p = sim.stats(entry.key);
-      final local = entry.key == sim.localId;
-      c.drawOval(
-        Rect.fromCenter(
-          center: pos + Offset(0, h * .14),
-          width: cell * .85,
-          height: h * .34,
-        ),
-        Paint()
-          ..color = (local ? arena.accent : Colors.black).withValues(
-            alpha: .38,
-          ),
-      );
-      if (local) {
-        c.drawOval(
-          Rect.fromCenter(
-            center: pos + Offset(0, h * .14),
-            width: cell * .9,
-            height: h * .35,
-          ),
-          Paint()
-            ..color = arena.accent
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2,
-        );
-      }
-      if (valueNum(p['shieldUntil']) > sim.now ||
-          p['paw'] == true ||
-          valueNum(p['immuneUntil']) > sim.now) {
-        c.drawCircle(
-          pos - Offset(0, h * .3),
-          cell * .61,
-          Paint()
-            ..color = arena.accent.withValues(alpha: .45)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 3,
-        );
-      }
-      final bounce = (sim.velocities[entry.key]?.distance ?? 0) > .1
-          ? math.sin(sim.now / 80) * h * .035
-          : 0.0;
-      c.save();
-      c.translate(pos.dx - cell * .58, pos.dy - h * .91 + bounce);
-      BomberKittenPainter(
-        kind,
-        phase: (sim.now % 2200) / 2200,
-        outfit: CatOutfit.fromJson(member['outfit']),
-      ).paint(c, Size(cell * 1.16, h * 1.16));
-      c.restore();
-    }
+    label.paint(c, Offset(x, y));
   }
 
   @override

@@ -162,7 +162,15 @@ void main() {
 
         // Tap an unowned garment so the mobile selected dock is active too.
         final bell = find.byKey(const ValueKey('wear-collar_bell'));
-        await tester.scrollUntilVisible(bell, 120);
+        await tester.scrollUntilVisible(
+          bell,
+          120,
+          scrollable: find
+            .byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            )
+            .first,
+        );
         await tester.ensureVisible(bell);
         await tester.pump();
         await tester.tap(bell);

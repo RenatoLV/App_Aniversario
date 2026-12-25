@@ -20,6 +20,41 @@
 5. **Dos dispositivos con avances distintos generan un conflicto.** La persona elige qué versión conservar y no se suman monedas.
 6. **Cada cuenta tiene su guardado.** Al cambiar de cuenta, el progreso anterior se archiva por UID.
 
+## Cuándo se sube
+
+- Al abrir la app, volver del juego, volver a la app, dejarla en segundo plano y cerrar sesión.
+- Jugando, como máximo una vez por minuto (`ProgressSync.uploadInterval`).
+- `ProgressSync` recuerda la última revisión leída o escrita: el eco de su propia subida no provoca otra lectura. Un cambio de otro teléfono trae una revisión distinta y sí se revisa.
+
+## Clasificaciones
+
+| Juego (`game`) | Récord local | Unidad |
+| --- | --- | --- |
+| `blocks-v1`, `candy-churu-cat`, `ascenso-maruzon`, `miau-invaders` | Mejor puntaje | puntos |
+| `wordlady`, `bomber-miau` | Total ganado | victorias |
+| `marus-zombies` | Suma de estrellas | estrellas |
+| `football` | Mejor racha | goles seguidos |
+
+`HighscoreOutbox` envía cada récord una vez. El nombre sale siempre de `players/{uid}.nickname`; sin apodo, el récord espera y nunca se publica el nombre de Google.
+
+Para sumar un juego: agrégalo en `HighscoreOutbox`, en `leaderboardUnit`, con `showLeaderboard` en el catálogo y en `validScore()` de `firestore.rules`. **Despliega las reglas antes de publicar la app**; si no, el servidor rechaza ese récord y queda pendiente.
+
+## Probar contra emuladores
+
+En una terminal, desde `app/`:
+
+```powershell
+firebase emulators:start --project demo-cumplemes --only auth,firestore,database,storage,functions
+```
+
+En otra:
+
+```powershell
+node tool/firebase_tests/run_client.cjs
+```
+
+Compila el código real de la app, lo abre en un navegador sin ventana y usa cuentas de mentira. El proyecto `demo-*` no existe en Google, así que nada llega a producción.
+
 ## Recibos
 
 `gameRewards` contiene los identificadores ya pagados y vive dentro de `rincon.v1`, así que crece para siempre.
@@ -33,4 +68,4 @@
 
 Candy paga con `rewardSweet(tablero, blasts, won)`: guarda un solo registro (`sweetClaim`) con lo ya pagado del tablero actual, y al abrir convierte los recibos antiguos.
 
-Bomber (un recibo cada 5 monedas) todavía agrega recibos por partida. Conviene agruparlos antes de aumentar sus premios.
+Bomber hace lo mismo con `rewardBomber(partida, coins, won)` y `bomberClaim`.

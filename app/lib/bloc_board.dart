@@ -1,4 +1,4 @@
-import 'dart:convert';
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'store.dart';
@@ -37,6 +37,7 @@ class BlocBoardState extends State<BlocBoard> {
   double get zoom => view.value.getMaxScaleOnAxis();
   @override
   void dispose() {
+    _tapWindow?.cancel();
     view.dispose();
     super.dispose();
   }
@@ -56,6 +57,23 @@ class BlocBoardState extends State<BlocBoard> {
         0,
         1,
       );
+  }
+
+  PocketNote? _tapped;
+  Timer? _tapWindow;
+
+  /// Selects at once; a quick second tap edits. `onDoubleTap` would delay
+  /// every selection by 300 ms.
+  void _tap(PocketNote note) {
+    final again = _tapped == note && (_tapWindow?.isActive ?? false);
+    _tapWindow?.cancel();
+    _select(note);
+    if (again) {
+      widget.onEdit(note);
+      return;
+    }
+    _tapped = note;
+    _tapWindow = Timer(const Duration(milliseconds: 300), () {});
   }
 
   void _select(PocketNote note) {
@@ -315,6 +333,11 @@ class BlocBoardState extends State<BlocBoard> {
                   value: () => widget.onEdit(selected!),
                   child: const Text('Editar'),
                 ),
+                if (selected!.imageBytes != null)
+                  PopupMenuItem(
+                    value: () => _open(selected!),
+                    child: const Text('Ver en grande'),
+                  ),
                 PopupMenuItem(
                   value: () => _resize(.9),
                   child: const Text('Reducir elemento'),
@@ -441,6 +464,13 @@ class BlocBoardState extends State<BlocBoard> {
                     icon: const Icon(Icons.edit_outlined, size: 18),
                     label: const Text('Editar'),
                   ),
+                  if (selected!.imageBytes != null)
+                    IconButton(
+                      key: const ValueKey('bloc-open-photo'),
+                      tooltip: 'Ver en grande',
+                      onPressed: () => _open(selected!),
+                      icon: const Icon(Icons.fullscreen_rounded),
+                    ),
                   IconButton(
                     tooltip: 'Reducir elemento',
                     onPressed: () => _resize(.9),
@@ -504,13 +534,13 @@ class BlocBoardState extends State<BlocBoard> {
 
   Widget _card(PocketNote n, int index) {
     final w = 180 * n.scale, h = 170 * n.scale;
+    final hasMedia = n.imageBase64 != null || n.mediaPath != null;
     return Positioned(
       left: n.x * (world.width - w),
       top: n.y * (world.height - h),
       child: GestureDetector(
         key: ValueKey('bloc-note-${n.cloudId ?? identityHashCode(n)}'),
-        onTap: () => _select(n),
-        onDoubleTap: () => widget.onEdit(n),
+        onTap: () => _tap(n),
         onScaleStart: moving
             ? (d) {
                 selected = n;
@@ -555,7 +585,7 @@ class BlocBoardState extends State<BlocBoard> {
           height: h,
           padding: EdgeInsets.all(10 * n.scale),
           decoration: BoxDecoration(
-            color: n.imageBase64 != null
+            color: hasMedia
                 ? const Color(0xfffffcf6)
                 : [
                     const Color(0xffffe4a7),
@@ -594,7 +624,7 @@ class BlocBoardState extends State<BlocBoard> {
                     ),
                   ),
                   SizedBox(height: 8 * n.scale),
-                  if (n.imageBase64 != null)
+                  if (hasMedia)
                     Expanded(
                       flex: 5,
                       child: ClipRRect(
@@ -602,12 +632,12 @@ class BlocBoardState extends State<BlocBoard> {
                         child: _image(n),
                       ),
                     ),
-                  if (n.imageBase64 != null) SizedBox(height: 6 * n.scale),
+                  if (hasMedia) SizedBox(height: 6 * n.scale),
                   Expanded(
-                    flex: n.imageBase64 != null ? 1 : 5,
+                    flex: hasMedia ? 1 : 5,
                     child: Text(
                       n.text,
-                      maxLines: n.imageBase64 != null ? 1 : 6,
+                      maxLines: hasMedia ? 1 : 6,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 14 * n.scale,
@@ -644,19 +674,93 @@ class BlocBoardState extends State<BlocBoard> {
   }
 
   Widget _image(PocketNote n) {
-    try {
+    final bytes = n.imageBytes;
+    if (bytes != null) {
       return Image.memory(
-        base64Decode(n.imageBase64!),
+        bytes,
         fit: BoxFit.contain,
         width: double.infinity,
         height: double.infinity,
+        cacheWidth: 720,
         gaplessPlayback: true,
+        semanticLabel: n.mediaKind == 'drawing' ? 'Dibujo' : 'Foto',
         errorBuilder: (context, error, stack) =>
             const Icon(Icons.broken_image_outlined),
       );
-    } catch (_) {
-      return const Icon(Icons.broken_image_outlined);
     }
+    if (n.imageBase64 != null) return const Icon(Icons.broken_image_outlined);
+    final failed = widget.store.photoFailed(n);
+    final what = n.mediaKind == 'drawing' ? 'dibujo' : 'foto';
+    return ColoredBox(
+      color: const Color(0xfff1e8d6),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                failed ? Icons.cloud_off_rounded : Icons.cloud_download_rounded,
+                color: const Color(0xff6d6250),
+              ),
+              Text(
+                failed ? 'No cargó ${_article(what)}' : 'Cargando $what…',
+                style: const TextStyle(fontSize: 12, color: Color(0xff4f4637)),
+              ),
+              if (failed)
+                TextButton(
+                  onPressed: widget.store.retryPhotos,
+                  child: const Text('Reintentar'),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  static String _article(String what) =>
+      what == 'dibujo' ? 'el dibujo' : 'la foto';
+
+  void _open(PocketNote n) {
+    final bytes = n.imageBytes;
+    if (bytes == null) return;
+    showDialog<void>(
+      context: context,
+      builder: (context) => Dialog.fullscreen(
+        backgroundColor: const Color(0xff1f1b18),
+        child: SafeArea(
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: InteractiveViewer(
+                  maxScale: 5,
+                  child: Image.memory(
+                    bytes,
+                    fit: BoxFit.contain,
+                    semanticLabel: n.text,
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 4,
+                right: 4,
+                child: IconButton.filled(
+                  tooltip: 'Cerrar',
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
+                  ),
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

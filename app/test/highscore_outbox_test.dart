@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,17 +10,27 @@ void main() {
     SharedPreferences.setMockInitialValues({
       'rincon.v1': jsonEncode({
         'best': 2400,
+        'footballBestStreak': 6,
+        'gameRewards': [
+          'bomber:a:1:win',
+          'bomber:a:1:coin:1',
+          'bomber:b:1:win',
+        ],
         'game': {'score': 1100},
       }),
       'wordle.v1': jsonEncode({'wins': 4}),
       'sweet.best': 8300,
       'leap.best': 12000,
+      'space.best': 5100,
+      'marusZombies.v1': jsonEncode({
+        'stars': {'0': 3, '1': 2},
+      }),
     });
     return SharedPreferences.getInstance();
   }
 
   test(
-    'All four offline bests remain queued across restart and reconnect',
+    'All offline bests remain queued across restart and reconnect',
     () async {
       final prefs = await setup();
       final queue = HighscoreOutbox(prefs);
@@ -30,7 +41,7 @@ void main() {
         throwsStateError,
       );
       for (final game in queue.scores.keys) {
-        expect(prefs.getInt('firebase.score.global.v2.alice.$game'), isNull);
+        expect(prefs.getInt('firebase.score.global.v3.alice.$game'), isNull);
       }
       final restored = HighscoreOutbox(await SharedPreferences.getInstance());
       final sent = <String, int>{};
@@ -42,6 +53,10 @@ void main() {
         'wordlady': 4,
         'candy-churu-cat': 8300,
         'ascenso-maruzon': 12000,
+        'miau-invaders': 5100,
+        'marus-zombies': 5,
+        'football': 6,
+        'bomber-miau': 2,
       });
       await restored.flush('alice', (_, _) async {
         fail('Already acknowledged');
@@ -59,13 +74,37 @@ void main() {
       }, isCurrentAccount: () => true),
       throwsStateError,
     );
-    expect(sent, ['wordlady', 'candy-churu-cat', 'ascenso-maruzon']);
+    expect(sent, [
+      'wordlady',
+      'candy-churu-cat',
+      'ascenso-maruzon',
+      'miau-invaders',
+      'marus-zombies',
+      'football',
+      'bomber-miau',
+    ]);
     final retries = <String>[];
     await HighscoreOutbox(prefs).flush('alice', (game, score) async {
       retries.add(game);
     }, isCurrentAccount: () => true);
     expect(retries, ['blocks-v1']);
   });
+
+  test(
+    'Sin red se detiene en el primer juego y no espera por los demás',
+    () async {
+      final prefs = await setup();
+      var calls = 0;
+      await expectLater(
+        HighscoreOutbox(prefs).flush('alice', (_, _) async {
+          calls++;
+          throw TimeoutException('sin red');
+        }, isCurrentAccount: () => true),
+        throwsA(isA<TimeoutException>()),
+      );
+      expect(calls, 1);
+    },
+  );
 
   test(
     'A newer record during upload remains pending, not falsely acknowledged',
@@ -95,7 +134,7 @@ void main() {
         current = false;
       }, isCurrentAccount: () => current);
       expect(calls, 1);
-      expect(prefs.getInt('firebase.score.global.v2.alice.blocks-v1'), isNull);
+      expect(prefs.getInt('firebase.score.global.v3.alice.blocks-v1'), isNull);
     },
   );
 }

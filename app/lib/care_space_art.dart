@@ -1,13 +1,16 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'house_day_cycle.dart';
+import 'house_decor.dart';
+import 'house_decor_art.dart';
 
 enum CareSpace { kitchen, bath, wardrobe }
 
 class CareSpacePainter extends CustomPainter {
   final CareSpace space;
   final HouseLight light;
-  const CareSpacePainter(this.space, this.light);
+  final RoomDecor decor;
+  const CareSpacePainter(this.space, this.light, [this.decor = const RoomDecor()]);
   @override
   void paint(Canvas c, Size size) {
     c.save();
@@ -21,6 +24,7 @@ class CareSpacePainter extends CustomPainter {
       RRect.fromRectAndRadius(at, Radius.circular(radius)),
       ink(color),
     );
+    final accent = decorAccent(decor.palette);
     final wood = light.tint(const Color(0xffc7a17d), const Color(0xff625764));
     c.drawRect(const Rect.fromLTWH(0, 259, 400, 71), ink(wood));
     for (var y = 276.0; y < 330; y += 18) {
@@ -35,7 +39,10 @@ class CareSpacePainter extends CustomPainter {
         for (var y = 65.0; y < 259; y += 40) {
           box(
             Rect.fromLTWH(x + 2, y + 2, 36, 36),
-            light.tint(const Color(0xffeffaf4), const Color(0xff354c5a)),
+            decorWall(
+              light.tint(const Color(0xffeffaf4), const Color(0xff354c5a)),
+              decor.palette,
+            ),
             4,
           );
         }
@@ -51,11 +58,14 @@ class CareSpacePainter extends CustomPainter {
       box(const Rect.fromLTWH(338, 119, 17, 33), const Color(0xff86bfb8), 5);
       box(const Rect.fromLTWH(350, 177, 25, 55), const Color(0xfff3ebdb), 6);
       c.drawLine(const Offset(350, 174), const Offset(379, 174), ink(wood, 4));
-      c.drawOval(
-        const Rect.fromLTWH(105, 264, 198, 37),
-        ink(const Color(0xff8bbabc)),
+      paintRug(
+        c,
+        const Rect.fromLTWH(95, 262, 218, 42),
+        decor.rug,
+        accent ?? const Color(0xff6fa9ac),
       );
     } else if (space == CareSpace.kitchen) {
+      paintRug(c, const Rect.fromLTWH(85, 262, 238, 46), decor.rug, accent);
       box(
         const Rect.fromLTWH(22, 90, 68, 79),
         light.tint(const Color(0xfffdf4dd), const Color(0xff576475)),
@@ -78,7 +88,7 @@ class CareSpacePainter extends CustomPainter {
       );
       box(
         const Rect.fromLTWH(296, 184, 95, 75),
-        light.tint(const Color(0xff98bdae), const Color(0xff4a676a)),
+        light.tint(accent ?? const Color(0xff98bdae), const Color(0xff4a676a)),
         8,
       );
       box(const Rect.fromLTWH(290, 174, 110, 15), const Color(0xffead6b3), 5);
@@ -89,14 +99,6 @@ class CareSpacePainter extends CustomPainter {
       );
       box(const Rect.fromLTWH(304, 200, 19, 5), const Color(0xffd5ae6d), 2);
       box(const Rect.fromLTWH(357, 200, 19, 5), const Color(0xffd5ae6d), 2);
-      c.drawOval(
-        const Rect.fromLTWH(32, 236, 62, 14),
-        ink(const Color(0xffdb9fad)),
-      );
-      c.drawOval(
-        const Rect.fromLTWH(37, 234, 52, 9),
-        ink(const Color(0xfff6dbbf)),
-      );
       box(const Rect.fromLTWH(313, 139, 19, 35), const Color(0xfff3e6c6), 6);
       box(const Rect.fromLTWH(347, 146, 24, 28), const Color(0xffd59885), 7);
       c.drawLine(
@@ -144,7 +146,7 @@ class CareSpacePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(CareSpacePainter old) =>
-      old.space != space || old.light != light;
+      old.space != space || old.light != light || old.decor != decor;
 }
 
 class DressingSparklesPainter extends CustomPainter {

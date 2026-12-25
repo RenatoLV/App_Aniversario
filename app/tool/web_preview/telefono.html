@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="es-CL">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Anivermaru · prueba</title>
+<style>
+  body { margin: 0; overflow: hidden; min-height: 100vh; background: #1c2b25; color: #fff6e2; font: 15px system-ui, sans-serif;
+    display: flex; flex-direction: column; align-items: center; }
+  nav { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; padding: 10px; }
+  button { min-height: 48px; padding: 0 16px; border: 1px solid #6d8b7d; border-radius: 12px; background: #29473b;
+    color: inherit; font: inherit; cursor: pointer; }
+  button[aria-pressed=true] { background: #f2c35b; color: #1c2b25; border-color: #f2c35b; }
+  button:focus-visible { outline: 3px solid #fff; }
+  #marco { position: relative; margin-bottom: 12px; }
+  iframe { border: 0; border-radius: 22px; background: #fff; box-shadow: 0 0 0 8px #0c1511; transform-origin: 0 0; }
+</style>
+</head>
+<body>
+<nav aria-label="Tamaño de la pantalla">
+  <button data-size="390x844">Teléfono</button>
+  <button data-size="320x640">Teléfono chico</button>
+  <button data-size="800x1280">Tablet</button>
+  <button id="recargar">Recargar</button>
+</nav>
+<div id="marco"><iframe src="./" title="Anivermaru" allow="autoplay; fullscreen"></iframe></div>
+<script>
+  const frame = document.querySelector('iframe'), box = document.querySelector('#marco');
+  const sizes = [...document.querySelectorAll('[data-size]')];
+  let size = localStorage.getItem('prueba.size') || '390x844';
+  function fit() {
+    const [w, h] = size.split('x').map(Number);
+    const room = innerHeight - document.querySelector('nav').offsetHeight - 24;
+    const scale = Math.min(1, room / h, (innerWidth - 24) / w);
+    frame.style.width = w + 'px'; frame.style.height = h + 'px';
+    frame.style.transform = `scale(${scale})`;
+    box.style.width = w * scale + 'px'; box.style.height = h * scale + 'px';
+    for (const b of sizes) b.setAttribute('aria-pressed', b.dataset.size === size);
+  }
+  for (const b of sizes) b.onclick = () => { size = b.dataset.size; localStorage.setItem('prueba.size', size); fit(); };
+  document.querySelector('#recargar').onclick = () => frame.contentWindow.location.reload();
+  addEventListener('resize', fit);
+  fit();
+</script>
+</body>
+</html>

@@ -7,7 +7,9 @@ import '../audio_settings_panel.dart';
 import '../cat_character.dart';
 import '../game_audio.dart';
 import '../store.dart';
+import 'art/space_ship_art.dart';
 import 'space_invaders_game.dart';
+import 'space_hud.dart';
 import 'space_invaders_painter.dart';
 import 'space_victory_overlay.dart';
 
@@ -50,13 +52,20 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
   Duration? _lastTick;
   double? _dragLastX;
 
+  /// Only the arena repaints on every frame; the widgets around it rebuild
+  /// when something they show has changed.
+  final _frame = ValueNotifier(0);
+  Object? _shown;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _best = widget.store.prefs.getInt('space.best') ?? 0;
-    _unlockedLevel =
-        (widget.store.prefs.getInt('space.unlocked') ?? 1).clamp(1, 5);
+    _unlockedLevel = (widget.store.prefs.getInt('space.unlocked') ?? 1).clamp(
+      1,
+      5,
+    );
     _selectedLevel = _unlockedLevel;
     final savedCat = widget.store.prefs.getString('space.cat');
     final initialCat = savedCat == 'lady' ? SpaceCat.lady : SpaceCat.maru;
@@ -89,10 +98,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Also when already paused: Android may close the app from here.
     if (state != AppLifecycleState.resumed) _saveBest();
-    if (state != AppLifecycleState.resumed &&
-        _started &&
-        !_paused &&
-        !_ended) {
+    if (state != AppLifecycleState.resumed && _started && !_paused && !_ended) {
       setState(() {
         _paused = true;
         _leftHeld = false;
@@ -110,6 +116,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
     GameAudio.instance.pauseGame(false);
     WidgetsBinding.instance.removeObserver(this);
     _ticker.dispose();
+    _frame.dispose();
     _focusNode.dispose();
     super.dispose();
   }
@@ -126,18 +133,17 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
     if (dt <= 0) return;
 
     final moveInput = (_rightHeld ? 1.0 : 0.0) - (_leftHeld ? 1.0 : 0.0);
-    _game.step(
-      dt,
-      moveInput: moveInput,
-      firing: _autoFire || _fireHeld,
-    );
+    _game.step(dt, moveInput: moveInput, firing: _autoFire || _fireHeld);
     _drainEvents();
     _syncRewards();
 
     if (_ended && !_endSaved) {
       _finishRun();
     }
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    _frame.value++;
+    final now = (SpaceHudState(_game), _ended);
+    if (now != _shown) setState(() => _shown = now);
   }
 
   void _syncRewards() {
@@ -156,9 +162,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
       final clearedWave = _lastPaidWave;
       _lastPaidWave = _game.wave;
       final isBossClear = clearedWave % 3 == 0;
-      unawaited(
-        widget.store.collectLeapCoins(isBossClear ? 60 : 25),
-      );
+      unawaited(widget.store.collectLeapCoins(isBossClear ? 60 : 25));
     }
     if (_game.campaignCompleted && _victoryReward == null) _payVictory();
   }
@@ -221,6 +225,18 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
         case SpaceEvent.bossWarn:
           GameAudio.instance.play(GameSfx.spaceBossWarn);
           HapticFeedback.heavyImpact();
+        case SpaceEvent.bossLand:
+          GameAudio.instance.play(GameSfx.spaceExplosion);
+          HapticFeedback.heavyImpact();
+        case SpaceEvent.bossRage:
+          GameAudio.instance.play(GameSfx.spaceBossWarn);
+          HapticFeedback.heavyImpact();
+        case SpaceEvent.miauReady:
+          GameAudio.instance.play(GameSfx.kitten);
+          HapticFeedback.lightImpact();
+        case SpaceEvent.miau:
+          GameAudio.instance.play(GameSfx.spaceBossDown);
+          HapticFeedback.heavyImpact();
         case SpaceEvent.bossDown:
           GameAudio.instance.play(GameSfx.spaceBossDown);
           HapticFeedback.heavyImpact();
@@ -279,6 +295,11 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
     _focusNode.requestFocus();
   }
 
+  void _useMiau() {
+    if (!_started || _paused || _ended) return;
+    if (_game.tryMiau()) setState(() {});
+  }
+
   void _togglePause() {
     if (!_started || _ended) return;
     setState(() {
@@ -322,10 +343,17 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
             'Monedas y controles:\n'
             '• Desliza el dedo por el espacio o usa las flechas.\n'
             '• Atrapa monedas doradas en pleno vuelo para sumarlas directo a tu monedero.\n\n'
-            'Poderes especiales:\n'
-            '• 2× Dúo: salen Maru y Lady juntos.\n'
-            '• 3V / LZ / ++: triple disparo, láser perforante o fuego rápido (recoger el mismo poder lo evoluciona a Súper!).\n'
-            '• ES Escudo: cura un corazón o activa escudo estelar.',
+            'Zarpazo cósmico:\n'
+            '• Se carga al derribar enemigos y golpear jefes; con rachas carga más rápido.\n'
+            '• Cuando esté listo, toca el botón de la huella: golpea a todos y borra los disparos enemigos.\n\n'
+            'Latas de poder:\n'
+            '• Huellas: Maru y Lady vuelan juntos.\n'
+            '• Plumas: disparo triple.\n'
+            '• Punto rojo: láser que atraviesa enemigos.\n'
+            '• Garras: disparo rápido.\n'
+            '• Corazón: recupera una vida o activa el escudo.\n'
+            '• Repite la misma arma y se vuelve más fuerte.\n\n'
+            'Los jefes se enojan a mitad de vida y usan un ataque especial. Siempre deja un espacio para escapar.',
           ),
         ),
         actions: [
@@ -354,7 +382,8 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
       if (up) _leftHeld = false;
       return KeyEventResult.handled;
     }
-    if (key == LogicalKeyboardKey.arrowRight || key == LogicalKeyboardKey.keyD) {
+    if (key == LogicalKeyboardKey.arrowRight ||
+        key == LogicalKeyboardKey.keyD) {
       if (down) _rightHeld = true;
       if (up) _rightHeld = false;
       return KeyEventResult.handled;
@@ -365,6 +394,10 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
         if (_started && !_paused && !_ended) _game.tryFire();
       }
       if (up) _fireHeld = false;
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.keyX || key == LogicalKeyboardKey.arrowDown) {
+      if (event is KeyDownEvent) _useMiau();
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.keyP && event is KeyDownEvent) {
@@ -378,7 +411,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
   Widget build(BuildContext context) {
     final maruOutfit = widget.store.catCare.outfit(CatKind.maru);
     final ladyOutfit = widget.store.catCare.outfit(CatKind.lady);
-    final boss = _game.activeBoss;
+    final playing = _started && !_paused && !_ended;
 
     return Focus(
       focusNode: _focusNode,
@@ -386,133 +419,123 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
       onKeyEvent: _handleKey,
       child: Scaffold(
         backgroundColor: const Color(0xff0d1533),
-        appBar: AppBar(
-          backgroundColor: const Color(0xff141f4a),
-          foregroundColor: Colors.white,
-          title: Text('Miau Invaders · Nv.${_game.level}'),
-          actions: [
-            if (_started && !_ended)
-              IconButton(
-                tooltip: _paused ? 'Reanudar' : 'Pausar',
-                icon: Icon(_paused ? Icons.play_arrow_rounded : Icons.pause_rounded),
-                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                onPressed: _togglePause,
-              ),
-            IconButton(
-              tooltip: 'Cómo jugar',
-              icon: const Icon(Icons.help_outline_rounded),
-              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-              onPressed: _showHelp,
-            ),
-          ],
-        ),
         body: SafeArea(
           child: Column(
             children: [
-              _HudBar(game: _game, best: math.max(_best, _game.score)),
-              if (boss != null) _BossBar(boss: boss, levelDef: _game.levelDef),
+              SpaceHudBar(
+                game: _game,
+                best: math.max(_best, _game.score),
+                started: _started,
+                paused: _paused,
+                reduceMotion: _reduceMotion,
+                onPause: _started && !_ended ? _togglePause : null,
+                onHelp: _showHelp,
+              ),
               Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  child: LayoutBuilder(
-                    builder: (context, constraints) => ClipRRect(
-                      borderRadius: BorderRadius.circular(18),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          GestureDetector(
-                            key: const ValueKey('space-invaders-arena'),
-                            behavior: HitTestBehavior.opaque,
-                            onPanStart: (d) => _dragLastX = d.localPosition.dx,
-                            onPanUpdate: (d) {
-                              if (!_started || _paused || _ended) return;
-                              final prev = _dragLastX ?? d.localPosition.dx;
-                              _dragLastX = d.localPosition.dx;
-                              final scale = math.min(
-                                constraints.maxWidth / SpaceInvadersGame.arenaWidth,
-                                constraints.maxHeight / SpaceInvadersGame.arenaHeight,
-                              );
-                              if (scale > 0) {
-                                _game.moveBy((d.localPosition.dx - prev) / scale);
-                                setState(() {});
-                              }
-                            },
-                            onPanEnd: (_) => _dragLastX = null,
-                            onPanCancel: () => _dragLastX = null,
-                            onTap: () {
-                              if (_started && !_paused && !_ended) {
-                                _game.tryFire();
-                                setState(() {});
-                              }
-                            },
-                            child: CustomPaint(
-                              painter: SpaceInvadersPainter(
-                                game: _game,
-                                maruOutfit: maruOutfit,
-                                ladyOutfit: ladyOutfit,
-                                reduceMotion: _reduceMotion,
-                              ),
-                            ),
-                          ),
-                          if (!_started)
-                            _PilotStartOverlay(
-                              leadCat: _game.leadCat,
-                              selectedLevel: _selectedLevel,
-                              unlockedLevel: _unlockedLevel,
-                              campaignCompleted: widget.store
-                                  .achievementUnlocked(
-                                    GameStore.spaceCampaignAchievement,
-                                  ),
-                              onSelectCat: _selectLead,
-                              onSelectLevel: _selectLevel,
-                              onAudioSettings: _openAudioSettings,
-                              onStart: () => _startOrRestart(),
-                            ),
-                          if (_started && _paused && !_ended)
-                            _PauseOverlay(
-                              onResume: _togglePause,
-                              onAudioSettings: _openAudioSettings,
-                              onRestart: () => _startOrRestart(),
-                              onExit: () => Navigator.pop(context),
-                            ),
-                          if (_game.over)
-                            _GameOverOverlay(
-                              score: _game.score,
-                              level: _game.level,
-                              coins: _game.coinsCollected,
-                              best: math.max(_best, _game.score),
-                              onAgain: () => _startOrRestart(),
-                              onChangeLevel: _chooseLevel,
-                              onHome: () => Navigator.pop(context),
-                            ),
-                          if (_game.victory)
-                            SpaceVictoryOverlay(
-                              score: _game.score,
-                              coins: _game.coinsCollected,
-                              best: math.max(_best, _game.score),
-                              reward: _victoryReward ?? 0,
-                              firstTime: _firstVictory,
+                child: LayoutBuilder(
+                  builder: (context, constraints) => Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      GestureDetector(
+                        key: const ValueKey('space-invaders-arena'),
+                        behavior: HitTestBehavior.opaque,
+                        onPanStart: (d) => _dragLastX = d.localPosition.dx,
+                        onPanUpdate: (d) {
+                          if (!playing) return;
+                          final prev = _dragLastX ?? d.localPosition.dx;
+                          _dragLastX = d.localPosition.dx;
+                          final view = SpaceInvadersPainter.viewOf(
+                            constraints.biggest,
+                          );
+                          _game.moveBy(
+                            (d.localPosition.dx - prev) *
+                                view.width /
+                                constraints.maxWidth,
+                          );
+                        },
+                        onPanEnd: (_) => _dragLastX = null,
+                        onPanCancel: () => _dragLastX = null,
+                        onTap: () {
+                          if (playing) {
+                            _game.tryFire();
+                          }
+                        },
+                        child: RepaintBoundary(
+                          child: CustomPaint(
+                            painter: SpaceInvadersPainter(
+                              game: _game,
                               maruOutfit: maruOutfit,
                               ladyOutfit: ladyOutfit,
-                              onContinue: _continueAfterVictory,
-                              onChangeLevel: _chooseLevel,
-                              onHome: () => Navigator.pop(context),
+                              reduceMotion: _reduceMotion,
+                              repaint: _frame,
                             ),
-                        ],
+                          ),
+                        ),
                       ),
-                    ),
+                      if (_started && !_ended)
+                        SpaceContextBar(
+                          game: _game,
+                          reduceMotion: _reduceMotion,
+                        ),
+                      if (!_started)
+                        _PilotStartOverlay(
+                          leadCat: _game.leadCat,
+                          maruOutfit: maruOutfit,
+                          ladyOutfit: ladyOutfit,
+                          selectedLevel: _selectedLevel,
+                          unlockedLevel: _unlockedLevel,
+                          campaignCompleted: widget.store.achievementUnlocked(
+                            GameStore.spaceCampaignAchievement,
+                          ),
+                          onSelectCat: _selectLead,
+                          onSelectLevel: _selectLevel,
+                          onAudioSettings: _openAudioSettings,
+                          onStart: () => _startOrRestart(),
+                        ),
+                      if (_started && _paused && !_ended)
+                        _PauseOverlay(
+                          onResume: _togglePause,
+                          onAudioSettings: _openAudioSettings,
+                          onRestart: () => _startOrRestart(),
+                          onExit: () => Navigator.pop(context),
+                        ),
+                      if (_game.over)
+                        _GameOverOverlay(
+                          score: _game.score,
+                          level: _game.level,
+                          coins: _game.coinsCollected,
+                          best: math.max(_best, _game.score),
+                          onAgain: () => _startOrRestart(),
+                          onChangeLevel: _chooseLevel,
+                          onHome: () => Navigator.pop(context),
+                        ),
+                      if (_game.victory)
+                        SpaceVictoryOverlay(
+                          score: _game.score,
+                          coins: _game.coinsCollected,
+                          best: math.max(_best, _game.score),
+                          reward: _victoryReward ?? 0,
+                          firstTime: _firstVictory,
+                          maruOutfit: maruOutfit,
+                          ladyOutfit: ladyOutfit,
+                          onContinue: _continueAfterVictory,
+                          onChangeLevel: _chooseLevel,
+                          onHome: () => Navigator.pop(context),
+                        ),
+                    ],
                   ),
                 ),
               ),
-              _ControlsBar(
-                enabled: _started && !_paused && !_ended,
+              SpaceControlsBar(
+                enabled: playing,
+                miauCharge: _game.miauCharge,
+                onMiau: _useMiau,
                 autoFire: _autoFire,
                 onLeftChanged: (v) => setState(() => _leftHeld = v),
                 onRightChanged: (v) => setState(() => _rightHeld = v),
                 onFireTap: () {
-                  if (_started && !_paused && !_ended) {
+                  if (playing) {
                     _game.tryFire();
-                    setState(() {});
                   }
                 },
                 onToggleAutoFire: () => setState(() => _autoFire = !_autoFire),
@@ -525,142 +548,11 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
   }
 }
 
-class _HudBar extends StatelessWidget {
-  const _HudBar({required this.game, required this.best});
-  final SpaceInvadersGame game;
-  final int best;
-
-  @override
-  Widget build(BuildContext context) {
-    final weaponName = switch (game.weaponTimer > 0 ? game.weapon : SpaceWeapon.normal) {
-      SpaceWeapon.spread =>
-        '${game.weaponLevel >= 2 ? '5V' : '3V'} ${game.weaponTimer.ceil()}s',
-      SpaceWeapon.laser =>
-        '${game.weaponLevel >= 2 ? 'LZ+' : 'LZ'} ${game.weaponTimer.ceil()}s',
-      SpaceWeapon.rapid =>
-        '${game.weaponLevel >= 2 ? '+++' : '++'} ${game.weaponTimer.ceil()}s',
-      SpaceWeapon.normal => null,
-    };
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      color: const Color(0xff131c42),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 4,
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Text(
-            'Pts ${game.score} · Récord $best',
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          Text(
-            'Nv ${game.level}-${game.waveInLevel}',
-            style: const TextStyle(
-              color: Color(0xffa9f4ff),
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          Text(
-            '🪙 ${game.coinsCollected}',
-            semanticsLabel: '${game.coinsCollected} monedas recogidas',
-            style: const TextStyle(
-              color: Color(0xffffe566),
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-          Text(
-            '${'♥' * game.lives}${game.shield ? ' +ES' : ''}',
-            semanticsLabel:
-                '${game.lives} vidas${game.shield ? ', escudo activo' : ''}',
-            style: const TextStyle(
-              color: Color(0xffff9ec2),
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-          if (game.duoActive)
-            _PowerBadge(
-              label: 'Dúo ${game.duoTimer.ceil()}s',
-              color: const Color(0xffff84c6),
-            ),
-          if (weaponName != null)
-            _PowerBadge(label: weaponName, color: const Color(0xff54e2c2)),
-        ],
-      ),
-    );
-  }
-}
-
-class _BossBar extends StatelessWidget {
-  const _BossBar({required this.boss, required this.levelDef});
-  final SpaceEnemy boss;
-  final SpaceLevelDef levelDef;
-
-  @override
-  Widget build(BuildContext context) {
-    final ratio = (boss.hp / boss.maxHp).clamp(0.0, 1.0);
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      color: const Color(0xff23143d),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'Jefe · ${levelDef.bossName} (${boss.hp}/${boss.maxHp})',
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: Color(0xffffd878),
-              fontWeight: FontWeight.w900,
-              fontSize: 12,
-            ),
-          ),
-          const SizedBox(height: 3),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: LinearProgressIndicator(
-              value: ratio,
-              minHeight: 7,
-              backgroundColor: const Color(0xff3c2463),
-              valueColor: const AlwaysStoppedAnimation(Color(0xffff638b)),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PowerBadge extends StatelessWidget {
-  const _PowerBadge({required this.label, required this.color});
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-    decoration: BoxDecoration(
-      color: color,
-      borderRadius: BorderRadius.circular(10),
-    ),
-    child: Text(
-      label,
-      style: const TextStyle(
-        color: Color(0xff141c38),
-        fontWeight: FontWeight.w900,
-        fontSize: 12,
-      ),
-    ),
-  );
-}
-
 class _PilotStartOverlay extends StatelessWidget {
   const _PilotStartOverlay({
     required this.leadCat,
+    required this.maruOutfit,
+    required this.ladyOutfit,
     required this.selectedLevel,
     required this.unlockedLevel,
     required this.campaignCompleted,
@@ -671,6 +563,7 @@ class _PilotStartOverlay extends StatelessWidget {
   });
 
   final SpaceCat leadCat;
+  final CatOutfit maruOutfit, ladyOutfit;
   final int selectedLevel;
   final int unlockedLevel;
   final bool campaignCompleted;
@@ -703,11 +596,31 @@ class _PilotStartOverlay extends StatelessWidget {
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w900,
+                    fontFamily: 'Fredoka',
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 4),
+                ExcludeSemantics(
+                  child: SizedBox(
+                    height: 96,
+                    width: 150,
+                    child: CustomPaint(
+                      painter: SpaceBossPortrait(
+                        spaceLevels[selectedLevel - 1].bossKind,
+                      ),
+                    ),
+                  ),
+                ),
+                Text(
+                  'Jefe: ${spaceLevels[selectedLevel - 1].bossName}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: Color(0xffffd878),
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
                 Text(
                   'Nivel $selectedLevel · ${spaceLevels[selectedLevel - 1].name}',
                   textAlign: TextAlign.center,
@@ -719,15 +632,27 @@ class _PilotStartOverlay extends StatelessWidget {
                 ),
                 if (campaignCompleted) ...[
                   const SizedBox(height: 4),
-                  const Text(
-                    '⭐ Campaña completada',
-                    semanticsLabel: 'Campaña completada',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Color(0xffffe566),
-                      fontWeight: FontWeight.w800,
-                      fontSize: 13,
-                    ),
+                  const Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.star_rounded,
+                        size: 18,
+                        color: Color(0xffffd34d),
+                      ),
+                      SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          'Campaña completada',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Color(0xffffe566),
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
                 const SizedBox(height: 8),
@@ -764,18 +689,31 @@ class _PilotStartOverlay extends StatelessWidget {
                   runSpacing: 8,
                   alignment: WrapAlignment.center,
                   children: [
-                    _CatChoiceChip(
-                      label: 'Maru',
-                      selected: leadCat == SpaceCat.maru,
-                      color: const Color(0xff67c9ff),
-                      onTap: () => onSelectCat(SpaceCat.maru),
-                    ),
-                    _CatChoiceChip(
-                      label: 'Lady',
-                      selected: leadCat == SpaceCat.lady,
-                      color: const Color(0xfff584ca),
-                      onTap: () => onSelectCat(SpaceCat.lady),
-                    ),
+                    for (final (cat, outfit, name, shot, color) in [
+                      (
+                        SpaceCat.maru,
+                        maruOutfit,
+                        'Maru',
+                        'Lanza huellas',
+                        const Color(0xff67c9ff),
+                      ),
+                      (
+                        SpaceCat.lady,
+                        ladyOutfit,
+                        'Lady',
+                        'Lanza corazones',
+                        const Color(0xfff584ca),
+                      ),
+                    ])
+                      _PilotCard(
+                        cat: cat,
+                        outfit: outfit,
+                        name: name,
+                        shot: shot,
+                        color: color,
+                        selected: leadCat == cat,
+                        onTap: () => onSelectCat(cat),
+                      ),
                   ],
                 ),
                 const SizedBox(height: 10),
@@ -811,31 +749,75 @@ class _PilotStartOverlay extends StatelessWidget {
   );
 }
 
-class _CatChoiceChip extends StatelessWidget {
-  const _CatChoiceChip({
-    required this.label,
-    required this.selected,
+class _PilotCard extends StatelessWidget {
+  const _PilotCard({
+    required this.cat,
+    required this.outfit,
+    required this.name,
+    required this.shot,
     required this.color,
+    required this.selected,
     required this.onTap,
   });
 
-  final String label;
-  final bool selected;
+  final SpaceCat cat;
+  final CatOutfit outfit;
+  final String name, shot;
   final Color color;
+  final bool selected;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => ChoiceChip(
-    label: Text(label),
+  Widget build(BuildContext context) => Semantics(
+    button: true,
     selected: selected,
-    onSelected: (_) => onTap(),
-    selectedColor: color,
-    backgroundColor: const Color(0xff283875),
-    labelStyle: TextStyle(
-      color: selected ? const Color(0xff141c38) : Colors.white,
-      fontWeight: FontWeight.w800,
+    child: Material(
+      color: selected ? const Color(0xff34478f) : const Color(0xff222f66),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: selected ? color : const Color(0xff3d4c8c),
+          width: selected ? 3 : 1,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 132),
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Column(
+              children: [
+                ExcludeSemantics(
+                  child: SizedBox(
+                    height: 84,
+                    width: 100,
+                    child: CustomPaint(painter: SpacePilotPainter(cat, outfit)),
+                  ),
+                ),
+                Text(
+                  name,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w900,
+                    fontSize: 15,
+                  ),
+                ),
+                Text(
+                  shot,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: Color(0xffd7e6ff),
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     ),
-    materialTapTargetSize: MaterialTapTargetSize.padded,
   );
 }
 
@@ -972,7 +954,7 @@ class _GameOverOverlay extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '$score puntos · Nivel $level\n🪙 $coins monedas recogidas · Récord: $best',
+                  '$score puntos · Nivel $level\n$coins monedas recogidas · Récord: $best',
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: Color(0xffd7e6ff)),
                 ),
@@ -1016,128 +998,6 @@ class _GameOverOverlay extends StatelessWidget {
               ],
             ),
           ),
-        ),
-      ),
-    ),
-  );
-}
-
-class _ControlsBar extends StatelessWidget {
-  const _ControlsBar({
-    required this.enabled,
-    required this.autoFire,
-    required this.onLeftChanged,
-    required this.onRightChanged,
-    required this.onFireTap,
-    required this.onToggleAutoFire,
-  });
-
-  final bool enabled;
-  final bool autoFire;
-  final ValueChanged<bool> onLeftChanged;
-  final ValueChanged<bool> onRightChanged;
-  final VoidCallback onFireTap;
-  final VoidCallback onToggleAutoFire;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: double.infinity,
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-    color: const Color(0xff141f4a),
-    child: Wrap(
-      spacing: 8,
-      runSpacing: 6,
-      alignment: WrapAlignment.spaceBetween,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        Wrap(
-          spacing: 8,
-          children: [
-            _HoldButton(
-              label: 'Mover a la izquierda',
-              icon: Icons.chevron_left_rounded,
-              onHoldChanged: onLeftChanged,
-              onTapFallback: onLeftChanged,
-            ),
-            _HoldButton(
-              label: 'Mover a la derecha',
-              icon: Icons.chevron_right_rounded,
-              onHoldChanged: onRightChanged,
-              onTapFallback: onRightChanged,
-            ),
-          ],
-        ),
-        Wrap(
-          spacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Tooltip(
-              message: autoFire
-                  ? 'Disparo automático activado'
-                  : 'Disparo automático desactivado',
-              child: OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(48, 48),
-                  foregroundColor:
-                      autoFire ? const Color(0xffa9f4ff) : Colors.white70,
-                  side: BorderSide(
-                    color: autoFire ? const Color(0xffa9f4ff) : Colors.white30,
-                  ),
-                ),
-                onPressed: onToggleAutoFire,
-                child: Text(autoFire ? 'Auto' : 'Manual'),
-              ),
-            ),
-            Tooltip(
-              message: 'Disparar',
-              child: FilledButton(
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(48, 48),
-                  backgroundColor: const Color(0xffff84c6),
-                  foregroundColor: const Color(0xff141c38),
-                ),
-                onPressed: enabled ? onFireTap : null,
-                child: const Icon(Icons.bolt_rounded),
-              ),
-            ),
-          ],
-        ),
-      ],
-    ),
-  );
-}
-
-class _HoldButton extends StatelessWidget {
-  const _HoldButton({
-    required this.label,
-    required this.icon,
-    required this.onHoldChanged,
-    required this.onTapFallback,
-  });
-
-  final String label;
-  final IconData icon;
-  final ValueChanged<bool> onHoldChanged;
-  final ValueChanged<bool> onTapFallback;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: label,
-    child: Tooltip(
-      message: label,
-      child: Listener(
-        onPointerDown: (_) => onHoldChanged(true),
-        onPointerUp: (_) => onHoldChanged(false),
-        onPointerCancel: (_) => onHoldChanged(false),
-        child: OutlinedButton(
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size(52, 48),
-            foregroundColor: Colors.white,
-            side: const BorderSide(color: Colors.white30),
-          ),
-          onPressed: () => onTapFallback(false),
-          child: Icon(icon, size: 28),
         ),
       ),
     ),

@@ -3,7 +3,13 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'cat_character.dart';
-import 'motion_accents.dart';
+import 'pack_styles.dart';
+
+List<Color> packColors(int volume, {bool celestial = false}) => celestial
+    ? const [Color(0xff88ebda), Color(0xff405995), Color(0xff272448)]
+    : volume == 1
+    ? const [Color(0xff30c5b0), Color(0xff185d84), Color(0xff203563)]
+    : const [Color(0xffea78ae), Color(0xff8852bb), Color(0xff382c73)];
 
 /// The printed face stays in 2D: perspective transforms can break glyphs on web.
 class PackOpeningStage extends StatelessWidget {
@@ -11,6 +17,10 @@ class PackOpeningStage extends StatelessWidget {
   final int volume;
   final bool opening, celestial;
   final CatKind cat;
+  final PackStyle style;
+
+  /// Set when ten wrappers are opened together.
+  final MultiPackStyle? multi;
 
   const PackOpeningStage({
     super.key,
@@ -18,23 +28,31 @@ class PackOpeningStage extends StatelessWidget {
     required this.volume,
     required this.opening,
     this.celestial = false,
+    this.style = PackStyle.peel,
+    this.multi,
     required this.cat,
   });
 
   @override
   Widget build(BuildContext context) {
-    final papu = volume == 1;
-    final colors = celestial
-        ? const [Color(0xff88ebda), Color(0xff405995), Color(0xff272448)]
-        : papu
-        ? const [Color(0xff30c5b0), Color(0xff185d84), Color(0xff203563)]
-        : const [Color(0xffea78ae), Color(0xff8852bb), Color(0xff382c73)];
-    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    final colors = packColors(volume, celestial: celestial);
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final playing = opening && !reduced;
+    final edition = celestial ? 'celestial' : 'Momazos';
+    final cats = {
+      for (final kind in CatKind.values)
+        kind: _CatLook(
+          kind,
+          CatCareScope.outfitOf(context, kind),
+          CatCareScope.cleanlinessOf(context, kind),
+        ),
+    };
     return Semantics(
       image: true,
       excludeSemantics: true,
-      label:
-          'Sobre ${celestial ? 'celestial' : 'Momazos'} volumen ${volume + 1}${opening ? ', abriendo' : ''}',
+      label: multi != null && opening
+          ? 'Diez sobres $edition volumen ${volume + 1}, abriendo'
+          : 'Sobre $edition volumen ${volume + 1}${opening ? ', abriendo' : ''}',
       child: MediaQuery.withNoTextScaling(
         child: Center(
           child: FittedBox(
@@ -54,201 +72,71 @@ class PackOpeningStage extends StatelessWidget {
                     ),
                   ),
                   builder: (context, face) {
-                    final t = opening ? animation.value : 0.0;
-                    final tear = Curves.easeOutCubic.transform(
-                      ((t - .5) / .22).clamp(0.0, 1.0),
-                    );
-                    final rise = Curves.easeOutCubic.transform(
-                      ((t - .7) / .3).clamp(0.0, 1.0),
-                    );
-                    final pull = reducedMotion
-                        ? 0.0
-                        : t > .3 && t < .5
-                        ? math.sin((t - .3) * math.pi * 30) * 2
-                        : 0.0;
-                    final sealOffset = Offset(
-                      96 + pull - (reducedMotion ? 0 : tear * 14),
-                      76 - tear * 47,
-                    );
-                    final sealAngle = reducedMotion ? 0.0 : -tear * .12;
+                    final t = playing ? animation.value : 0.0;
+                    if (playing && multi != null) {
+                      return CustomPaint(
+                        key: const ValueKey('multi-pack-opening'),
+                        painter: _MultiPackPainter(
+                          multi!,
+                          t,
+                          colors,
+                          cats[cat]!,
+                          cats[CatKind.values.firstWhere((k) => k != cat)]!,
+                        ),
+                      );
+                    }
+                    final pose = PackPose.at(style, t);
                     return Stack(
                       children: [
                         Positioned.fill(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: RadialGradient(
-                                colors: [
-                                  colors.first.withValues(
-                                    alpha: .18 + tear * .08,
-                                  ),
-                                  colors.first.withValues(alpha: 0),
-                                ],
-                                radius: .7,
-                              ),
-                            ),
-                          ),
-                        ),
-                        if (opening && !reducedMotion)
-                          Positioned.fill(
-                            child: CustomPaint(
-                              painter: _OpeningSparkles(
-                                t, colors.first,
-                                celestial
-                                    ? _PackParticles.celestial
-                                    : papu
-                                    ? _PackParticles.ribbon
-                                    : _PackParticles.glint,
-                              ),
-                            ),
-                          ),
-                        Positioned(
-                          left: 32,
-                          top: 100,
-                          child: Transform.rotate(
-                            angle: -.09,
-                            child: Container(
-                              width: 174,
-                              height: 232,
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: [colors.first, colors.last],
-                                ),
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                  color: const Color(0xffefd8aa),
-                                  width: 1.5,
-                                ),
-                              ),
-                              child: const Center(
-                                child: PackPaw(
-                                  size: 48,
-                                  color: Color(0x55ffffff),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        if (opening)
-                          Positioned(
-                            left: 148,
-                            top: 97 - rise * 86,
-                            child: Opacity(
-                              opacity: rise,
-                              child: Container(
-                                key: const ValueKey('pack-rising-card'),
-                                width: 112,
-                                height: 154,
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    colors: [
-                                      const Color(0xffffeab3),
-                                      colors.first,
-                                    ],
-                                  ),
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: const Color(0xfffff6dd),
-                                    width: 3,
-                                  ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: colors.first.withValues(alpha: .2),
-                                      blurRadius: 14,
-                                    ),
-                                  ],
-                                ),
-                                child: const Align(
-                                  alignment: Alignment(0, -.6),
-                                  child: PackPaw(size: 36),
-                                ),
-                              ),
-                            ),
-                          ),
-                        Positioned(
-                          left: 96 + pull,
-                          top: 76 + rise * 5,
-                          width: 216,
-                          height: 270,
                           child: CustomPaint(
-                            foregroundPainter: opening && !reducedMotion
-                                ? _WrapperLight(t)
-                                : null,
-                            child: face!,
+                            painter: _PackBackPainter(
+                              pose,
+                              t,
+                              colors,
+                              playing ? cats[cat] : null,
+                              celestial,
+                            ),
                           ),
                         ),
                         Positioned(
-                          left: sealOffset.dx,
-                          top: sealOffset.dy,
-                          child: Opacity(
-                            opacity: (1 - ((t - .74) / .12).clamp(0.0, 1.0)),
-                            child: Transform.rotate(
-                              alignment: Alignment.topLeft,
-                              angle: sealAngle,
-                              child: RepaintBoundary(
-                                child: ClipPath(
-                                  clipper: const _SealClipper(),
-                                  child: Container(
-                                    key: const ValueKey('pack-seal'),
-                                    width: 216,
-                                    height: 45,
-                                    color: colors.last,
-                                    alignment: Alignment.center,
-                                    child: const Text(
-                                      'SOBRE SORPRESA',
-                                      style: TextStyle(
-                                        color: Color(0xffffe8b1),
-                                        fontSize: 10,
-                                        letterSpacing: 2,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ),
+                          left: packLeft + pose.shift.dx,
+                          top: packTop + pose.shift.dy,
+                          width: packWidth,
+                          height: packHeight,
+                          child: Transform(
+                            alignment: Alignment.bottomCenter,
+                            transform: Matrix4.rotationZ(pose.lean)
+                              ..scaleByDouble(1, pose.squash, 1, 1),
+                            child: FittedBox(
+                              child: SizedBox(
+                                width: 216,
+                                height: 270,
+                                child: CustomPaint(
+                                  foregroundPainter: playing
+                                      ? _WrapperLight(t)
+                                      : null,
+                                  child: face,
                                 ),
                               ),
                             ),
                           ),
                         ),
-                        if (opening && !reducedMotion)
-                          Positioned(
-                            left: 182,
-                            top: 29,
-                            width: 112,
-                            height: 104,
-                            child: MotionAccent(
-                              progress: ((t - .49) / .48).clamp(0.0, 1.0),
-                              motif: celestial
-                                  ? MotionMotif.glint
-                                  : papu
-                                  ? MotionMotif.ribbon
-                                  : MotionMotif.paw,
-                              color: celestial
-                                  ? const Color(0xff9df6dc)
-                                  : const Color(0xffcaaa6d),
-                              origin: const Alignment(0, .78),
-                              variant: volume + cat.index,
+                        Positioned.fill(
+                          child: CustomPaint(
+                            key: opening
+                                ? const ValueKey('pack-opening-cat')
+                                : null,
+                            painter: _PackFrontPainter(
+                              pose,
+                              style,
+                              t,
+                              colors,
+                              playing ? cats[cat] : null,
+                              celestial,
                             ),
                           ),
-                        if (opening)
-                          Positioned.fill(
-                            child: IgnorePointer(
-                              child: CustomPaint(
-                                key: const ValueKey('pack-opening-cat'),
-                                painter: _OpeningCatChoreography(
-                                  cat: cat,
-                                  outfit: CatCareScope.outfitOf(context, cat),
-                                  cleanliness: CatCareScope.cleanlinessOf(
-                                    context,
-                                    cat,
-                                  ),
-                                  progress: t,
-                                  tear: tear,
-                                  sealOffset: sealOffset,
-                                  sealAngle: sealAngle,
-                                  reducedMotion: reducedMotion,
-                                ),
-                              ),
-                            ),
-                          ),
+                        ),
                       ],
                     );
                   },
@@ -262,152 +150,909 @@ class PackOpeningStage extends StatelessWidget {
   }
 }
 
-class _OpeningCatChoreography extends CustomPainter {
-  final CatKind cat;
+class _CatLook {
+  final CatKind kind;
   final CatOutfit outfit;
   final double cleanliness;
-  final double progress, tear, sealAngle;
-  final Offset sealOffset;
-  final bool reducedMotion;
-  const _OpeningCatChoreography({
-    required this.cat,
-    required this.outfit,
-    required this.cleanliness,
-    required this.progress,
-    required this.tear,
-    required this.sealOffset,
-    required this.sealAngle,
-    required this.reducedMotion,
-  });
+  const _CatLook(this.kind, this.outfit, this.cleanliness);
+
+  /// Paints the body at [at]; the forelegs go apart, over whatever they hold.
+  void body(
+    Canvas canvas,
+    Offset at,
+    double t, {
+    double size = catSize,
+    double tilt = 0,
+    double gaze = 0,
+    double joy = 0,
+    double turn = 0,
+    bool blink = false,
+    bool restingPaws = true,
+    Offset stretch = const Offset(1, 1),
+  }) {
+    canvas.save();
+    canvas.translate(at.dx + size / 2, at.dy + size * .9);
+    canvas.rotate(tilt);
+    canvas.scale(stretch.dx, stretch.dy);
+    canvas.translate(-size / 2, -size * .9);
+    PackOpeningCatPainter(
+      cat: kind,
+      outfit: outfit,
+      cleanliness: cleanliness,
+      progress: t,
+      gaze: gaze,
+      joy: joy,
+      turn: turn,
+      blink: blink,
+      showRestingPaws: restingPaws,
+    ).paint(canvas, Size.square(size));
+    canvas.restore();
+  }
+
+  void arm(
+    Canvas canvas,
+    Offset at,
+    Offset paw, {
+    required bool left,
+    double size = catSize,
+    double tilt = 0,
+    bool pads = false,
+  }) {
+    final dx = size * (left ? -.15 : .15), dy = -size * .22;
+    final shoulder =
+        at +
+        Offset(size / 2, size * .9) +
+        Offset(
+          dx * math.cos(tilt) - dy * math.sin(tilt),
+          dx * math.sin(tilt) + dy * math.cos(tilt),
+        );
+    // A paw never stretches further than a cat could.
+    final way = paw - shoulder;
+    final reach = size * .72;
+    paintCatForeleg(
+      canvas,
+      cat: kind,
+      shoulder: shoulder,
+      paw: way.distance > reach ? shoulder + way / way.distance * reach : paw,
+      size: size,
+      pads: pads,
+    );
+  }
+}
+
+void _aura(Canvas canvas, Size size, Color color, double strength) =>
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            color.withValues(alpha: strength.clamp(0, 1)),
+            color.withValues(alpha: 0),
+          ],
+          radius: .7,
+        ).createShader(Offset.zero & size),
+    );
+
+/// Light that escapes through the open mouth of a wrapper.
+void _beam(Canvas canvas, Offset from, double width, double tall, double k) {
+  if (k <= 0) return;
+  final shape = Path()
+    ..moveTo(from.dx - width / 2, from.dy)
+    ..lineTo(from.dx + width / 2, from.dy)
+    ..lineTo(from.dx + width * .85, from.dy - tall)
+    ..lineTo(from.dx - width * .85, from.dy - tall)
+    ..close();
+  canvas.drawPath(
+    shape,
+    Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.bottomCenter,
+        end: Alignment.topCenter,
+        colors: [
+          const Color(0xfffff0b8).withValues(alpha: .8 * k),
+          const Color(0x00fff0b8),
+        ],
+      ).createShader(shape.getBounds()),
+  );
+}
+
+/// Bits of foil thrown by the opening. They slow down and fall, turning.
+void _foil(
+  Canvas canvas,
+  Offset from,
+  double k,
+  List<Color> colors, {
+  int count = 22,
+  double force = 150,
+  int seed = 0,
+}) {
+  if (k <= 0 || k >= 1) return;
+  final paint = Paint();
+  for (var i = 0; i < count; i++) {
+    final r = ((i * 73 + seed * 31) % 100) / 100;
+    final angle =
+        -math.pi / 2 + (((i * 47 + seed * 17) % 100) / 100 - .5) * 2.7;
+    final go = force * (.45 + r * .75) * easeOut(k);
+    final p =
+        from +
+        Offset(
+          math.cos(angle) * go,
+          math.sin(angle) * go + 190 * k * k * (.5 + r),
+        );
+    canvas.save();
+    canvas.translate(p.dx, p.dy);
+    canvas.rotate(i + k * (5 + r * 7) * (i.isEven ? 1 : -1));
+    // Seen edge-on part of the time, like a real flake.
+    canvas.scale(1, math.cos(k * 14 + i).abs() * .8 + .2);
+    paint.color = [
+      const Color(0xffffe8a8),
+      colors.first,
+      Colors.white,
+      colors[1],
+    ][i % 4].withValues(alpha: math.min(1, (1 - k) * 2.4));
+    canvas.drawRect(
+      Rect.fromCenter(center: Offset.zero, width: 4 + r * 6, height: 3 + r * 4),
+      paint,
+    );
+    canvas.restore();
+  }
+}
+
+void _sparkle(Canvas canvas, Offset at, double r, Color color) =>
+    canvas.drawPath(
+      Path()
+        ..moveTo(at.dx, at.dy - r)
+        ..quadraticBezierTo(at.dx, at.dy, at.dx + r, at.dy)
+        ..quadraticBezierTo(at.dx, at.dy, at.dx, at.dy + r)
+        ..quadraticBezierTo(at.dx, at.dy, at.dx - r, at.dy)
+        ..quadraticBezierTo(at.dx, at.dy, at.dx, at.dy - r),
+      Paint()..color = color,
+    );
+
+void _hiddenCard(Canvas canvas, Rect rect, List<Color> colors) {
+  final shape = RRect.fromRectAndRadius(rect, Radius.circular(rect.width * .1));
+  canvas.drawRRect(
+    shape,
+    Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [const Color(0xffffeab3), colors.first],
+      ).createShader(rect),
+  );
+  canvas.drawRRect(
+    shape.deflate(rect.width * .015),
+    Paint()
+      ..color = const Color(0xfffff6dd)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = rect.width * .03,
+  );
+  paintPackPaw(
+    canvas,
+    rect.topCenter + Offset(0, rect.width * .42),
+    rect.width * .36,
+    const Color(0xccffffff),
+  );
+}
+
+class _PackBackPainter extends CustomPainter {
+  final PackPose pose;
+  final double t;
+  final List<Color> colors;
+  final _CatLook? cat;
+  final bool celestial;
+  const _PackBackPainter(
+    this.pose,
+    this.t,
+    this.colors,
+    this.cat,
+    this.celestial,
+  );
 
   @override
   void paint(Canvas canvas, Size size) {
-    final t = progress;
-    final arrival = Curves.easeOutCubic.transform((t / .2).clamp(0.0, 1.0));
-    final reach = Curves.easeInOut.transform(((t - .15) / .15).clamp(0.0, 1.0));
-    final release = Curves.easeInOut.transform(
-      ((t - .76) / .16).clamp(0.0, 1.0),
-    );
-    final cheer = math.sin(((t - .76) / .24).clamp(0.0, 1.0) * math.pi);
-    final origin = reducedMotion
-        ? const Offset(22, 46)
-        : Offset(
-            4 + arrival * 22 - tear * 8,
-            98 -
-                arrival * 52 -
-                math.sin(arrival * math.pi) * 16 -
-                tear * 24 -
-                cheer * 14,
-          );
-    canvas.save();
-    canvas.translate(origin.dx, origin.dy);
-    PackOpeningCatPainter(
-      cat: cat,
-      outfit: outfit,
-      cleanliness: cleanliness,
-      progress: reducedMotion ? 0 : t,
-    ).paint(canvas, const Size.square(106));
-    canvas.restore();
-
-    final shoulder = origin + const Offset(68, 76);
-    final restingPaw = origin + const Offset(70, 91);
-    // This is the same transformed point on the seal, so the paw never slides
-    // away from the strip while the cat is pulling it off.
-    final grip =
-        sealOffset +
-        Offset(
-          12 * math.cos(sealAngle) - 24 * math.sin(sealAngle),
-          12 * math.sin(sealAngle) + 24 * math.cos(sealAngle),
-        );
-    final paw = Offset.lerp(
-      Offset.lerp(restingPaw, grip, reach)!,
-      origin + const Offset(80, 61),
-      release,
-    )!;
-    final fur = cat == CatKind.maru
-        ? const Color(0xff232623)
-        : const Color(0xfffdfaf4);
-    final arm = Path()
-      ..moveTo(shoulder.dx, shoulder.dy)
-      ..quadraticBezierTo(shoulder.dx + 13, paw.dy + 13, paw.dx, paw.dy);
-    canvas.drawPath(
-      arm,
-      Paint()
-        ..color = cat == CatKind.maru
-            ? const Color(0xff524a3f)
-            : const Color(0xffcabaa6)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 12
-        ..strokeCap = StrokeCap.round,
-    );
-    canvas.drawPath(
-      arm,
-      Paint()
-        ..color = fur
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 10
-        ..strokeCap = StrokeCap.round,
-    );
+    final open = part(t, .5, .66);
+    _aura(canvas, size, colors.first, .18 + open * .14);
     canvas.drawOval(
-      Rect.fromCenter(center: paw, width: 17, height: 13),
-      Paint()..color = fur,
+      Rect.fromCenter(
+        center: Offset(170 + pose.shift.dx, 359),
+        width: 205,
+        height: 13,
+      ),
+      Paint()..color = const Color(0x22301f44),
     );
-    if (cat == CatKind.lady) {
-      for (var i = 0; i < 4; i++) {
-        canvas.drawOval(
-          Rect.fromCenter(
-            center:
-                paw + Offset(-5.4 + i * 3.6, i == 0 || i == 3 ? -2.5 : -3.5),
-            width: 2.5,
-            height: 3,
-          ),
-          Paint()..color = const Color(0xfff3b8c0),
-        );
-      }
-      canvas.drawOval(
-        Rect.fromCenter(
-          center: paw + const Offset(0, 1.7),
-          width: 8,
-          height: 5,
-        ),
-        Paint()..color = const Color(0xffeb9ca8),
+    final spare = 1 - part(t, 0, .1);
+    if (spare > 0) {
+      canvas.save();
+      canvas.translate(packLeft + 60, 346);
+      canvas.rotate(-.11);
+      final rect = RRect.fromRectAndRadius(
+        const Rect.fromLTWH(-82, -228, 164, 226),
+        const Radius.circular(18),
       );
-    } else {
-      for (var i = 0; i < 4; i++) {
-        canvas.drawCircle(
-          paw + Offset(-5.2 + i * 3.5, i == 0 || i == 3 ? -2.2 : -3.2),
-          1.35,
-          Paint()..color = const Color(0xff84736b),
+      canvas.drawRRect(
+        rect,
+        Paint()
+          ..shader = LinearGradient(
+            colors: [
+              colors.first.withValues(alpha: spare),
+              colors.last.withValues(alpha: spare),
+            ],
+          ).createShader(rect.outerRect),
+      );
+      canvas.restore();
+    }
+    if (celestial && t > 0) {
+      for (var i = 0; i < 18; i++) {
+        final k = (t * 1.4 + i * .055) % 1;
+        final a = i * 2.4 + t * 2;
+        _sparkle(
+          canvas,
+          Offset(
+            170 + math.cos(a) * (70 + 90 * k),
+            190 + math.sin(a) * (80 + 90 * k),
+          ),
+          (i % 3 + 3) * math.sin(k * math.pi),
+          (i.isEven ? const Color(0xff4fd6c4) : const Color(0xff9c86e8))
+              .withValues(alpha: .85 * math.sin(k * math.pi)),
         );
       }
-      canvas.drawOval(
-        Rect.fromCenter(
-          center: paw + const Offset(0, 1.6),
-          width: 7.5,
-          height: 4.5,
-        ),
-        Paint()..color = const Color(0xff6b5d56),
+    }
+    final look = cat;
+    if (look != null && !pose.front) {
+      look.body(
+        canvas,
+        pose.cat,
+        t,
+        tilt: pose.tilt,
+        gaze: pose.gaze,
+        joy: pose.joy,
+        turn: pose.turn,
+        blink: pose.blink,
+        restingPaws: false,
       );
     }
-    if (t > .3 && t < .5 && !reducedMotion) {
+    if (t <= 0) return;
+    final mouth = pose.onPack(packWidth / 2, 4);
+    _beam(canvas, mouth, 176, 100, open * (1 - .55 * part(t, .8, 1)));
+    if (pose.rise > 0) {
+      // The card springs a little above its place and settles.
+      final lift = pose.rise + math.sin(pose.rise * math.pi) * .07;
+      final sway = math.sin(part(t, .66, 1) * math.pi * 2) * .05;
+      canvas.save();
+      canvas.translate(mouth.dx, mouth.dy + 146 - lift * 142);
+      canvas.rotate(sway);
+      _hiddenCard(canvas, const Rect.fromLTWH(-54, -108, 108, 152), colors);
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PackBackPainter old) =>
+      old.t != t || old.colors != colors || old.cat != cat;
+}
+
+class _PackFrontPainter extends CustomPainter {
+  final PackPose pose;
+  final PackStyle style;
+  final double t;
+  final List<Color> colors;
+  final _CatLook? cat;
+  final bool celestial;
+  const _PackFrontPainter(
+    this.pose,
+    this.style,
+    this.t,
+    this.colors,
+    this.cat,
+    this.celestial,
+  );
+
+  static final _label = TextPainter(
+    text: const TextSpan(
+      text: 'SOBRE SORPRESA',
+      style: TextStyle(
+        fontFamily: 'Nunito',
+        color: Color(0xffffe8b1),
+        fontSize: 10,
+        letterSpacing: 2,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+    textDirection: TextDirection.ltr,
+  )..layout();
+
+  /// The strip between two distances from its left end, y from 0 to 42.
+  void _strip(Canvas canvas, double from, double to, double alpha) {
+    if (to - from < 1 || alpha <= 0) return;
+    canvas.save();
+    canvas.clipRect(Rect.fromLTRB(from, -2, to, sealHeight + 2));
+    final shape = Path()
+      ..moveTo(-2, 4)
+      ..quadraticBezierTo(-2, -1, 5, -1)
+      ..lineTo(packWidth - 5, -1)
+      ..quadraticBezierTo(packWidth + 2, -1, packWidth + 2, 4)
+      ..lineTo(packWidth + 2, sealHeight - 5);
+    for (var i = 18; i >= 0; i--) {
+      shape.lineTo(
+        -2 + (packWidth + 4) * i / 18,
+        sealHeight - (i.isEven ? 5 : 0),
+      );
+    }
+    shape.close();
+    canvas.drawPath(
+      shape,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color.lerp(
+              colors.last,
+              Colors.white,
+              .16,
+            )!.withValues(alpha: alpha),
+            colors.last.withValues(alpha: alpha),
+          ],
+        ).createShader(const Rect.fromLTWH(0, 0, packWidth, sealHeight)),
+    );
+    if (alpha > .5) {
+      _label.paint(
+        canvas,
+        Offset(
+          (packWidth - _label.width) / 2,
+          (sealHeight - _label.height) / 2 - 2,
+        ),
+      );
+    }
+    canvas.restore();
+  }
+
+  void _seal(Canvas canvas) {
+    final fly = pose.thrown;
+    final alpha = 1 - part(fly, .55, 1);
+    final origin = pose.onPack(0, 0);
+    if (pose.pops) {
+      if (pose.tear <= 0) {
+        canvas.save();
+        canvas.translate(origin.dx, origin.dy);
+        canvas.rotate(pose.lean);
+        _strip(canvas, 0, packWidth, 1);
+        canvas.restore();
+        return;
+      }
+      // Cut in three by the claws, or shot off in one piece.
+      final pieces = style == PackStyle.claw ? 3 : 1;
+      final width = packWidth / pieces;
+      for (var i = 0; i < pieces; i++) {
+        final way = pieces == 1 ? .35 : i - 1.0;
+        final up = easeOut(fly);
+        canvas.save();
+        canvas.translate(
+          origin.dx + width * (i + .5) + way * 74 * up,
+          origin.dy + sealHeight / 2 - 150 * up + 100 * fly * fly,
+        );
+        canvas.rotate(way * 2.4 * fly + (pieces == 1 ? -1.1 * fly : .5 * fly));
+        canvas.translate(-width * (i + .5), -sealHeight / 2);
+        _strip(canvas, width * i, width * (i + 1), alpha);
+        canvas.restore();
+      }
+      return;
+    }
+    final torn = pose.tear * packWidth;
+    if (torn < packWidth) {
+      canvas.save();
+      canvas.translate(origin.dx, origin.dy);
+      canvas.rotate(pose.lean);
+      _strip(canvas, torn, packWidth, 1);
+      canvas.restore();
+    }
+    if (torn > 0) {
+      final hinge = pose.onPack(torn, 12);
+      canvas.save();
+      canvas.translate(
+        hinge.dx + 70 * easeOut(fly),
+        hinge.dy - 96 * easeOut(fly) + 60 * fly * fly,
+      );
+      canvas.rotate(pose.fold + pose.lean + 1.5 * fly);
+      canvas.translate(-torn, -12);
+      _strip(canvas, 0, torn, alpha);
+      canvas.restore();
+      if (torn < packWidth) {
+        // Light leaks through the part that is already open.
+        final from = pose.onPack(4, 2), to = pose.onPack(torn, 2);
+        canvas.drawLine(
+          from,
+          to,
+          Paint()
+            ..color = const Color(0xfffff3c4)
+            ..strokeWidth = 4
+            ..strokeCap = StrokeCap.round
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+        );
+      }
+    }
+  }
+
+  void _cat(Canvas canvas) {
+    final look = cat;
+    if (look == null) return;
+    if (pose.front) {
+      look.body(
+        canvas,
+        pose.cat,
+        t,
+        tilt: pose.tilt,
+        gaze: pose.gaze,
+        joy: pose.joy,
+        turn: pose.turn,
+        blink: pose.blink,
+        restingPaws: pose.leftPaw == null,
+      );
+    }
+    for (final (paw, left) in [(pose.leftPaw, true), (pose.rightPaw, false)]) {
+      if (paw != null) {
+        look.arm(canvas, pose.cat, paw, left: left, tilt: pose.tilt);
+      }
+    }
+  }
+
+  void _slashes(Canvas canvas) {
+    final k = pose.slash;
+    final fade = 1 - part(t, .55, .7);
+    if (k <= 0 || fade <= 0) return;
+    for (var i = 0; i < 3; i++) {
+      final from = Offset(92 + i * 26, 88 + i * 4);
+      final to = Offset(214 + i * 26, 214 + i * 10);
+      final end = Offset.lerp(from, to, easeOut(k))!;
+      final middle = Offset.lerp(from, end, .5)! + const Offset(12, -10);
+      final normal =
+          Offset(-(end - from).dy, (end - from).dx) /
+          math.max(1, (end - from).distance);
+      final shape = Path()
+        ..moveTo(from.dx, from.dy)
+        ..quadraticBezierTo(
+          middle.dx + normal.dx * 5,
+          middle.dy + normal.dy * 5,
+          end.dx,
+          end.dy,
+        )
+        ..quadraticBezierTo(
+          middle.dx - normal.dx * 5,
+          middle.dy - normal.dy * 5,
+          from.dx,
+          from.dy,
+        );
+      canvas.drawPath(
+        shape,
+        Paint()
+          ..color = colors.first.withValues(alpha: .8 * fade)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+      );
+      canvas.drawPath(
+        shape,
+        Paint()..color = const Color(0xfffffbe6).withValues(alpha: fade),
+      );
+    }
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    _seal(canvas);
+    if (t <= 0) return;
+    if (style == PackStyle.claw) _slashes(canvas);
+    _cat(canvas);
+    final burst = switch (style) {
+      PackStyle.peel => .56,
+      PackStyle.bite => .56,
+      _ => .51,
+    };
+    _foil(
+      canvas,
+      pose.onPack(packWidth / 2, 8),
+      part(t, burst, burst + .42),
+      colors,
+      count: celestial ? 34 : 24,
+      seed: style.index,
+    );
+    // Small effort marks while the cat pulls or shakes.
+    if (t > .3 &&
+        t < .5 &&
+        style != PackStyle.claw &&
+        style != PackStyle.pounce) {
       final ink = Paint()
-        ..color = const Color(0xffddbb73)
-        ..strokeWidth = 1.6
+        ..color = const Color(0xffd9a441)
+        ..strokeWidth = 2.4
         ..strokeCap = StrokeCap.round;
       for (var i = 0; i < 3; i++) {
-        final start = grip + Offset(-8.0 + i * 7, -14);
-        canvas.drawLine(start, start + Offset(-3.0 + i * 3, -5), ink);
+        final a = -math.pi * (.62 + i * .13);
+        final from = pose.cat + const Offset(62, 58);
+        final way = Offset(math.cos(a), math.sin(a));
+        final r = 62 + 3 * math.sin(t * 90 + i);
+        canvas.drawLine(from + way * r, from + way * (r + 8), ink);
+      }
+    }
+    final twinkle = part(t, .7, 1);
+    if (twinkle > 0) {
+      for (var i = 0; i < 7; i++) {
+        final k = part(twinkle, i * .07, i * .07 + .55);
+        _sparkle(
+          canvas,
+          pose.onPack(packWidth / 2, 0) +
+              Offset((i - 3) * 27.0, -34 - ((i * 37) % 60)),
+          9 * math.sin(k * math.pi),
+          const Color(0xffffe08a),
+        );
       }
     }
   }
 
   @override
-  bool shouldRepaint(_OpeningCatChoreography old) =>
-      old.outfit != outfit ||
-      old.cleanliness != cleanliness ||
-      old.progress != progress ||
-      old.cat != cat ||
-      old.reducedMotion != reducedMotion;
+  bool shouldRepaint(_PackFrontPainter old) =>
+      old.t != t ||
+      old.style != style ||
+      old.colors != colors ||
+      old.cat != cat;
+}
+
+class _MultiPackPainter extends CustomPainter {
+  final MultiPackStyle style;
+  final double t;
+  final List<Color> colors;
+  final _CatLook opener, friend;
+  const _MultiPackPainter(
+    this.style,
+    this.t,
+    this.colors,
+    this.opener,
+    this.friend,
+  );
+
+  static const _size = Size(56, 78);
+
+  void _pack(Canvas canvas, MiniPack p) {
+    if (p.scale <= 0) return;
+    canvas.save();
+    canvas.translate(p.at.dx, p.at.dy);
+    canvas.rotate(p.angle);
+    canvas.scale(p.scale);
+    final rect = Rect.fromCenter(
+      center: Offset.zero,
+      width: _size.width,
+      height: _size.height,
+    );
+    if (p.open > 0) {
+      _beam(canvas, rect.topCenter, 46, 34, p.open);
+      _hiddenCard(
+        canvas,
+        Rect.fromLTWH(-21, rect.top + 6 - 30 * p.open, 42, 60),
+        colors,
+      );
+    }
+    final body = RRect.fromRectAndRadius(rect, const Radius.circular(8));
+    canvas.drawRRect(
+      body,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: colors,
+        ).createShader(rect),
+    );
+    canvas.drawRRect(
+      body,
+      Paint()
+        ..color = const Color(0xfff7dfab)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4,
+    );
+    paintPackPaw(canvas, const Offset(0, 9), 27, const Color(0xffffedc6));
+    if (p.open < 1) {
+      canvas.save();
+      canvas.translate(28 * p.open, rect.top - 24 * p.open);
+      canvas.rotate(p.open * 1.2);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(-29, -1, 58, 15),
+          const Radius.circular(4),
+        ),
+        Paint()..color = colors.last.withValues(alpha: 1 - p.open),
+      );
+      canvas.restore();
+    }
+    canvas.restore();
+  }
+
+  void _giftBox(Canvas canvas, {required bool lid}) {
+    final shake =
+        math.sin(part(t, .12, .35) * math.pi * 12) *
+        3.5 *
+        part(t, .12, .35) *
+        (t < .36 ? 1 : 0);
+    canvas.save();
+    canvas.translate(170 + shake, 354);
+    canvas.rotate(shake * .012);
+    const box = Rect.fromLTWH(-68, -92, 136, 90);
+    if (!lid) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(box, const Radius.circular(8)),
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [colors.first, colors[1]],
+          ).createShader(box),
+      );
+      canvas.drawRect(
+        const Rect.fromLTWH(-10, -92, 20, 90),
+        Paint()..color = const Color(0xffffe3a0),
+      );
+    } else {
+      final fly = part(t, .36, .7);
+      canvas.translate(-60 * fly, -96 - 190 * easeOut(fly) + 130 * fly * fly);
+      canvas.rotate(-2.2 * fly);
+      final fade = 1 - part(fly, .7, 1);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(-75, -18, 150, 26),
+          const Radius.circular(7),
+        ),
+        Paint()..color = colors[1].withValues(alpha: fade),
+      );
+      final gold = Paint()
+        ..color = const Color(0xffffe3a0).withValues(alpha: fade);
+      canvas.drawRect(const Rect.fromLTWH(-10, -18, 20, 26), gold);
+      for (final s in [-1.0, 1.0]) {
+        canvas.save();
+        canvas.translate(s * 13, -25);
+        canvas.rotate(s * .5);
+        canvas.drawOval(
+          Rect.fromCenter(center: Offset.zero, width: 27, height: 15),
+          gold,
+        );
+        canvas.restore();
+      }
+    }
+    canvas.restore();
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    _aura(canvas, size, colors.first, .18 + .2 * part(t, .45, .8));
+    final joy = part(t, .78, 1);
+    final packs = [for (var i = 0; i < 10; i++) MiniPack.pose(style, i, t)];
+    final step = t * math.pi * 22;
+    switch (style) {
+      case MultiPackStyle.rain:
+        for (final p in packs) {
+          _pack(canvas, p);
+        }
+        // Runs under the wrappers and taps each column as it passes.
+        final run = part(t, .4, .76);
+        final x = mix(-120, 222, run);
+        final running = run > 0 && run < 1;
+        final at = Offset(x, 238 - (running ? math.sin(step).abs() * 15 : 0));
+        final peek = backOut(part(t, .06, .22)) * (1 - part(t, .34, .42));
+        friend.body(
+          canvas,
+          Offset(mix(-120, -2, math.max(peek, easeOut(part(t, .62, .8)))), 238),
+          t,
+          gaze: .9,
+          turn: .25,
+          joy: joy,
+        );
+        opener.body(
+          canvas,
+          at,
+          t,
+          tilt: running ? .08 + math.sin(step) * .05 : 0,
+          gaze: running ? .6 : -.8,
+          turn: running ? .5 : -.25,
+          joy: joy,
+          restingPaws: !running,
+        );
+        if (running) {
+          opener.arm(
+            canvas,
+            at,
+            at + Offset(36 + math.sin(step) * 12, 112),
+            left: true,
+          );
+          opener.arm(
+            canvas,
+            at,
+            at + Offset(96, 24 + math.sin(step) * 8),
+            left: false,
+            pads: true,
+          );
+        }
+      case MultiPackStyle.fan:
+        final come = easeOut(part(t, 0, .16));
+        final left = Offset(mix(-130, -8, come), 240);
+        final right = Offset(mix(346, 224, come), 240);
+        final cheer = math.sin(part(t, .74, .9) * math.pi) * 16;
+        final hold = t < .74 && come > .6;
+        for (final (look, at, isLeft) in [
+          (opener, left, true),
+          (friend, right, false),
+        ]) {
+          look.body(
+            canvas,
+            at - Offset(0, cheer),
+            t,
+            gaze: isLeft ? .9 : -.9,
+            turn: isLeft ? .3 : -.3,
+            joy: joy,
+          );
+        }
+        for (final p in packs) {
+          _pack(canvas, p);
+        }
+        if (hold) {
+          opener.arm(
+            canvas,
+            left,
+            Offset(132, 296 + math.sin(t * 40) * 2),
+            left: false,
+          );
+          friend.arm(
+            canvas,
+            right,
+            Offset(208, 296 - math.sin(t * 40) * 2),
+            left: true,
+          );
+        }
+      case MultiPackStyle.tower:
+        final come = easeOut(part(t, .06, .22));
+        final push = math.sin(part(t, .34, .5) * math.pi);
+        final at = Offset(mix(-130, -26, come) + push * 14, 238);
+        friend.body(
+          canvas,
+          Offset(
+            222,
+            mix(380, 238, easeOut(part(t, .1, .24))) -
+                math.sin(part(t, .44, .56) * math.pi) * 34,
+          ),
+          t,
+          gaze: -.9,
+          turn: -.3,
+          joy: joy,
+          blink: t > .42 && t < .5,
+        );
+        opener.body(
+          canvas,
+          at,
+          t,
+          tilt: push * .1,
+          gaze: .9,
+          turn: .3,
+          joy: joy,
+          restingPaws: push == 0,
+        );
+        for (final p in packs) {
+          _pack(canvas, p);
+        }
+        if (push > 0) {
+          opener.arm(canvas, at, at + const Offset(44, 113), left: true);
+          opener.arm(
+            canvas,
+            at,
+            at + Offset(mix(84, 142, push), mix(108, 52, push)),
+            left: false,
+            pads: true,
+          );
+        }
+      case MultiPackStyle.wheel:
+        final spin = part(t, .1, .78);
+        final at = Offset(108, 122 - math.sin(spin * math.pi * 5).abs() * 10);
+        final look = math.sin(t * 2 + easeIn(spin) * 11);
+        opener.body(
+          canvas,
+          at,
+          t,
+          gaze: look,
+          turn: look * .45,
+          joy: joy,
+          restingPaws: spin == 0 || spin == 1,
+        );
+        if (spin > 0 && spin < 1) {
+          opener.arm(
+            canvas,
+            at,
+            at + Offset(16, 40 + 14 * look),
+            left: true,
+            pads: true,
+          );
+          opener.arm(
+            canvas,
+            at,
+            at + Offset(108, 40 - 14 * look),
+            left: false,
+            pads: true,
+          );
+        }
+        for (final p in packs) {
+          _pack(canvas, p);
+        }
+      case MultiPackStyle.box:
+        final pop = backOut(part(t, .36, .5));
+        final at = Offset(108, mix(272, 176, pop));
+        final come = easeOut(part(t, .04, .18));
+        friend.body(
+          canvas,
+          Offset(
+            mix(-130, -14, come),
+            238 - math.sin(part(t, .36, .48) * math.pi) * 26,
+          ),
+          t,
+          gaze: .9,
+          turn: .3,
+          joy: joy,
+        );
+        if (t > .36) {
+          opener.body(
+            canvas,
+            at,
+            t,
+            joy: joy,
+            tilt: math.sin(t * 24) * .04,
+            restingPaws: false,
+          );
+        }
+        _giftBox(canvas, lid: false);
+        if (t > .36) {
+          opener.arm(canvas, at, const Offset(136, 264), left: true);
+          opener.arm(canvas, at, const Offset(204, 264), left: false);
+        }
+        for (final p in packs) {
+          _pack(canvas, p);
+        }
+        _giftBox(canvas, lid: true);
+        _foil(
+          canvas,
+          const Offset(170, 262),
+          part(t, .36, .8),
+          colors,
+          force: 190,
+          count: 26,
+        );
+    }
+    for (var i = 0; i < 10; i++) {
+      final start = MiniPack.openAt(style, i);
+      _foil(
+        canvas,
+        packs[i].at - const Offset(0, 34),
+        part(t, start, start + .24),
+        colors,
+        count: 7,
+        force: 54,
+        seed: i,
+      );
+    }
+    final light = part(t, .88, 1);
+    if (light > 0) {
+      canvas.drawCircle(
+        const Offset(170, 176),
+        36 + 90 * light,
+        Paint()
+          ..shader =
+              RadialGradient(
+                colors: [
+                  const Color(0xfffff3c9).withValues(alpha: .95 * light),
+                  const Color(0x00fff3c9),
+                ],
+              ).createShader(
+                Rect.fromCircle(
+                  center: const Offset(170, 176),
+                  radius: 36 + 90 * light,
+                ),
+              ),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_MultiPackPainter old) => old.t != t || old.style != style;
 }
 
 class _PackFace extends StatelessWidget {
@@ -535,33 +1180,37 @@ class _PawPainter extends CustomPainter {
   final Color color;
   const _PawPainter(this.color);
   @override
-  void paint(Canvas canvas, Size size) {
-    canvas.save();
-    canvas.scale(size.width / 64, size.height / 64);
-    final paint = Paint()..color = color;
-    for (final oval in [
-      const Rect.fromLTWH(3, 18, 13, 19),
-      const Rect.fromLTWH(17, 5, 13, 21),
-      const Rect.fromLTWH(34, 5, 13, 21),
-      const Rect.fromLTWH(48, 18, 13, 19),
-    ]) {
-      canvas.drawOval(oval, paint);
-    }
-    canvas.drawPath(
-      Path()
-        ..moveTo(32, 29)
-        ..cubicTo(24, 29, 19, 39, 13, 46)
-        ..cubicTo(3, 61, 20, 62, 32, 55)
-        ..cubicTo(44, 62, 61, 61, 51, 46)
-        ..cubicTo(45, 39, 40, 29, 32, 29)
-        ..close(),
-      paint,
-    );
-    canvas.restore();
-  }
+  void paint(Canvas canvas, Size size) =>
+      paintPackPaw(canvas, size.center(Offset.zero), size.width, color);
 
   @override
   bool shouldRepaint(_PawPainter oldDelegate) => oldDelegate.color != color;
+}
+
+void paintPackPaw(Canvas canvas, Offset center, double size, Color color) {
+  canvas.save();
+  canvas.translate(center.dx - size / 2, center.dy - size / 2);
+  canvas.scale(size / 64);
+  final paint = Paint()..color = color;
+  for (final oval in const [
+    Rect.fromLTWH(3, 18, 13, 19),
+    Rect.fromLTWH(17, 5, 13, 21),
+    Rect.fromLTWH(34, 5, 13, 21),
+    Rect.fromLTWH(48, 18, 13, 19),
+  ]) {
+    canvas.drawOval(oval, paint);
+  }
+  canvas.drawPath(
+    Path()
+      ..moveTo(32, 29)
+      ..cubicTo(24, 29, 19, 39, 13, 46)
+      ..cubicTo(3, 61, 20, 62, 32, 55)
+      ..cubicTo(44, 62, 61, 61, 51, 46)
+      ..cubicTo(45, 39, 40, 29, 32, 29)
+      ..close(),
+    paint,
+  );
+  canvas.restore();
 }
 
 /// Light catches the wrapper before the seal tears, then escapes along the seam.
@@ -640,114 +1289,4 @@ class _WrapperPattern extends CustomPainter {
 
   @override
   bool shouldRepaint(_WrapperPattern oldDelegate) => false;
-}
-
-class _SealClipper extends CustomClipper<Path> {
-  const _SealClipper();
-  @override
-  Path getClip(Size size) {
-    final path = Path()
-      ..lineTo(size.width, 0)
-      ..lineTo(size.width, size.height - 5);
-    for (var i = 18; i >= 0; i--) {
-      path.lineTo(size.width * i / 18, size.height - (i.isEven ? 5 : 0));
-    }
-    return path..close();
-  }
-
-  @override
-  bool shouldReclip(_SealClipper oldClipper) => false;
-}
-
-enum _PackParticles { glint, ribbon, celestial }
-
-class _OpeningSparkles extends CustomPainter {
-  final double progress;
-  final Color color;
-  final _PackParticles variant;
-  const _OpeningSparkles(this.progress, this.color, this.variant);
-  @override
-  void paint(Canvas canvas, Size size) {
-    final burst = ((progress - .25) / .75).clamp(0.0, 1.0);
-    if (burst == 0 || burst == 1) return;
-    final alpha = math.sin(burst * math.pi) * .75;
-    final paint = Paint()
-      ..strokeWidth = 1.5
-      ..strokeCap = StrokeCap.round;
-    for (var i = 0; i < 16; i++) {
-      final baseAngle = i * math.pi * 2 / 16;
-      final extent = i.isEven ? 4.0 : 2.0;
-      final center = Offset(size.width / 2, 180);
-      switch (variant) {
-        case _PackParticles.glint:
-          final radius = 95 + burst * 55 + (i % 3) * 8;
-          final p =
-              center +
-              Offset(math.cos(baseAngle), math.sin(baseAngle)) * radius;
-          paint.color = Color.lerp(
-            color,
-            const Color(0xffe6b64c),
-            .6,
-          )!.withValues(alpha: alpha);
-          canvas.drawLine(
-            p.translate(-extent, 0),
-            p.translate(extent, 0),
-            paint,
-          );
-          canvas.drawLine(
-            p.translate(0, -extent),
-            p.translate(0, extent),
-            paint,
-          );
-        case _PackParticles.ribbon:
-          final angle = baseAngle + burst * (i.isEven ? .5 : -.5);
-          final radial = Offset(math.cos(angle), math.sin(angle));
-          final tangent = Offset(-radial.dy, radial.dx);
-          final p = center + radial * (90 + burst * 64 + (i % 3) * 8);
-          paint
-            ..color = Color.lerp(
-              color,
-              const Color(0xffabfce4),
-              .74,
-            )!.withValues(alpha: alpha)
-            ..style = PaintingStyle.stroke;
-          canvas.drawPath(
-            Path()
-              ..moveTo(p.dx, p.dy)
-              ..relativeQuadraticBezierTo(
-                tangent.dx * 9,
-                tangent.dy * 9,
-                radial.dx * 11 + tangent.dx * 5,
-                radial.dy * 11 + tangent.dy * 5,
-              ),
-            paint,
-          );
-          paint.style = PaintingStyle.fill;
-        case _PackParticles.celestial:
-          final angle = baseAngle + burst * 1.1;
-          final radius = 77 + burst * 68 + (i % 4) * 9;
-          final p =
-              center +
-              Offset(math.cos(angle) * radius, math.sin(angle) * radius * .82);
-          paint.color =
-              (i.isEven ? const Color(0xffd4fbf2) : const Color(0xffddd1ff))
-                  .withValues(alpha: alpha);
-          canvas.drawPath(
-            Path()
-              ..moveTo(p.dx, p.dy - extent * 1.65)
-              ..lineTo(p.dx + extent, p.dy)
-              ..lineTo(p.dx, p.dy + extent * 1.65)
-              ..lineTo(p.dx - extent, p.dy)
-              ..close(),
-            paint,
-          );
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_OpeningSparkles oldDelegate) =>
-      oldDelegate.progress != progress ||
-      oldDelegate.color != color ||
-      oldDelegate.variant != variant;
 }

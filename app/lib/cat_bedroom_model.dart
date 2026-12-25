@@ -18,7 +18,7 @@ class CatBedroom {
   static const palettes = ['forest', 'rose', 'lavender', 'sunset'];
   static const beds = ['basket', 'cloud', 'star'];
   static const rugs = ['round', 'paw', 'none'];
-  static const decorations = ['plant', 'books', 'toys'];
+  static const decorations = ['plant', 'books', 'toys', 'tree', 'none'];
   factory CatBedroom.defaults({bool lady = false}) => lady
       ? const CatBedroom(palette: 'rose', bed: 'cloud', decoration: 'toys')
       : const CatBedroom();

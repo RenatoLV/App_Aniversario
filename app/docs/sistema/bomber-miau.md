@@ -1,0 +1,38 @@
+# Bomber Miau
+
+Duelo de dos gatos en una arena de 11 × 13. Código en `lib/bomber/`; servidor en `functions/bomber_*.cjs`.
+
+| Archivo | Qué hace |
+| --- | --- |
+| `bomber_simulation.dart` | Reglas y movimiento; local contra la IA o reflejo de la sala en línea |
+| `bomber_ai.dart` | Rival en tres niveles: Fácil, Normal y Difícil |
+| `bomber_network.dart` | Sala de Realtime Database y llamadas al servidor |
+| `bomber_match.dart` | Partida, marcador, resultado y opciones |
+| `bomber_screen.dart` | Menú con vista previa viva |
+| `bomber_controls.dart` | Palanca, flechas, botón de bomba y preferencias |
+| `bomber_painter.dart`, `bomber_art.dart` | Arena, bombas, fuego y poderes |
+| `bomber_cats.dart` | Cómo camina el gato |
+
+## Los gatos
+
+Maru y Lady son **el mismo modelo en todos los juegos**: el de `lib/cat_character.dart`, con la ropa de la casita. Bomber usa `WalkingCatPainter`, que solo le agrega el paso. Milo y Nube son ese modelo con otro pelaje. No dibujes gatos aparte para un juego.
+
+## Controles
+
+- El gato avanza en cuatro direcciones a velocidad completa y puede pedir el giro antes de llegar a la esquina.
+- La palanca aparece donde se apoya el pulgar. En Opciones hay flechas fijas y modo zurdo.
+- Las preferencias viven en `bomber.settings`, solo en ese teléfono.
+
+## IA
+
+Cada nivel cambia el ritmo, la reacción, la espera entre bombas y si busca o encierra. Toda la dificultad está en `BomberLevel`. `test/bomber_play_test.dart` comprueba que cada nivel le gane con claridad al anterior.
+
+## Premios
+
+`rewardBomber(partida, coins, won)` guarda un solo registro (`bomberClaim`) y paga la diferencia. Los recibos antiguos se resumen al abrir la app.
+
+## Servidor
+
+El tamaño del tablero está en `functions/bomber_engine.cjs` y en `BomberConfig`. El cliente dibuja el tamaño que manda la sala, así que funciona aunque las funciones desplegadas sigan en 13 × 15.
+
+La red se explica en [tiempo-real.md](tiempo-real.md).

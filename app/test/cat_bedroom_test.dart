@@ -66,23 +66,36 @@ void main() {
       ),
     );
     Future<void> choose(Finder control) async {
-      await Scrollable.ensureVisible(tester.element(control), alignment: .7);
+      await Scrollable.ensureVisible(tester.element(control), alignment: .3);
       await tester.pump();
       await tester.tap(control);
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
     }
 
-    await tester.tap(find.byKey(const ValueKey('care-room-bedroom')));
+    Finder cat(String name) => find.descendant(
+      of: find.byType(SegmentedButton<CatKind>),
+      matching: find.text(name),
+    );
+
+    Future<void> open(DecorSlot slot) =>
+        choose(find.byKey(ValueKey('decor-slot-${slot.name}')));
+
+    await choose(find.byKey(const ValueKey('care-room-bedroom')));
+    await tester.tap(find.byKey(const ValueKey('care-decorate')));
     await tester.pump();
     await choose(find.byKey(const ValueKey('room-sunset')));
+    await open(DecorSlot.seat);
     await choose(find.byKey(const ValueKey('room-star')));
+    await open(DecorSlot.wall);
     await choose(find.byKey(const ValueKey('room-poster-6')));
     expect(store.catCare.bedroom(CatKind.maru).poster, 6);
     expect(find.byKey(const ValueKey('room-poster-13')), findsNothing);
-    await choose(find.text('Lady'));
+    await choose(cat('Lady'));
     expect(store.catCare.bedroom(CatKind.lady).palette, 'rose');
+    await open(DecorSlot.palette);
     await choose(find.byKey(const ValueKey('room-lavender')));
-    await choose(find.text('Maru'));
+    await choose(cat('Maru'));
     expect(store.catCare.bedroom(CatKind.maru).palette, 'sunset');
     expect(store.catCare.bedroom(CatKind.maru).bed, 'star');
     expect(GameStore(prefs).catCare.bedroom(CatKind.lady).palette, 'lavender');

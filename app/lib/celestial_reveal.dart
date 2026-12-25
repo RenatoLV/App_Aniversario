@@ -6,11 +6,16 @@ import 'cat_character.dart';
 import 'card_media.dart';
 import 'store.dart';
 import 'game_audio.dart';
+import 'celestial_scenes.dart';
+import 'pack_styles.dart';
 
 class CelestialRevealDialog extends StatefulWidget {
   final int cardId, copies;
   final int? queuePosition, queueCount;
   final String collectionId;
+
+  /// Which arrival to play; without one, the next that hasn't been seen.
+  final CelestialScene? scene;
   const CelestialRevealDialog({
     super.key,
     required this.cardId,
@@ -18,6 +23,7 @@ class CelestialRevealDialog extends StatefulWidget {
     this.queueCount,
     required this.copies,
     required this.collectionId,
+    this.scene,
   });
   @override
   State<CelestialRevealDialog> createState() => _CelestialRevealDialogState();
@@ -25,21 +31,58 @@ class CelestialRevealDialog extends StatefulWidget {
 
 class _CelestialRevealDialogState extends State<CelestialRevealDialog>
     with SingleTickerProviderStateMixin {
+  static final _scenes = OpeningBag(CelestialScene.values);
+  static const _length = Duration(milliseconds: 5200);
+  late final CelestialScene _scene = widget.scene ?? _scenes.next();
   late final AnimationController _reveal = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 3800),
+    duration: _length,
   );
-  bool _started = false, _burstSound = false;
+  bool _started = false, _skipped = false;
+  int _played = 0;
+
   @override
   void initState() {
     super.initState();
-    _reveal.addListener(() {
-      if (!_burstSound && _reveal.value >= .46) {
-        _burstSound = true;
-        GameAudio.instance.play(GameSfx.reveal);
-        HapticFeedback.heavyImpact();
+    _reveal.addListener(_tick);
+  }
+
+  /// Sound and vibration follow the picture: heartbeat, then the hit.
+  void _tick() {
+    if (_skipped) return;
+    final seconds = _reveal.value * _length.inMilliseconds / 1000;
+    final hit = celestialImpact * _length.inMilliseconds / 1000;
+    final cues = <(double, VoidCallback)>[
+      (0, () => GameAudio.instance.play(GameSfx.celestialRise)),
+      for (final beat in [.9, 1.7, 2.35, 2.85])
+        (beat, HapticFeedback.lightImpact),
+      (hit - _scene.soundLead, () => GameAudio.instance.play(_scene.sound)),
+      (
+        hit,
+        () {
+          GameAudio.instance.stopEffect(GameSfx.celestialRise);
+          HapticFeedback.heavyImpact();
+        },
+      ),
+      (hit + .18, HapticFeedback.heavyImpact),
+      (hit + .8, () => GameAudio.instance.play(GameSfx.kitten)),
+    ];
+    for (final (i, cue) in cues.indexed) {
+      if (seconds >= cue.$1 && _played & (1 << i) == 0) {
+        _played |= 1 << i;
+        cue.$2();
       }
-    });
+    }
+  }
+
+  void _skip() {
+    _skipped = true;
+    GameAudio.instance
+      ..stopEffect(GameSfx.celestialRise)
+      ..stopEffect(_scene.sound)
+      ..play(GameSfx.reveal);
+    HapticFeedback.heavyImpact();
+    _reveal.value = 1;
   }
 
   @override
@@ -47,7 +90,7 @@ class _CelestialRevealDialogState extends State<CelestialRevealDialog>
     super.didChangeDependencies();
     if (MediaQuery.disableAnimationsOf(context)) {
       _started = true;
-      _burstSound = true;
+      _skipped = true;
       _reveal.value = 1;
     } else if (!_started) {
       _started = true;
@@ -57,206 +100,267 @@ class _CelestialRevealDialogState extends State<CelestialRevealDialog>
 
   @override
   void dispose() {
+    GameAudio.instance.stopEffect(GameSfx.celestialRise);
     _reveal.dispose();
     super.dispose();
   }
 
-  double _part(double t, double start, double span) =>
-      ((t - start) / span).clamp(0.0, 1.0);
+  /// How the card itself comes in, different for each scene.
+  Matrix4 _arrival(double k) {
+    final pop = backOut(k);
+    final m = Matrix4.identity();
+    switch (_scene) {
+      case CelestialScene.eclipse:
+        m.scaleByDouble(mix(.25, 1, pop), mix(.25, 1, pop), 1, 1);
+      case CelestialScene.comet:
+        m
+          ..translateByDouble(0, -46 * math.sin(k * math.pi), 0, 1)
+          ..rotateZ(-.35 * (1 - pop))
+          ..scaleByDouble(mix(.5, 1, pop), mix(.5, 1, pop), 1, 1);
+      case CelestialScene.constellation:
+        // Turns over once like a flipped card.
+        m.scaleByDouble(
+          math.max(.03, math.cos(math.pi * 2 * (1 - easeOut(k))).abs()) *
+              mix(.5, 1, k),
+          mix(.5, 1, pop),
+          1,
+          1,
+        );
+      case CelestialScene.portal:
+        m
+          ..rotateZ(-math.pi * 2 * (1 - easeOut(k)))
+          ..scaleByDouble(mix(.02, 1, pop), mix(.02, 1, pop), 1, 1);
+      case CelestialScene.gate:
+        m
+          ..translateByDouble(0, 90 * (1 - easeOut(k)), 0, 1)
+          ..scaleByDouble(mix(.6, 1, easeOut(k)), mix(.6, 1, easeOut(k)), 1, 1);
+    }
+    return m;
+  }
+
+  Widget _card(
+    CelestialCardDefinition card,
+    Widget artwork,
+    Size size,
+    double k,
+  ) {
+    final light = _scene.palette[0];
+    return Opacity(
+      opacity: math.min(1, k * 4),
+      child: Transform(
+        alignment: Alignment.center,
+        transform: _arrival(k),
+        child: Container(
+          key: const ValueKey('celestial-revealed'),
+          width: size.width,
+          height: size.height,
+          padding: const EdgeInsets.all(9),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [light, _scene.palette[2], _scene.palette[1]],
+            ),
+            border: Border.all(color: const Color(0xffffe29b), width: 3),
+            boxShadow: [
+              BoxShadow(color: light.withValues(alpha: .65), blurRadius: 34),
+            ],
+          ),
+          child: Column(
+            children: [
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: ColoredBox(
+                    color: const Color(0xff171a36),
+                    child: artwork,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                card.name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 14,
+                  shadows: [Shadow(color: Color(0xcc000000), blurRadius: 5)],
+                ),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                '✦ CELESTIAL ✦',
+                style: TextStyle(
+                  color: Color(0xffffedbd),
+                  fontSize: 9,
+                  letterSpacing: 1.5,
+                  shadows: [Shadow(color: Color(0xcc000000), blurRadius: 5)],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => Dialog(
-    backgroundColor: const Color(0xff171a36),
-    insetPadding: const EdgeInsets.all(16),
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(28),
-      side: const BorderSide(color: Color(0xffa0fff2), width: 2),
-    ),
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 410),
-      child: SingleChildScrollView(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
+  Widget build(BuildContext context) => Dialog.fullscreen(
+    backgroundColor: _scene.palette[3],
+    child: LayoutBuilder(
+      builder: (context, screen) => SingleChildScrollView(
+        clipBehavior: Clip.none,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: screen.maxHeight),
           child: AnimatedBuilder(
             animation: _reveal,
             child: CardMedia(cardId: widget.cardId),
-            builder: (context, artwork) {
-              final t = _reveal.value;
-              final reduced = MediaQuery.disableAnimationsOf(context);
-              final revealed = t >= .56;
-              final arrival = Curves.easeOutCubic.transform(_part(t, .56, .16));
-              final card = celestialCard(widget.cardId)!;
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    revealed
-                        ? '¡CELESTIAL!'
-                        : 'Algo brilla entre las estrellas…',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: Color(0xffb4fff3),
-                      fontSize: 20,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: .7,
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    widget.queuePosition == null
-                        ? 'Una carta entre las estrellas'
-                        : 'Carta ${widget.queuePosition} de ${widget.queueCount}',
-                    style: TextStyle(color: Color(0xffe8d7a0), fontSize: 12),
-                  ),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    height: 285,
-                    child: LayoutBuilder(
-                      builder: (context, c) => Stack(
-                        alignment: Alignment.center,
-                        clipBehavior: Clip.hardEdge,
-                        children: [
-                          Positioned.fill(
-                            child: IgnorePointer(
-                              child: CustomPaint(
-                                painter: CelestialBurstPainter(reduced ? 1 : t),
-                              ),
-                            ),
-                          ),
-                          if (t < .56)
-                            Opacity(
-                              opacity: 1 - _part(t, .42, .14),
-                              child: Transform.scale(
-                                scale: 1 - .08 * _part(t, .38, .18),
-                                child: Container(
-                                  key: const ValueKey('celestial-mystery'),
-                                  width: 174,
-                                  height: 238,
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(22),
-                                    gradient: const LinearGradient(
-                                      colors: [
-                                        Color(0xff253c66),
-                                        Color(0xff563982),
-                                      ],
-                                    ),
-                                    border: Border.all(
-                                      color: const Color(0xffb7fff0),
-                                      width: 3,
-                                    ),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: const Color(0xff83ecff)
-                                            .withValues(
-                                              alpha:
-                                                  .25 + _part(t, .2, .25) * .5,
-                                            ),
-                                        blurRadius: 28,
-                                      ),
-                                    ],
-                                  ),
-                                  child: Center(
-                                    child: CustomPaint(
-                                      size: const Size(134, 146),
-                                      painter: _ConstellationSeal(
-                                        _part(t, .03, .39),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          if (revealed)
-                            Transform.scale(
-                              scale: reduced ? 1 : .6 + arrival * .4,
-                              child: Container(
-                                key: const ValueKey('celestial-revealed'),
-                                width: math.min(205, c.maxWidth * .75),
-                                height: 254,
-                                padding: const EdgeInsets.all(9),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(20),
-                                  gradient: const LinearGradient(
-                                    colors: [
-                                      Color(0xffa8ffe8),
-                                      Color(0xff3d78a1),
-                                      Color(0xff715aa5),
-                                    ],
-                                  ),
-                                  border: Border.all(
-                                    color: const Color(0xffffe29b),
-                                    width: 3,
-                                  ),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                      color: Color(0x7785fff0),
-                                      blurRadius: 22,
-                                    ),
-                                  ],
-                                ),
-                                child: Column(
-                                  children: [
-                                    Expanded(
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(10),
-                                        child: ColoredBox(
-                                          color: const Color(0xff171a36),
-                                          child: artwork,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      card.name,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      textAlign: TextAlign.center,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w900,
-                                        fontSize: 14,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    const Text(
-                                      '✦ CELESTIAL ✦',
-                                      style: TextStyle(
-                                        color: Color(0xffffe29b),
-                                        fontSize: 9,
-                                        letterSpacing: 1.5,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          if (revealed) ...[
-                            Positioned(
-                              bottom: 0,
-                              left: -42 * (1 - arrival),
-                              child: CatActor(
-                                cat: CatKind.maru,
-                                size: 69,
-                                action: CatAction.pack,
-                                active: true,
-                                showLabel: false,
-                              ),
-                            ),
-                            Positioned(
-                              bottom: 0,
-                              right: -42 * (1 - arrival),
-                              child: CatActor(
-                                cat: CatKind.lady,
-                                size: 69,
-                                action: CatAction.pack,
-                                active: true,
-                                showLabel: false,
-                              ),
-                            ),
-                          ],
-                        ],
+            builder: (context, artwork) =>
+                _scenery(context, screen.biggest, artwork!),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _scenery(BuildContext context, Size screen, Widget artwork) {
+    final t = _reveal.value;
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final revealed = t >= celestialImpact;
+    final arrival = part(t, celestialImpact, celestialImpact + .13);
+    final card = celestialCard(widget.cardId)!;
+    final light = _scene.palette[0];
+    // The title gets its own room, with more of it for larger text.
+    final textScale = MediaQuery.textScalerOf(context).scale(1);
+    final titleRoom = 66 * textScale.clamp(1.0, 2.2) + 22;
+    final stage = titleRoom + (screen.height * .52).clamp(300.0, 460.0);
+    final center = Offset(
+      screen.width / 2,
+      titleRoom + (stage - titleRoom) / 2,
+    );
+    // The ground trembles before the hit and shakes with it.
+    final quake = reduced
+        ? 0.0
+        : revealed
+        ? 11 * math.pow(1 - part(t, celestialImpact, .8), 2).toDouble()
+        : 2.6 * easeIn(part(t, .3, celestialImpact));
+    final shake = Offset(math.sin(t * 310), math.cos(t * 270)) * quake;
+    final fear = revealed ? 0.0 : math.sin(t * 240) * 1.6 * part(t, .3, .6);
+    final cheer = math.sin(part(t, .7, .8) * math.pi) * 24;
+    TextStyle titleStyle(double size, double spacing) => TextStyle(
+      color: light,
+      fontSize: size,
+      fontWeight: FontWeight.w900,
+      letterSpacing: spacing,
+      shadows: const [Shadow(color: Color(0xe6000000), blurRadius: 10)],
+    );
+    final tall = (stage - titleRoom - 34).clamp(254.0, 310.0);
+    return Column(
+      children: [
+        SizedBox(
+          height: stage,
+          width: double.infinity,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: Transform.translate(
+                    offset: shake,
+                    child: RepaintBoundary(
+                      child: CustomPaint(
+                        key: revealed
+                            ? null
+                            : const ValueKey('celestial-mystery'),
+                        painter: CelestialScenePainter(
+                          _scene,
+                          t,
+                          screen,
+                          center,
+                        ),
                       ),
                     ),
                   ),
+                ),
+              ),
+              Positioned(
+                left: 16,
+                right: 16,
+                top: 14,
+                child: Column(
+                  children: [
+                    if (revealed)
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text('¡CELESTIAL!', style: titleStyle(26, 2)),
+                      )
+                    else
+                      Text(
+                        t < .38 ? _scene.omen : _scene.climax,
+                        textAlign: TextAlign.center,
+                        style: titleStyle(19, .4),
+                      ),
+                    const SizedBox(height: 4),
+                    if (widget.queuePosition != null || textScale < 1.3)
+                      Text(
+                        widget.queuePosition == null
+                            ? 'Una carta entre las estrellas'
+                            : 'Carta ${widget.queuePosition} de ${widget.queueCount}',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Color(0xfffff0c9),
+                          fontSize: 12,
+                          shadows: [
+                            Shadow(color: Color(0xe6000000), blurRadius: 8),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (revealed)
+                Positioned.fill(
+                  top: titleRoom,
+                  child: Center(
+                    child: _card(
+                      card,
+                      artwork,
+                      Size(math.min(tall * .8, screen.width * .62), tall),
+                      reduced ? 1 : arrival,
+                    ),
+                  ),
+                ),
+              for (final (cat, left) in [
+                (CatKind.maru, true),
+                (CatKind.lady, false),
+              ])
+                Positioned(
+                  bottom: cheer + 2,
+                  left: left ? 4 + fear : null,
+                  right: left ? null : 4 + fear,
+                  child: CatActor(
+                    key: ValueKey('celestial-${cat.name}'),
+                    cat: cat,
+                    size: 74,
+                    action: CatAction.pack,
+                    active: revealed,
+                    showLabel: false,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+              child: Column(
+                children: [
                   if (revealed) ...[
                     _Reaction(name: 'Maru', text: card.maru),
                     const SizedBox(height: 5),
@@ -266,7 +370,7 @@ class _CelestialRevealDialogState extends State<CelestialRevealDialog>
                       'VOL. ${card.volume} · ×${widget.copies} · Guardada en tu colección',
                       textAlign: TextAlign.center,
                       style: const TextStyle(
-                        color: Color(0xffd3def2),
+                        color: Color(0xffe6ecf8),
                         fontSize: 11,
                       ),
                     ),
@@ -277,7 +381,7 @@ class _CelestialRevealDialogState extends State<CelestialRevealDialog>
                         'Maru y Lady sienten una energía especial…',
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          color: Color(0xffd3def2),
+                          color: Color(0xffe6ecf8),
                           fontSize: 12,
                         ),
                       ),
@@ -285,35 +389,45 @@ class _CelestialRevealDialogState extends State<CelestialRevealDialog>
                   const SizedBox(height: 12),
                   SizedBox(
                     width: double.infinity,
-                    child: FilledButton.icon(
-                      key: const ValueKey('celestial-continue'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xffb4fff3),
-                        foregroundColor: const Color(0xff172640),
-                      ),
-                      onPressed: revealed
-                          ? () => Navigator.pop(
-                              context,
-                              widget.queuePosition == null
-                                  ? PackDestination.album
-                                  : PackDestination.next,
-                            )
-                          : () => _reveal.value = 1,
-                      icon: Icon(
-                        revealed
-                            ? Icons.collections_bookmark_rounded
-                            : Icons.auto_awesome_rounded,
-                      ),
-                      label: Text(
-                        revealed
-                            ? (widget.queuePosition == null
-                                  ? 'Ver en el álbum'
-                                  : 'Siguiente')
-                            : 'Revelar ahora',
+                    // A new button for each state: its colours must not blend.
+                    child: KeyedSubtree(
+                      key: ValueKey(revealed),
+                      child: FilledButton.icon(
+                        key: const ValueKey('celestial-continue'),
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          backgroundColor: revealed ? light : Colors.white24,
+                          foregroundColor: revealed
+                              ? const Color(0xff1a1630)
+                              : Colors.white,
+                        ),
+                        onPressed: revealed
+                            ? () => Navigator.pop(
+                                context,
+                                widget.queuePosition == null
+                                    ? PackDestination.album
+                                    : PackDestination.next,
+                              )
+                            : _skip,
+                        icon: Icon(
+                          revealed
+                              ? Icons.collections_bookmark_rounded
+                              : Icons.auto_awesome_rounded,
+                        ),
+                        label: Text(
+                          revealed
+                              ? (widget.queuePosition == null
+                                    ? 'Ver en el álbum'
+                                    : 'Siguiente')
+                              : 'Revelar ahora',
+                        ),
                       ),
                     ),
                   ),
                   TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
                     onPressed: () => Navigator.pop(
                       context,
                       widget.queuePosition == null
@@ -328,13 +442,13 @@ class _CelestialRevealDialogState extends State<CelestialRevealDialog>
                     ),
                   ),
                 ],
-              );
-            },
+              ),
+            ),
           ),
         ),
-      ),
-    ),
-  );
+      ],
+    );
+  }
 }
 
 class _Reaction extends StatelessWidget {
@@ -354,104 +468,4 @@ class _Reaction extends StatelessWidget {
       textAlign: TextAlign.center,
     ),
   );
-}
-
-class _ConstellationSeal extends CustomPainter {
-  const _ConstellationSeal(this.progress);
-  final double progress;
-  @override
-  void paint(Canvas canvas, Size size) {
-    const stars = [
-      Offset(.17, .34),
-      Offset(.30, .14),
-      Offset(.43, .28),
-      Offset(.62, .28),
-      Offset(.77, .13),
-      Offset(.84, .38),
-      Offset(.78, .60),
-      Offset(.58, .78),
-      Offset(.39, .78),
-      Offset(.21, .60),
-      Offset(.17, .34),
-    ];
-    final line = Paint()
-      ..color = const Color(0xff9bded7)
-      ..strokeWidth = 1.7
-      ..strokeCap = StrokeCap.round;
-    Offset at(int i) =>
-        Offset(stars[i].dx * size.width, stars[i].dy * size.height);
-    final travel = Curves.easeInOut.transform(progress) * (stars.length - 1);
-    for (var i = 0; i < stars.length - 1; i++) {
-      final fraction = (travel - i).clamp(0.0, 1.0);
-      if (fraction > 0) {
-        canvas.drawLine(at(i), Offset.lerp(at(i), at(i + 1), fraction)!, line);
-      }
-      canvas.drawCircle(
-        at(i),
-        i <= travel ? 3.2 : 2,
-        Paint()
-          ..color = i <= travel
-              ? const Color(0xffffe7a4)
-              : const Color(0xff97a3c3),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_ConstellationSeal old) => old.progress != progress;
-}
-
-class CelestialBurstPainter extends CustomPainter {
-  final double t;
-  const CelestialBurstPainter(this.t);
-  @override
-  void paint(Canvas c, Size s) {
-    final center = Offset(s.width / 2, s.height / 2);
-    final burst = ((t - .45) / .22).clamp(0.0, 1.0);
-    final fade = 1 - ((t - .67) / .22).clamp(0.0, 1.0);
-    final palette = [
-      const Color(0xffa0fff2),
-      const Color(0xffffdc92),
-      const Color(0xffc1a5ff),
-    ];
-    for (var i = 0; i < 38; i++) {
-      final angle = i * 2.39996;
-      final direction = Offset(math.cos(angle), math.sin(angle));
-      final r = burst * (s.width * .45 + (i % 5) * 16);
-      final p = Paint()
-        ..color = palette[i % 3].withValues(alpha: burst * fade * .8)
-        ..strokeWidth = 2
-        ..strokeCap = StrokeCap.round;
-      if (burst > 0 && fade > 0) {
-        c.drawLine(
-          center + direction * r,
-          center + direction * (r + 9 + i % 6),
-          p,
-        );
-      }
-      final star = Offset(
-        s.width * ((i * 37 % 97) / 100),
-        s.height * ((i * 23 % 91) / 100),
-      );
-      final glow = .15 + .25 * (.5 + .5 * math.sin(t * math.pi * 4 + i));
-      c.drawCircle(
-        star,
-        i % 3 == 0 ? 1.7 : .9,
-        Paint()..color = palette[i % 3].withValues(alpha: glow),
-      );
-    }
-    if (burst > 0 && fade > 0) {
-      c.drawCircle(
-        center,
-        20 + burst * s.width * .7,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3
-          ..color = const Color(0xffd7fff4).withValues(alpha: fade * .65),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CelestialBurstPainter old) => old.t != t;
 }

@@ -184,6 +184,25 @@ void main() {
         ),
       );
       await tester.pump();
+      // The tree no longer covers the plant: it is one of the corner choices.
+      expect(
+        find.byKey(const ValueKey('bedroom-christmas-tree')),
+        findsNothing,
+      );
+      await store.catCare.decorateBedroom(
+        CatKind.maru,
+        store.catCare.bedroom(CatKind.maru).copyWith(decoration: 'tree'),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: CatBedroomScene(store: store, cat: CatKind.maru),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
       expect(
         find.byKey(const ValueKey('bedroom-christmas-tree')),
         findsOneWidget,

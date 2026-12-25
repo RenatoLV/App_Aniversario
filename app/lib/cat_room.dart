@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'cat_character.dart';
 import 'christmas_decor.dart';
 import 'game_audio.dart';
 import 'house_day_cycle.dart';
+import 'house_decor_art.dart';
+import 'house_decor_tray.dart';
 import 'maruversary.dart';
 import 'patio_art.dart';
 import 'patio_weather.dart';
@@ -34,6 +37,13 @@ class CatRoom extends StatefulWidget {
   final PatioWeather? weather;
   final int initialWindowScene;
   final ValueChanged<int>? onWindowSceneChanged;
+
+  /// Opens the house with the decorating tray ready.
+  final VoidCallback? onDecorate;
+
+  /// While decorating, each object shows a button that opens its options.
+  final DecorSlot? decorSlot;
+  final ValueChanged<DecorSlot>? onDecorSlot;
   const CatRoom({
     super.key,
     this.ownedCards = const [],
@@ -46,6 +56,9 @@ class CatRoom extends StatefulWidget {
     this.weather,
     this.initialWindowScene = 0,
     this.onWindowSceneChanged,
+    this.onDecorate,
+    this.decorSlot,
+    this.onDecorSlot,
   });
   @override
   State<CatRoom> createState() => _CatRoomState();
@@ -57,6 +70,7 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
   late final AnimationController _purr;
   late int _windowSceneIndex =
       widget.initialWindowScene % WindowScene.values.length;
+  bool _doorPressed = false;
   CatKind? _purring;
   bool? _reducedMotion;
   Timer? _clearPurr;
@@ -235,6 +249,7 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    _tapWindow?.cancel();
     _sceneTimer?.cancel();
     _detailTimer?.cancel();
     _life.dispose();
@@ -247,10 +262,24 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
     super.dispose();
   }
 
+  RoomDecor get _decor =>
+      CatCareScope.maybeOf(context)?.decor(HouseRoom.living) ??
+      RoomDecor.defaults(HouseRoom.living);
+
+  int _sceneIndex(RoomDecor decor) {
+    final saved = WindowScene.values.indexWhere((w) => w.name == decor.window);
+    return saved < 0 ? _windowSceneIndex : saved;
+  }
+
   void _cycleWindowScene() {
-    final next = (_windowSceneIndex + 1) % WindowScene.values.length;
+    final decor = _decor;
+    final next = (_sceneIndex(decor) + 1) % WindowScene.values.length;
     setState(() => _windowSceneIndex = next);
     widget.onWindowSceneChanged?.call(next);
+    CatCareScope.maybeOf(context)?.decorate(
+      HouseRoom.living,
+      decor.withSlot(DecorSlot.window, WindowScene.values[next].name),
+    );
   }
 
   void _pet(CatKind cat) {
@@ -267,11 +296,37 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
     }
   }
 
-  Widget _openable(Widget child) => GestureDetector(
-    onDoubleTap: widget.onOpenCare,
-    behavior: HitTestBehavior.opaque,
-    child: child,
-  );
+  Offset? _tapAt;
+  Timer? _tapWindow;
+
+  /// A double tap anywhere opens the house. It listens without competing for
+  /// the gesture: `onDoubleTap` held every button here back for 300 ms.
+  Widget _openable(Widget child) {
+    if (widget.onOpenCare == null) return child;
+    Offset? down;
+    return Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: (event) => down = event.position,
+      onPointerCancel: (_) => down = null,
+      onPointerUp: (event) {
+        final still =
+            down != null && (event.position - down!).distance < kTouchSlop;
+        final again =
+            (_tapWindow?.isActive ?? false) &&
+            (event.position - _tapAt!).distance < kDoubleTapSlop;
+        _tapWindow?.cancel();
+        if (!still) return;
+        if (again) {
+          // A first tap may have already opened something else.
+          if (ModalRoute.of(context)?.isCurrent ?? true) widget.onOpenCare!();
+          return;
+        }
+        _tapAt = event.position;
+        _tapWindow = Timer(kDoubleTapTimeout, () {});
+      },
+      child: child,
+    );
+  }
 
   @override
   Widget build(BuildContext context) => MaruversaryDay(
@@ -307,7 +362,14 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
           );
           final pictureRight =
               14 + doorWidth + math.max(8.0, (centerGap - pictureSize) / 2);
-          final windowScene = WindowScene.values[_windowSceneIndex];
+          final decor = _decor;
+          final accent = decorAccent(decor.palette);
+          final windowScene = WindowScene.values[_sceneIndex(decor)];
+          final hasWindow = decor.window != 'none';
+          final hasDoor = widget.onOpenPatio != null;
+          final decorating = widget.onDecorSlot != null;
+          final cornerWidth = (height * .30).clamp(62.0, 92.0);
+          final cornerHeight = (height * .42).clamp(88.0, 128.0);
           final hungry = widget.onFeedCat == null ? null : widget.hungryCat;
           final moment = hungry == null ? _moment : _RoomMoment.food;
           final maruTurn = hungry == null ? _maruTurn : hungry == CatKind.maru;
@@ -342,10 +404,14 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
           return Column(
             children: [
               if (widget.onOpenCare != null)
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
+                SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    children: [
+                      const Text(
                         'La casita',
                         style: TextStyle(
                           fontSize: 21,
@@ -353,13 +419,30 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                           color: Color(0xff31594c),
                         ),
                       ),
-                    ),
-                    FilledButton.tonalIcon(
-                      onPressed: widget.onOpenCare,
-                      icon: const Icon(Icons.pets, size: 18),
-                      label: const Text('Cuidar'),
-                    ),
-                  ],
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (widget.onDecorate != null)
+                            IconButton(
+                              key: const ValueKey('home-decorate'),
+                              tooltip: 'Decorar la casita',
+                              constraints: const BoxConstraints(
+                                minWidth: 48,
+                                minHeight: 48,
+                              ),
+                              color: const Color(0xff31594c),
+                              onPressed: widget.onDecorate,
+                              icon: const Icon(Icons.format_paint_rounded),
+                            ),
+                          FilledButton.tonalIcon(
+                            onPressed: widget.onOpenCare,
+                            icon: const Icon(Icons.pets, size: 18),
+                            label: const Text('Cuidar'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               if (hungry != null)
                 TextButton.icon(
@@ -407,13 +490,18 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                             windowHeight: windowHeight,
                             doorWidth: doorWidth,
                             doorTop: doorTop,
-                            hasDoor: widget.onOpenPatio != null,
+                            hasDoor: hasDoor,
+                            hasWindow: hasWindow,
+                            decor: decor,
+                            catSize: catSize,
                           ),
                         ),
                       ),
                       Positioned.fill(
                         child: IgnorePointer(
-                          child: CustomPaint(painter: HouseLampPainter(light)),
+                          child: CustomPaint(
+                            painter: HouseLampPainter(light, fixture: false),
+                          ),
                         ),
                       ),
                       Positioned(
@@ -435,7 +523,8 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                           ),
                         ),
                       ),
-                      Positioned(
+                      if (hasWindow)
+                        Positioned(
                         top: 16,
                         left: 14,
                         child: Tooltip(
@@ -503,37 +592,14 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                       ),
                       Positioned(
                         top: 34,
-                        right: widget.onOpenPatio != null ? pictureRight : 16,
-                        child: Container(
-                          width: pictureSize,
-                          height: pictureSize,
-                          padding: const EdgeInsets.all(5),
-                          decoration: BoxDecoration(
-                            color: const Color(0xffc58e50),
-                            borderRadius: BorderRadius.circular(5),
-                            border: Border.all(
-                              color: const Color(0xffefca8c),
-                              width: 3,
-                            ),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x24000000),
-                                blurRadius: 5,
-                                offset: Offset(0, 3),
-                              ),
-                            ],
-                          ),
-                          child: Image.asset(
-                            'assets/cuadro.jpg',
-                            fit: BoxFit.cover,
-                            cacheWidth:
-                                (pictureSize *
-                                        MediaQuery.devicePixelRatioOf(context))
-                                    .ceil()
-                                    .clamp(64, 512),
-                            semanticLabel:
-                                'Nuestro cuadro: dos monitos besándose frente a un corazón',
-                          ),
+                        right: hasDoor ? pictureRight : 16,
+                        width: pictureSize,
+                        height: pictureSize,
+                        child: HouseWallArt(
+                          kind: decor.wall,
+                          poster: decor.poster,
+                          ownsPoster: widget.ownedCards.contains(decor.poster),
+                          accent: accent,
                         ),
                       ),
                       if (widget.onOpenPatio != null)
@@ -545,16 +611,23 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                           child: Semantics(
                             button: true,
                             label: 'Abrir la puerta al patio',
+                            tooltip: 'Salir al patio',
                             child: Material(
                               color: Colors.transparent,
                               child: InkWell(
                                 key: const ValueKey('home-patio-door'),
                                 borderRadius: BorderRadius.circular(12),
                                 onTap: widget.onOpenPatio,
-                                child: Stack(
-                                  children: [
-                                    Positioned.fill(
-                                      child: AnimatedBuilder(
+                                onHighlightChanged: (pressed) =>
+                                    setState(() => _doorPressed = pressed),
+                                child: TweenAnimationBuilder<double>(
+                                  tween: Tween(end: _doorPressed ? 1 : 0),
+                                  duration: reduced
+                                      ? Duration.zero
+                                      : const Duration(milliseconds: 220),
+                                  curve: Curves.easeOut,
+                                  builder: (context, ajar, _) =>
+                                      AnimatedBuilder(
                                         animation: Listenable.merge([
                                           _life,
                                           _clouds,
@@ -565,75 +638,48 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                                           key: const ValueKey(
                                             'home-patio-door-art',
                                           ),
+                                          size: Size.infinite,
                                           painter: PatioDoorPainter(
                                             light: light,
                                             conditions:
                                                 widget.weather?.conditions,
                                             phase: _life.value,
                                             cloudPhase: _clouds.value,
+                                            accent: accent,
+                                            ajar: ajar,
                                           ),
                                         ),
                                       ),
-                                    ),
-                                    Positioned(
-                                      top: 6,
-                                      left: 6,
-                                      right: 6,
-                                      child: Text(
-                                        'Patio',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: Color(0xffffedbc),
-                                          fontWeight: FontWeight.w800,
-                                          shadows: [
-                                            Shadow(
-                                              color: Color(0xff25382f),
-                                              blurRadius: 3,
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ],
                                 ),
                               ),
                             ),
                           ),
                         )
                       else
-                        Positioned(
-                          top: 28,
-                          left: width * .43,
-                          child: const Text(
-                            '🪴',
-                            style: TextStyle(fontSize: 32),
-                          ),
-                        ),
+                        const SizedBox.shrink(),
                       Positioned(
-                        top: 5,
-                        left: 14 + windowWidth + 6,
+                        top: 20,
+                        left: hasDoor ? width - pictureRight + 6 : null,
                         right: 12,
                         child: Align(
-                          alignment: Alignment.centerLeft,
+                          alignment: Alignment.centerRight,
+                          widthFactor: hasDoor ? null : 1,
                           child: HouseTimeBadge(light: light),
                         ),
                       ),
                       Positioned(
                         left: width * .34,
                         bottom: 38,
-                        child: IgnorePointer(
-                          child: ExcludeSemantics(
-                            child: AnimatedBuilder(
-                              animation: _life,
-                              builder: (context, _) => ChristmasTreeWidget(
-                                key: const ValueKey('christmas-room-tree'),
-                                width: (height * .30).clamp(62.0, 92.0),
-                                height: (height * .42).clamp(88.0, 128.0),
-                                phase: _life.value,
-                                light: light,
-                              ),
-                            ),
+                        child: AnimatedBuilder(
+                          animation: _life,
+                          builder: (context, _) => HouseCorner(
+                            kind: decor.corner,
+                            accent: accent,
+                            width: cornerWidth,
+                            height: cornerHeight,
+                            light: light,
+                            phase: _life.value,
+                            treeKey: const ValueKey('christmas-room-tree'),
                           ),
                         ),
                       ),
@@ -1156,13 +1202,53 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                             ),
                           ),
                         ),
+                      if (decorating)
+                        for (final (slot, at) in [
+                          (
+                            DecorSlot.window,
+                            Offset(14 + windowWidth / 2, 16 + windowHeight / 2),
+                          ),
+                          (
+                            DecorSlot.wall,
+                            Offset(
+                              width -
+                                  (hasDoor ? pictureRight : 16) -
+                                  pictureSize / 2,
+                              34 + pictureSize / 2,
+                            ),
+                          ),
+                          (
+                            DecorSlot.corner,
+                            Offset(
+                              width * .34 + cornerWidth / 2,
+                              height - 38 - cornerHeight * .5,
+                            ),
+                          ),
+                          (DecorSlot.palette, Offset(34, height * .55)),
+                          (
+                            DecorSlot.seat,
+                            Offset(5 + catSize / 2, height - 30),
+                          ),
+                          (DecorSlot.rug, Offset(width / 2, height - 26)),
+                        ])
+                          Positioned(
+                            left: at.dx - DecorHotspot.size / 2,
+                            top: at.dy - DecorHotspot.size / 2,
+                            child: DecorHotspot(
+                              slot: slot,
+                              selected: slot == widget.decorSlot,
+                              onTap: widget.onDecorSlot!,
+                            ),
+                          ),
                     ],
                   ),
                 ),
               ),
               const SizedBox(height: 7),
               Text(
-                hungry == null
+                decorating
+                    ? 'Toca un objeto de la sala para cambiarlo'
+                    : hungry == null
                     ? 'Tócalos para darles cariño · mantén pulsado y arrastra para moverlos'
                     : 'Toca a $hungryName para abrir su bandeja de comida',
                 textAlign: TextAlign.center,
@@ -1245,7 +1331,9 @@ class _RoomBackdrop extends CustomPainter {
   final double windowHeight;
   final double doorWidth;
   final double doorTop;
-  final bool hasDoor;
+  final bool hasDoor, hasWindow;
+  final RoomDecor decor;
+  final double catSize;
 
   _RoomBackdrop(
     this.light, {
@@ -1254,6 +1342,9 @@ class _RoomBackdrop extends CustomPainter {
     required this.doorWidth,
     required this.doorTop,
     required this.hasDoor,
+    required this.hasWindow,
+    required this.decor,
+    required this.catSize,
   });
 
   @override
@@ -1264,7 +1355,10 @@ class _RoomBackdrop extends CustomPainter {
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [light.wallTop, light.wallBottom],
+          colors: [
+            decorWall(light.wallTop, decor.palette),
+            decorWall(light.wallBottom, decor.palette),
+          ],
         ).createShader(Offset.zero & s),
     );
 
@@ -1299,6 +1393,27 @@ class _RoomBackdrop extends CustomPainter {
     );
     final baseboardTop = floorTop - 9;
     final leftStop = hasDoor ? s.width - doorWidth - 14 : s.width;
+    // Panelled lower wall: the door's frame, window and baseboard share it.
+    final panel = Paint()
+      ..color = baseboardColor.withValues(alpha: .4)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.3;
+    final count = math.max(2, (leftStop / 78).round());
+    final step = leftStop / count;
+    for (var i = 0; i < count; i++) {
+      c.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTRB(
+            i * step + 8,
+            railY + 9,
+            (i + 1) * step - 8,
+            baseboardTop - 8,
+          ),
+          const Radius.circular(4),
+        ),
+        panel,
+      );
+    }
     c.drawRect(
       Rect.fromLTWH(0, baseboardTop, leftStop, 9),
       Paint()..color = baseboardColor,
@@ -1317,15 +1432,50 @@ class _RoomBackdrop extends CustomPainter {
       );
     }
 
+    final accent = decorAccent(decor.palette);
+    if (hasDoor) {
+      // Doormat, in perspective, so the door stands on this floor.
+      final left = s.width - 14 - doorWidth;
+      final mat = Path()
+        ..moveTo(left + 6, floorTop + 3)
+        ..lineTo(left + doorWidth - 6, floorTop + 3)
+        ..lineTo(left + doorWidth, floorTop + 15)
+        ..lineTo(left, floorTop + 15)
+        ..close();
+      final matColor = Color.lerp(
+        accent ?? const Color(0xffa9825f),
+        const Color(0xff4a3a34),
+        light.night * .35,
+      )!;
+      c.drawPath(mat, Paint()..color = matColor);
+      c.drawLine(
+        Offset(left + 8, floorTop + 9),
+        Offset(left + doorWidth - 8, floorTop + 9),
+        Paint()
+          ..color = const Color(0x66fff4df)
+          ..strokeWidth = 1.4,
+      );
+    }
+
     // Rug in front of the cats.
-    c.drawOval(
+    paintRug(
+      c,
       Rect.fromCenter(
-        center: Offset(s.width / 2, s.height - 27),
+        center: Offset(s.width / 2, s.height - 21),
         width: s.width * .75,
-        height: 24,
+        height: 28,
       ),
-      Paint()..color = const Color(0xffc7aaa1).withValues(alpha: .3),
+      decor.rug,
+      accent,
     );
+    for (final x in [5.0, s.width - catSize - 5]) {
+      paintSeat(
+        c,
+        Rect.fromLTWH(x, s.height - 10 - catSize * .3, catSize, catSize * .3),
+        decor.seat,
+        accent,
+      );
+    }
 
     // Gentle sunlight / moonlight beam cast onto wall & floor from window and door.
     final beamAlpha = light.daylight * .12 + light.warmth * .08 + light.night * .06;
@@ -1340,7 +1490,7 @@ class _RoomBackdrop extends CustomPainter {
       ..lineTo(14 + windowWidth + 28, s.height - 16)
       ..lineTo(4, s.height - 16)
       ..close();
-    c.drawPath(winBeam, Paint()..color = beamColor);
+    if (hasWindow) c.drawPath(winBeam, Paint()..color = beamColor);
 
     if (hasDoor) {
       final doorLeft = s.width - 14 - doorWidth;
@@ -1361,7 +1511,10 @@ class _RoomBackdrop extends CustomPainter {
       oldDelegate.windowHeight != windowHeight ||
       oldDelegate.doorWidth != doorWidth ||
       oldDelegate.doorTop != doorTop ||
-      oldDelegate.hasDoor != hasDoor;
+      oldDelegate.hasDoor != hasDoor ||
+      oldDelegate.hasWindow != hasWindow ||
+      oldDelegate.decor != decor ||
+      oldDelegate.catSize != catSize;
 }
 
 class _WindowLandscape extends CustomPainter {

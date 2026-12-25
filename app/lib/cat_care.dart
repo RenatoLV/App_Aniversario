@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'cat_bedroom_model.dart';
+import 'house_decor.dart';
 export 'cat_bedroom_model.dart';
+export 'house_decor.dart';
 
 enum CatKind { maru, lady }
 
@@ -781,6 +783,15 @@ class CatCare extends ChangeNotifier {
   CatBedroom bedroom(CatKind cat) =>
       _profiles[cat]!.bedroom ?? CatBedroom.defaults(lady: cat == CatKind.lady);
   bool resting(CatKind cat) => !bedroom(cat).lamp;
+
+  /// Rooms both cats share. The bedroom stays in each cat's profile.
+  final Map<HouseRoom, RoomDecor> _decor = {};
+  RoomDecor decor(HouseRoom room) => _decor[room] ?? RoomDecor.defaults(room);
+  Future<void> decorate(HouseRoom room, RoomDecor next) async {
+    _decor[room] = RoomDecor.fromJson(next.toJson(), room);
+    await _changed();
+  }
+
   Future<void> decorateBedroom(CatKind cat, CatBedroom room) async {
     if (room.lamp != bedroom(cat).lamp) _settle(cat);
     _profiles[cat]!.bedroom = CatBedroom.fromJson(
@@ -865,6 +876,10 @@ class CatCare extends ChangeNotifier {
   }
 
   Map<String, dynamic> toJson() => {
+    if (_decor.isNotEmpty)
+      'house': {
+        for (final entry in _decor.entries) entry.key.name: entry.value.toJson(),
+      },
     'ownedClothes': _ownedClothes.toList()..sort(),
     'foodInventory': {
       for (final food in CatFood.values) food.name: stock(food),
@@ -888,6 +903,15 @@ class CatCare extends ChangeNotifier {
       _ownedClothes.addAll(
         owned.whereType<String>().where((id) => clothingById(id) != null),
       );
+    }
+    _decor.clear();
+    final house = data is Map ? data['house'] : null;
+    if (house is Map) {
+      for (final room in HouseRoom.values) {
+        if (house[room.name] is Map) {
+          _decor[room] = RoomDecor.fromJson(house[room.name], room);
+        }
+      }
     }
     final inventory = data is Map ? data['foodInventory'] : null;
     for (final food in CatFood.values) {

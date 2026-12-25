@@ -9,23 +9,34 @@ import 'audio_settings_panel.dart';
 import 'cat_care_art.dart';
 import 'bath_foam.dart';
 import 'house_day_cycle.dart';
+import 'card_media.dart';
 import 'cat_bedroom.dart';
 import 'care_space_art.dart';
+import 'app_theme.dart';
+import 'cat_room.dart';
 import 'christmas_decor.dart';
+import 'house_decor_art.dart';
+import 'house_decor_tray.dart';
+import 'patio_screen.dart';
+import 'patio_weather.dart';
 import 'motion_accents.dart';
 import 'wardrobe_studio.dart';
-
-enum _CareRoom { food, bath, wardrobe, bedroom }
 
 class CatCareScreen extends StatefulWidget {
   final GameStore store;
   final DateTime Function()? clock;
   final CatKind initialCat;
+  final HouseRoom initialRoom;
+  final bool startDecorating;
+  final PatioWeather? weather;
   const CatCareScreen({
     super.key,
     required this.store,
     this.clock,
     this.initialCat = CatKind.maru,
+    this.initialRoom = HouseRoom.food,
+    this.startDecorating = false,
+    this.weather,
   });
   @override
   State<CatCareScreen> createState() => _CatCareScreenState();
@@ -34,11 +45,15 @@ class CatCareScreen extends StatefulWidget {
 class _CatCareScreenState extends State<CatCareScreen>
     with TickerProviderStateMixin {
   late CatKind _cat = widget.initialCat;
-  _CareRoom _room = _CareRoom.food;
+  late HouseRoom _room = widget.initialRoom;
+  late DecorSlot? _slot = widget.startDecorating ? DecorSlot.palette : null;
+  final _tabsKey = GlobalKey();
+  bool get _decorating => _slot != null;
   CatFood _food = CatFood.kibble;
   FeedingStyle _feedingStyle = FeedingStyle.bowl;
   bool _busy = false;
-  String _message = 'Un ratito de cariño para tus compañeros';
+  late String _message = _roomMessage(widget.initialRoom);
+  final _sceneKey = GlobalKey();
   late final AnimationController _action, _dress, _bathGlow;
   final _stageKey = GlobalKey();
   final _wardrobeStageKey = GlobalKey();
@@ -57,7 +72,7 @@ class _CatCareScreenState extends State<CatCareScreen>
   Offset? _lastScrub;
 
   // Interactive 360° wardrobe turntable and real-time fitting-room state.
-  _CareRoom _lastHouseRoom = _CareRoom.food;
+  late HouseRoom _lastHouseRoom = widget.initialRoom;
   double _wardrobeTurn = 0;
   WardrobeCategory _wardrobeCategory = WardrobeCategory.allClothes;
   bool _onlyOwnedFilter = false;
@@ -103,10 +118,11 @@ class _CatCareScreenState extends State<CatCareScreen>
 
   void _openWardrobe() {
     setState(() {
-      if (_room != _CareRoom.wardrobe) {
+      if (_room != HouseRoom.wardrobe) {
         _lastHouseRoom = _room;
       }
-      _room = _CareRoom.wardrobe;
+      _room = HouseRoom.wardrobe;
+      _fitSlot();
       _dress.reset();
       _hand = null;
       _lastWaterTick = null;
@@ -123,28 +139,87 @@ class _CatCareScreenState extends State<CatCareScreen>
     });
   }
 
+  String _roomMessage(HouseRoom room) => switch (room) {
+    HouseRoom.living => 'Toca la puerta para salir al patio con ellos.',
+    HouseRoom.food => 'Elige su comida o arrástrala hasta $name',
+    HouseRoom.bath => 'Jabón para hacer espuma, regadera para enjuagar',
+    HouseRoom.bedroom => care.resting(_cat)
+        ? '$name descansa: hambre y suciedad en pausa, incluso con la app cerrada.'
+        : 'Apaga la luz para que $name descanse.',
+    HouseRoom.wardrobe => '',
+  };
+
+  void _toggleDecor() => setState(
+    () => _slot = _decorating ? null : roomSlots[_room]!.first,
+  );
+
+  void _pickSlot(DecorSlot slot) {
+    setState(() => _slot = slot);
+    // On short screens, bring the part being changed above the tray.
+    final scene = _sceneKey.currentContext;
+    if (scene == null) return;
+    final low =
+        slot == DecorSlot.seat ||
+        slot == DecorSlot.corner ||
+        slot == DecorSlot.rug;
+    Scrollable.ensureVisible(
+      scene,
+      alignment: low ? 1 : 0,
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  /// Keeps the chosen object when the next room also has it.
+  void _fitSlot() {
+    if (_slot != null && !roomSlots[_room]!.contains(_slot)) {
+      _slot = roomSlots[_room]!.first;
+    }
+  }
+
+  void _goTo(HouseRoom room) {
+    if (_busy || room == _room) return;
+    if (room == HouseRoom.wardrobe) {
+      _openWardrobe();
+      return;
+    }
+    setState(() {
+      _room = room;
+      _fitSlot();
+      _dress.reset();
+      _hand = null;
+      _lastWaterTick = null;
+      _wardrobeTurn = 0;
+      _liveTryOutfits.clear();
+      _liveTryItem = null;
+      if (room == HouseRoom.bath) {
+        _action.repeat();
+      } else {
+        _action.stop();
+      }
+      _message = _roomMessage(room);
+    });
+  }
+
   void _exitWardrobe() {
     setState(() {
-      _room = _lastHouseRoom == _CareRoom.wardrobe
-          ? _CareRoom.food
+      _room = _lastHouseRoom == HouseRoom.wardrobe
+          ? HouseRoom.food
           : _lastHouseRoom;
+      _fitSlot();
       _dress.reset();
       _wardrobeTurn = 0;
       _liveTryOutfits.clear();
       _liveTryItem = null;
       _selectedWardrobeItem = null;
-      if (_room == _CareRoom.bath) {
+      if (_room == HouseRoom.bath) {
         _action.repeat();
       } else {
         _action.stop();
       }
-      _message = switch (_room) {
-        _CareRoom.food => 'Elige su comida o arrástrala hasta $name',
-        _CareRoom.bath => 'Jabón para hacer espuma, regadera para enjuagar',
-        _CareRoom.bedroom =>
-          'Su camita, sus colores y una carta favorita en la pared.',
-        _CareRoom.wardrobe => '',
-      };
+      _message = _roomMessage(_room);
     });
   }
 
@@ -365,7 +440,7 @@ class _CatCareScreenState extends State<CatCareScreen>
       final stamp = _action.lastElapsedDuration ?? Duration.zero;
       final previous = _lastWaterTick;
       _lastWaterTick = stamp;
-      if (_room == _CareRoom.bath &&
+      if (_room == HouseRoom.bath &&
           !_busy &&
           _tool == BathTool.shower &&
           _hand != null &&
@@ -534,7 +609,7 @@ class _CatCareScreenState extends State<CatCareScreen>
   }
 
   Offset _mealMovement(double t) {
-    if (!_busy || _room != _CareRoom.food) return Offset.zero;
+    if (!_busy || _room != HouseRoom.food) return Offset.zero;
     final envelope = math.sin(t * math.pi);
     final gentle = math.sin(t * math.pi * 6) * envelope;
     if (_feedingStyle == FeedingStyle.toss) {
@@ -555,69 +630,194 @@ class _CatCareScreenState extends State<CatCareScreen>
   }
 
   Widget _roomButtons() => LayoutBuilder(
-    builder: (context, bounds) => Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        for (final room in _CareRoom.values)
-          SizedBox(
-            width: bounds.maxWidth < 520
-                ? (bounds.maxWidth - 8) / 2
-                : (bounds.maxWidth - 24) / 4,
-            child: ChoiceChip(
-              key: ValueKey('care-room-${room.name}'),
-              avatar: Icon(switch (room) {
-                _CareRoom.food => Icons.restaurant_rounded,
-                _CareRoom.bath => Icons.bathtub_rounded,
-                _CareRoom.wardrobe => Icons.checkroom_rounded,
-                _CareRoom.bedroom => Icons.bedtime_rounded,
-              }, size: 18),
-              label: Text(
-                switch (room) {
-                  _CareRoom.food => 'Comida',
-                  _CareRoom.bath => 'Baño',
-                  _CareRoom.wardrobe => 'Ropa',
-                  _CareRoom.bedroom => 'Dormitorio',
-                },
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+    builder: (context, bounds) {
+      final needs = care.needs(_cat);
+      final reduced = MediaQuery.disableAnimationsOf(context);
+      return SingleChildScrollView(
+        key: _tabsKey,
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        child: Row(
+          children: [
+            for (final room in HouseRoom.values)
+              Semantics(
+                button: true,
+                selected: _room == room,
+                child: InkWell(
+                  key: ValueKey('care-room-${room.name}'),
+                  borderRadius: BorderRadius.circular(18),
+                  onTap: _busy ? null : () => _goTo(room),
+                  child: AnimatedContainer(
+                    duration: reduced
+                        ? Duration.zero
+                        : const Duration(milliseconds: 220),
+                    constraints: BoxConstraints(
+                      minWidth: (bounds.maxWidth - 20) / 5,
+                      minHeight: 60,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _room == room
+                          ? AppColors.green
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Badge(
+                          isLabelVisible:
+                              (room == HouseRoom.food && needs.food < 40) ||
+                              (room == HouseRoom.bath && needs.clean < 40),
+                          backgroundColor: const Color(0xffc4473f),
+                          child: Icon(
+                            room.icon,
+                            size: 23,
+                            color: _room == room
+                                ? Colors.white
+                                : AppColors.green,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          room.label,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: _room == room
+                                ? Colors.white
+                                : AppColors.ink,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
-              selected: _room == room,
-              onSelected: _busy
-                  ? null
-                  : (_) {
-                      if (room == _CareRoom.wardrobe) {
-                        _openWardrobe();
-                        return;
-                      }
-                      setState(() {
-                        _room = room;
-                        _dress.reset();
-                        _hand = null;
-                        _lastWaterTick = null;
-                        _wardrobeTurn = 0;
-                        _liveTryOutfits.clear();
-                        _liveTryItem = null;
-                        if (room == _CareRoom.bath) {
-                          _action.repeat();
-                        } else {
-                          _action.stop();
-                        }
-                        _message = switch (room) {
-                          _CareRoom.food =>
-                            'Elige su comida o arrástrala hasta $name',
-                          _CareRoom.bath =>
-                            'Jabón para hacer espuma, regadera para enjuagar',
-                          _CareRoom.wardrobe => '',
-                          _CareRoom.bedroom =>
-                            'Su camita, sus colores y una carta favorita en la pared.',
-                        };
-                      });
-                    },
-            ),
-          ),
-      ],
+          ],
+        ),
+      );
+    },
+  );
+
+  Widget _decorTray() => DecorTray(
+    store: widget.store,
+    room: _room,
+    cat: _cat,
+    slot: _slot!,
+    onSlot: _pickSlot,
+    onDone: _toggleDecor,
+  );
+
+  Widget? _spots(Map<DecorSlot, Alignment> spots) => _decorating
+      ? DecorHotspots(spots: spots, selected: _slot, onTap: _pickSlot)
+      : null;
+
+  Widget _living() => CatRoom(
+    ownedCards: [
+      for (final e in widget.store.cards.entries)
+        if (e.value > 0) e.key,
+    ],
+    cardBuilder: (id) => CardMedia(cardId: id, thumbnail: true),
+    clock: widget.clock,
+    weather: widget.weather,
+    initialWindowScene: widget.store.prefs.getInt('home.windowScene') ?? 0,
+    onWindowSceneChanged: (i) =>
+        widget.store.prefs.setInt('home.windowScene', i),
+    decorSlot: _slot,
+    onDecorSlot: _decorating ? _pickSlot : null,
+    onOpenPatio: () => Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        settings: const RouteSettings(name: '/patio'),
+        builder: (_) => PatioScreen(
+          store: widget.store,
+          weather: widget.weather,
+          clock: widget.clock,
+        ),
+      ),
     ),
+  );
+
+  Widget _catSwitch() => SegmentedButton<CatKind>(
+    showSelectedIcon: false,
+    style: SegmentedButton.styleFrom(
+      minimumSize: const Size(0, 48),
+      backgroundColor: Colors.white,
+      foregroundColor: AppColors.ink,
+      selectedBackgroundColor: const Color(0xffd4e8dc),
+      selectedForegroundColor: AppColors.greenDeep,
+      side: const BorderSide(color: Color(0xffcfdccf)),
+    ),
+    segments: const [
+      ButtonSegment(
+        value: CatKind.maru,
+        label: Text('Maru'),
+        icon: Icon(Icons.pets),
+      ),
+      ButtonSegment(
+        value: CatKind.lady,
+        label: Text('Lady'),
+        icon: Icon(Icons.pets),
+      ),
+    ],
+    selected: {_cat},
+    onSelectionChanged: _busy
+        ? null
+        : (values) => setState(() {
+            _dress.reset();
+            _cat = values.first;
+            _liveTryOutfits.clear();
+            _liveTryItem = null;
+            _scrub = 0;
+            _foam.clear();
+            _rinse = 0;
+            _hand = null;
+            _message = _room == HouseRoom.bedroom
+                ? _roomMessage(_room)
+                : 'Ahora cuidamos a $name';
+          }),
+  );
+
+  Widget _needsRow(CatNeeds needs) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      _Need(
+        label: 'Comida',
+        action: 'Ir a darle comida',
+        value: needs.food,
+        icon: Icons.restaurant_rounded,
+        color: const Color(0xffdba855),
+        onTap: _busy ? null : () => _goTo(HouseRoom.food),
+      ),
+      const SizedBox(width: 8),
+      _Need(
+        label: 'Limpieza',
+        action: 'Ir a bañarle',
+        value: needs.clean,
+        icon: Icons.water_drop_rounded,
+        color: const Color(0xff63aebf),
+        onTap: _busy ? null : () => _goTo(HouseRoom.bath),
+      ),
+      const SizedBox(width: 8),
+      _Need(
+        label: 'Cariño',
+        action: 'Hacerle cariño',
+        value: needs.happy,
+        icon: Icons.favorite_rounded,
+        color: const Color(0xffce839e),
+        onTap: _busy
+            ? null
+            : () {
+                care.pet(_cat);
+                GameAudio.instance.play(GameSfx.kitten);
+                setState(() => _message = 'A $name le encantó el cariño');
+              },
+      ),
+    ],
   );
 
   @override
@@ -630,7 +830,7 @@ class _CatCareScreenState extends State<CatCareScreen>
         final reduced = MediaQuery.disableAnimationsOf(context);
         final screen = MediaQuery.sizeOf(context);
         final wideTablet = screen.width >= 720 && screen.height >= 520;
-        final isWardrobe = _room == _CareRoom.wardrobe;
+        final isWardrobe = _room == HouseRoom.wardrobe;
 
         Widget buildWardrobe({required bool embedInOuterScroll}) => WardrobeStudio(
           store: widget.store,
@@ -650,6 +850,11 @@ class _CatCareScreenState extends State<CatCareScreen>
           clock: widget.clock,
           embedInOuterScroll: embedInOuterScroll,
           onBackToHouse: _exitWardrobe,
+          onDecorate: _toggleDecor,
+          overlay: _spots(const {
+            DecorSlot.palette: Alignment(.86, -.9),
+            DecorSlot.corner: Alignment(-.92, .8),
+          }),
           onSelectCat: (next) => setState(() {
             _dress.reset();
             _cat = next;
@@ -685,6 +890,7 @@ class _CatCareScreenState extends State<CatCareScreen>
             key: const ValueKey('care-wardrobe-tablet-scaffold'),
             backgroundColor: const Color(0xfffaf3eb),
             body: buildWardrobe(embedInOuterScroll: false),
+            bottomNavigationBar: _decorating ? _decorTray() : null,
           );
         }
 
@@ -696,7 +902,37 @@ class _CatCareScreenState extends State<CatCareScreen>
               ? null
               : AppBar(
                   title: const Text('La casita'),
-                  actions: const [AudioSettingsButton()],
+                  actions: [
+                    if (MediaQuery.textScalerOf(context).scale(1) > 1.35)
+                      IconButton(
+                        key: const ValueKey('care-decorate'),
+                        tooltip: _decorating
+                            ? 'Terminar de decorar'
+                            : 'Decorar ${_room.place}',
+                        onPressed: _busy ? null : _toggleDecor,
+                        icon: Icon(
+                          _decorating
+                              ? Icons.check_rounded
+                              : Icons.format_paint_rounded,
+                        ),
+                      )
+                    else
+                      TextButton.icon(
+                        key: const ValueKey('care-decorate'),
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          foregroundColor: AppColors.green,
+                        ),
+                        onPressed: _busy ? null : _toggleDecor,
+                        icon: Icon(
+                          _decorating
+                              ? Icons.check_rounded
+                              : Icons.format_paint_rounded,
+                        ),
+                        label: Text(_decorating ? 'Listo' : 'Decorar'),
+                      ),
+                    const AudioSettingsButton(),
+                  ],
                 ),
           body: PawBackground(
             startPalette: 1,
@@ -714,14 +950,12 @@ class _CatCareScreenState extends State<CatCareScreen>
                                 key: const ValueKey('wardrobe-topbar'),
                                 needs: needs,
                                 onBack: _exitWardrobe,
+                                onDecorate: _toggleDecor,
                               )
                             : Padding(
                                 key: const ValueKey('house-room-buttons'),
-                                padding: const EdgeInsets.fromLTRB(
-                                  18,
-                                  8,
-                                  18,
-                                  8,
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 6,
                                 ),
                                 child: _roomButtons(),
                               ),
@@ -761,106 +995,121 @@ class _CatCareScreenState extends State<CatCareScreen>
                                     ),
                                     child: Column(
                                       children: [
-                                        const Text(
-                                          'Comida, cuidados y un estilo propio',
-                                          style: TextStyle(
-                                            color: Color(0xff53695c),
+                                        if (!_decorating ||
+                                            _room == HouseRoom.bedroom) ...[
+                                          _catSwitch(),
+                                          const SizedBox(height: 10),
+                                        ],
+                                        if (!_decorating) ...[
+                                          _needsRow(needs),
+                                          const SizedBox(height: 12),
+                                        ],
+                                        AnimatedSwitcher(
+                                          key: _sceneKey,
+                                          duration: reduced
+                                              ? Duration.zero
+                                              : const Duration(
+                                                  milliseconds: 260,
+                                                ),
+                                          child: KeyedSubtree(
+                                            key: ValueKey(
+                                              _room == HouseRoom.bedroom
+                                                  ? 'scene-bedroom'
+                                                  : _room == HouseRoom.living
+                                                  ? 'scene-living'
+                                                  : 'scene-care',
+                                            ),
+                                            child: switch (_room) {
+                                              HouseRoom.living => _living(),
+                                              HouseRoom.bedroom =>
+                                                CatBedroomScene(
+                                                  store: widget.store,
+                                                  cat: _cat,
+                                                  clock: widget.clock,
+                                                  overlay: _spots(const {
+                                                    DecorSlot.wall: Alignment(
+                                                      -.7,
+                                                      -.3,
+                                                    ),
+                                                    DecorSlot.palette:
+                                                        Alignment(0, -.62),
+                                                    DecorSlot.corner: Alignment(
+                                                      -.86,
+                                                      .42,
+                                                    ),
+                                                    DecorSlot.seat: Alignment(
+                                                      0,
+                                                      .62,
+                                                    ),
+                                                    DecorSlot.rug: Alignment(
+                                                      -.5,
+                                                      .92,
+                                                    ),
+                                                  }),
+                                                ),
+                                              _ => _stage(),
+                                            },
                                           ),
                                         ),
-                                        const SizedBox(height: 16),
-                                        SegmentedButton<CatKind>(
-                                          segments: const [
-                                            ButtonSegment(
-                                              value: CatKind.maru,
-                                              label: Text('Maru'),
-                                              icon: Icon(Icons.pets),
+                                        const SizedBox(height: 10),
+                                        if (_decorating)
+                                          const Text(
+                                            'Toca un objeto de la escena o elige abajo. Se guarda solo.',
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              color: Color(0xff4c6457),
                                             ),
-                                            ButtonSegment(
-                                              value: CatKind.lady,
-                                              label: Text('Lady'),
-                                              icon: Icon(Icons.pets),
-                                            ),
-                                          ],
-                                          selected: {_cat},
-                                          onSelectionChanged: _busy
-                                              ? null
-                                              : (values) => setState(() {
-                                                  _dress.reset();
-                                                  _cat = values.first;
-                                                  _liveTryOutfits.clear();
-                                                  _liveTryItem = null;
-                                                  _scrub = 0;
-                                                  _foam.clear();
-                                                  _rinse = 0;
-                                                  _hand = null;
-                                                  _message =
-                                                      'Ahora cuidamos a $name';
-                                                }),
-                                        ),
-                                        const SizedBox(height: 16),
-                                        Row(
-                                          children: [
-                                            _Need(
-                                              label: 'Comida',
-                                              value: needs.food,
-                                              icon: Icons.restaurant_rounded,
-                                              color: const Color(0xffdba855),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            _Need(
-                                              label: 'Limpieza',
-                                              value: needs.clean,
-                                              icon: Icons.water_drop_rounded,
-                                              color: const Color(0xff63aebf),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            _Need(
-                                              label: 'Cariño',
-                                              value: needs.happy,
-                                              icon: Icons.favorite_rounded,
-                                              color: const Color(0xffce839e),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 16),
-                                        if (_room == _CareRoom.bedroom)
-                                          CatBedroomScene(
-                                            store: widget.store,
-                                            cat: _cat,
-                                            clock: widget.clock,
                                           )
-                                        else
-                                          _stage(),
-                                        const SizedBox(height: 12),
-                                        SizedBox(
-                                          width: double.infinity,
-                                          child: AnimatedSize(
-                                            duration: const Duration(
-                                              milliseconds: 250,
-                                            ),
-                                            child: Text(
-                                              _message,
-                                              key: ValueKey(_message),
-                                              textAlign: TextAlign.center,
-                                              style: const TextStyle(
-                                                color: Color(0xff4c6457),
-                                                height: 1.4,
+                                        else ...[
+                                          SizedBox(
+                                            width: double.infinity,
+                                            child: AnimatedSize(
+                                              duration: const Duration(
+                                                milliseconds: 250,
+                                              ),
+                                              child: Text(
+                                                _room == HouseRoom.bedroom
+                                                    ? _roomMessage(_room)
+                                                    : _message,
+                                                key: ValueKey(
+                                                  '$_message-${care.resting(_cat)}',
+                                                ),
+                                                textAlign: TextAlign.center,
+                                                style: const TextStyle(
+                                                  color: Color(0xff4c6457),
+                                                  height: 1.4,
+                                                ),
                                               ),
                                             ),
                                           ),
-                                        ),
-                                        const SizedBox(height: 18),
-                                        switch (_room) {
-                                          _CareRoom.food => _foodTray(),
-                                          _CareRoom.bath => _bathControls(),
-                                          _CareRoom.bedroom =>
-                                            CatBedroomControls(
-                                              store: widget.store,
-                                              cat: _cat,
-                                            ),
-                                          _CareRoom.wardrobe =>
-                                            const SizedBox.shrink(),
-                                        },
+                                          const SizedBox(height: 12),
+                                          switch (_room) {
+                                            HouseRoom.food => _foodTray(),
+                                            HouseRoom.bath => _bathControls(),
+                                            HouseRoom.living ||
+                                            HouseRoom.bedroom =>
+                                              OutlinedButton.icon(
+                                                style: OutlinedButton.styleFrom(
+                                                  minimumSize: const Size(
+                                                    0,
+                                                    48,
+                                                  ),
+                                                  foregroundColor:
+                                                      AppColors.green,
+                                                  backgroundColor: Colors.white,
+                                                ),
+                                                onPressed: _toggleDecor,
+                                                icon: const Icon(
+                                                  Icons.format_paint_rounded,
+                                                ),
+                                                label: Text(
+                                                  'Decorar ${_room.place}',
+                                                ),
+                                              ),
+                                            HouseRoom.wardrobe =>
+                                              const SizedBox.shrink(),
+                                          },
+                                        ],
                                         if (widget.store.saveError != null)
                                           Padding(
                                             padding: const EdgeInsets.only(
@@ -878,7 +1127,9 @@ class _CatCareScreenState extends State<CatCareScreen>
                       ),
                     ),
                   ),
-                  if (isWardrobe)
+                  if (_decorating)
+                    _decorTray()
+                  else if (isWardrobe)
                     WardrobeMobileDock(
                       store: widget.store,
                       cat: _cat,
@@ -905,10 +1156,12 @@ class _CatCareScreenState extends State<CatCareScreen>
     clock: widget.clock,
     builder: (context, light) => LayoutBuilder(
       builder: (context, constraints) {
+        final decor = care.decor(_room);
         final size = math.min(240.0, constraints.maxWidth * .63);
+        final spaceHeight = math.max(310.0, size + 94);
         return Container(
           key: _stageKey,
-          height: math.max(310.0, size + 94),
+          height: spaceHeight,
           width: double.infinity,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(28),
@@ -921,7 +1174,7 @@ class _CatCareScreenState extends State<CatCareScreen>
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: _room == _CareRoom.bath
+              colors: _room == HouseRoom.bath
                   ? [
                       light.tint(
                         const Color(0xffe2f5f3),
@@ -932,7 +1185,10 @@ class _CatCareScreenState extends State<CatCareScreen>
                         const Color(0xff39556a),
                       ),
                     ]
-                  : [light.wallTop, light.wallBottom],
+                  : [
+                      decorWall(light.wallTop, decor.palette),
+                      decorWall(light.wallBottom, decor.palette),
+                    ],
             ),
           ),
           child: ClipRRect(
@@ -945,10 +1201,10 @@ class _CatCareScreenState extends State<CatCareScreen>
                     child: RepaintBoundary(
                       child: CustomPaint(
                         painter: CareSpacePainter(switch (_room) {
-                          _CareRoom.bath => CareSpace.bath,
-                          _CareRoom.wardrobe => CareSpace.wardrobe,
+                          HouseRoom.bath => CareSpace.bath,
+                          HouseRoom.wardrobe => CareSpace.wardrobe,
                           _ => CareSpace.kitchen,
-                        }, light),
+                        }, light, decor),
                       ),
                     ),
                   ),
@@ -971,21 +1227,30 @@ class _CatCareScreenState extends State<CatCareScreen>
                     ),
                   ),
                 ),
-                if (_room != _CareRoom.bath)
-                  Positioned(
-                    left: 8,
-                    bottom: 30,
-                    child: IgnorePointer(
-                      child: ExcludeSemantics(
-                        child: ChristmasTreeWidget(
-                          key: const ValueKey('care-christmas-tree'),
-                          width: 66,
-                          height: 94,
-                          light: light,
-                        ),
-                      ),
-                    ),
+                Positioned(
+                  left: 6,
+                  bottom: 30,
+                  child: HouseCorner(
+                    kind: decor.corner,
+                    accent: decorAccent(decor.palette),
+                    width: 72,
+                    height: 98,
+                    light: light,
+                    treeKey: const ValueKey('care-christmas-tree'),
                   ),
+                ),
+                Positioned(
+                  left: constraints.maxWidth * .77,
+                  top: spaceHeight * .16,
+                  width: constraints.maxWidth * .17,
+                  height: spaceHeight * .2,
+                  child: HouseWallArt(
+                    kind: decor.wall,
+                    poster: decor.poster,
+                    ownsPoster: (widget.store.cards[decor.poster] ?? 0) > 0,
+                    accent: decorAccent(decor.palette),
+                  ),
+                ),
                 Positioned(
                   top: 18,
                   left: 18,
@@ -1000,7 +1265,7 @@ class _CatCareScreenState extends State<CatCareScreen>
                           color: light.text,
                         ),
                       ),
-                      if (_room == _CareRoom.wardrobe &&
+                      if (_room == HouseRoom.wardrobe &&
                           _liveTryOutfits.containsKey(_cat)) ...[
                         const SizedBox(width: 8),
                         Container(
@@ -1030,27 +1295,11 @@ class _CatCareScreenState extends State<CatCareScreen>
                   top: 16,
                   child: HouseTimeBadge(light: light),
                 ),
-                Positioned(
-                  bottom: 0,
-                  left: 0,
-                  right: 0,
-                  height: 38,
-                  child: ColoredBox(
-                    color:
-                        (_room == _CareRoom.bath
-                                ? light.tint(
-                                    const Color(0xff89c7cf),
-                                    const Color(0xff376377),
-                                  )
-                                : light.floor)
-                            .withValues(alpha: .3),
-                  ),
-                ),
                 AnimatedBuilder(
                   animation: Listenable.merge([_action, _dress, _bathGlow]),
                   builder: (context, _) => DragTarget<BathTool>(
                     onWillAcceptWithDetails: (_) =>
-                        !_busy && _room == _CareRoom.bath,
+                        !_busy && _room == HouseRoom.bath,
                     onAcceptWithDetails: (details) {
                       _selectTool(details.data);
                       _bathSize = size;
@@ -1059,19 +1308,19 @@ class _CatCareScreenState extends State<CatCareScreen>
                     },
                     builder: (context, tools, rejectedTools) => DragTarget<CatFood>(
                       onWillAcceptWithDetails: (_) =>
-                          !_busy && _room == _CareRoom.food,
+                          !_busy && _room == HouseRoom.food,
                       onAcceptWithDetails: (details) => _feed(details.data),
                       builder: (context, candidates, rejected) => GestureDetector(
                         key: const ValueKey('care-pelaje'),
                         onHorizontalDragUpdate:
-                            _room == _CareRoom.wardrobe && !_busy
+                            _room == HouseRoom.wardrobe && !_busy
                             ? (d) => setState(() {
                                 _wardrobeTurn =
                                     (_wardrobeTurn + d.delta.dx / (size * .55))
                                         .clamp(-1.0, 1.0);
                               })
                             : null,
-                        onPanStart: _room == _CareRoom.bath && !_busy
+                        onPanStart: _room == HouseRoom.bath && !_busy
                             ? (d) {
                                 _bathFinishedDuringDrag = false;
                                 _lastScrub = d.localPosition;
@@ -1081,17 +1330,17 @@ class _CatCareScreenState extends State<CatCareScreen>
                                 });
                               }
                             : null,
-                        onPanUpdate: _room == _CareRoom.bath
+                        onPanUpdate: _room == HouseRoom.bath
                             ? (d) => _rub(d, size)
                             : null,
-                        onPanEnd: _room == _CareRoom.bath
+                        onPanEnd: _room == HouseRoom.bath
                             ? (_) => setState(() {
                                 _lastScrub = null;
                                 _hand = null;
                                 _bathFinishedDuringDrag = false;
                               })
                             : null,
-                        onPanCancel: _room == _CareRoom.bath
+                        onPanCancel: _room == HouseRoom.bath
                             ? () => setState(() {
                                 _lastScrub = null;
                                 _hand = null;
@@ -1105,16 +1354,16 @@ class _CatCareScreenState extends State<CatCareScreen>
                               offset:
                                   _mealMovement(_action.value) +
                                   Offset(
-                                    _room == _CareRoom.bath &&
+                                    _room == HouseRoom.bath &&
                                             _bathGlow.isAnimating
                                         ? math.sin(_bathGlow.value * math.pi * 6) *
                                               (1 - _bathGlow.value) *
                                               5.5
                                         : 0,
-                                    (_room == _CareRoom.wardrobe
+                                    (_room == HouseRoom.wardrobe
                                             ? -math.sin(_dress.value * math.pi) * 5
                                             : 0) +
-                                        (_room == _CareRoom.bath &&
+                                        (_room == HouseRoom.bath &&
                                                 _bathGlow.isAnimating
                                             ? -math.sin(
                                                     _bathGlow.value * math.pi,
@@ -1128,38 +1377,38 @@ class _CatCareScreenState extends State<CatCareScreen>
                                 size: size,
                                 active: true,
                                 showLabel: false,
-                                turn: _room == _CareRoom.wardrobe
+                                turn: _room == HouseRoom.wardrobe
                                     ? _wardrobeTurn
                                     : 0,
                                 outfit:
-                                    _room == _CareRoom.wardrobe &&
+                                    _room == HouseRoom.wardrobe &&
                                         _dress.isAnimating &&
                                         _dress.value < .46
                                     ? _previousOutfit
-                                    : _room == _CareRoom.wardrobe
+                                    : _room == HouseRoom.wardrobe
                                     ? _displayedWardrobeOutfit(_cat)
                                     : care.outfit(_cat),
                                 cleanliness:
                                     care.needs(_cat).clean +
                                     (100 - care.needs(_cat).clean) *
-                                        (_room == _CareRoom.bath ? _rinse : 0),
+                                        (_room == HouseRoom.bath ? _rinse : 0),
                                 // The meal scene owns food props; legacy feeding draws a churú.
                                 feeding: false,
                                 mealProgress:
                                     _busy &&
-                                        _room == _CareRoom.food &&
+                                        _room == HouseRoom.food &&
                                         _feedingStyle == FeedingStyle.bowl
                                     ? _action.value
                                     : null,
                                 munching:
                                     _busy &&
-                                    _room == _CareRoom.food &&
+                                    _room == HouseRoom.food &&
                                     (_feedingStyle != FeedingStyle.bowl ||
                                         (_food != CatFood.churu &&
                                             _food != CatFood.broth)),
                                 onPet: () {
                                   if (!_busy) {
-                                    if (_room == _CareRoom.bath) {
+                                    if (_room == HouseRoom.bath) {
                                       _bathSize = size;
                                       _hand = Offset(size * .5, size * .55);
                                       _applyTool(.2);
@@ -1170,7 +1419,7 @@ class _CatCareScreenState extends State<CatCareScreen>
                                 },
                               ),
                             ),
-                            if (_room == _CareRoom.wardrobe &&
+                            if (_room == HouseRoom.wardrobe &&
                                 _dress.isAnimating)
                               IgnorePointer(
                                 child: CustomPaint(
@@ -1180,7 +1429,7 @@ class _CatCareScreenState extends State<CatCareScreen>
                                   ),
                                 ),
                               ),
-                            if (_room == _CareRoom.bath)
+                            if (_room == HouseRoom.bath)
                               IgnorePointer(
                                 child: CustomPaint(
                                   size: Size.square(size),
@@ -1198,7 +1447,7 @@ class _CatCareScreenState extends State<CatCareScreen>
                                   ),
                                 ),
                               ),
-                            if (_busy && _room == _CareRoom.food)
+                            if (_busy && _room == HouseRoom.food)
                               IgnorePointer(
                                 child: Transform.translate(
                                   offset: _mealMovement(_action.value),
@@ -1212,7 +1461,7 @@ class _CatCareScreenState extends State<CatCareScreen>
                                   ),
                                 ),
                               ),
-                            if (_room == _CareRoom.bath &&
+                            if (_room == HouseRoom.bath &&
                                 _bathGlow.isAnimating)
                               Positioned.fill(
                                 child: MotionAccent(
@@ -1223,7 +1472,7 @@ class _CatCareScreenState extends State<CatCareScreen>
                                   variant: _cat.index,
                                 ),
                               ),
-                            if (_room == _CareRoom.wardrobe &&
+                            if (_room == HouseRoom.wardrobe &&
                                 _dress.isAnimating)
                               Positioned.fill(
                                 child: MotionAccent(
@@ -1237,7 +1486,7 @@ class _CatCareScreenState extends State<CatCareScreen>
                                 ),
                               ),
                             if (_hand case final Offset hand
-                                when _room == _CareRoom.bath)
+                                when _room == HouseRoom.bath)
                               Positioned.fill(
                                 child: MotionAccent(
                                   progress: _action.value,
@@ -1258,7 +1507,7 @@ class _CatCareScreenState extends State<CatCareScreen>
                                   variant: _tool.index,
                                 ),
                               ),
-                            if (_busy && _room == _CareRoom.food)
+                            if (_busy && _room == HouseRoom.food)
                               Positioned.fill(
                                 child: MotionAccent(
                                   progress: ((_action.value - .22) / .65).clamp(
@@ -1293,7 +1542,7 @@ class _CatCareScreenState extends State<CatCareScreen>
                     ),
                   ),
                 ),
-                if (_room == _CareRoom.food)
+                if (_room == HouseRoom.food)
                   Positioned(
                     bottom: 6,
                     child: IgnorePointer(
@@ -1301,6 +1550,15 @@ class _CatCareScreenState extends State<CatCareScreen>
                           ? const SizedBox.shrink()
                           : FoodIcon(food: _food, size: 34),
                     ),
+                  ),
+                if (_decorating)
+                  Positioned.fill(
+                    child: _spots(const {
+                      DecorSlot.palette: Alignment(0, -.86),
+                      DecorSlot.wall: Alignment(.8, -.5),
+                      DecorSlot.corner: Alignment(-.86, .5),
+                      DecorSlot.rug: Alignment(0, .9),
+                    })!,
                   ),
               ],
             ),
@@ -1312,10 +1570,20 @@ class _CatCareScreenState extends State<CatCareScreen>
 
   Widget _foodTray() => Column(
     children: [
-      Text(
-        '${widget.store.coins} monedas · ${_food.label} en el refri: ${care.stock(_food)}',
+      SizedBox(
+        height: 74 + 20 * MediaQuery.textScalerOf(context).scale(1),
+        child: ListView(
+          key: const ValueKey('food-shelf'),
+          scrollDirection: Axis.horizontal,
+          children: [
+            for (final food in CatFood.values)
+              if (care.stock(food) > 0) _shelfFood(food),
+          ],
+        ),
       ),
-      const SizedBox(height: 8),
+      if (CatFood.values.every((food) => care.stock(food) == 0))
+        const Text('No queda comida. Abre el refri para comprar.'),
+      const SizedBox(height: 10),
       Wrap(
         spacing: 8,
         runSpacing: 8,
@@ -1324,6 +1592,7 @@ class _CatCareScreenState extends State<CatCareScreen>
           for (final style in FeedingStyle.values)
             ChoiceChip(
               key: ValueKey('feed-style-${style.name}'),
+              showCheckmark: false,
               selected: _feedingStyle == style,
               onSelected: _busy
                   ? null
@@ -1347,7 +1616,11 @@ class _CatCareScreenState extends State<CatCareScreen>
       const SizedBox(height: 10),
       FilledButton.icon(
         key: const ValueKey('care-feed'),
-        style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(0, 52),
+          backgroundColor: AppColors.green,
+          foregroundColor: Colors.white,
+        ),
         onPressed: _busy || care.stock(_food) == 0 ? null : () => _feed(),
         icon: Icon(switch (_feedingStyle) {
           FeedingStyle.bowl => Icons.restaurant_rounded,
@@ -1410,17 +1683,12 @@ class _CatCareScreenState extends State<CatCareScreen>
                             ),
                           ),
                           const SizedBox(height: 4),
-                          const Text(
-                            '10 alimentos · cada uno con su animación',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Color(0xff58786c),
-                            ),
-                          ),
-                          const SizedBox(height: 4),
                           Text(
-                            'En el plato: ${_food.label}',
-                            style: const TextStyle(fontSize: 12),
+                            'Compra comida · ${widget.store.coins} monedas',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xff3f5d51),
+                            ),
                           ),
                         ],
                       ),
@@ -1458,13 +1726,78 @@ class _CatCareScreenState extends State<CatCareScreen>
         ),
       ),
       const SizedBox(height: 8),
-      const Text(
-        'Desliza para elegir. Mantén un alimento y arrástralo hacia el gato, o tócalo y dale de comer.',
+      Text(
+        'También puedes mantener pulsado un alimento del refri y arrastrarlo hasta $name.',
         textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 12, color: Color(0xff6e8276)),
+        style: const TextStyle(fontSize: 12, color: Color(0xff52675b)),
       ),
     ],
   );
+
+  /// Food at hand: one tap serves it on the plate.
+  Widget _shelfFood(CatFood food) {
+    final selected = food == _food;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: '${food.label}, quedan ${care.stock(food)}',
+        excludeSemantics: true,
+        child: InkWell(
+          key: ValueKey('shelf-${food.name}'),
+          borderRadius: BorderRadius.circular(18),
+          onTap: _busy
+              ? null
+              : () => setState(() {
+                  _food = food;
+                  _message = '${food.label}: ${food.reaction}';
+                }),
+          child: AnimatedContainer(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 180),
+            constraints: const BoxConstraints(minWidth: 78),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: selected ? const Color(0xffe3f1e9) : Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: selected ? AppColors.green : const Color(0xffe2dccd),
+                width: selected ? 2.4 : 1,
+              ),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Badge(
+                  label: Text(
+                    '${care.stock(food)}',
+                    textScaler: TextScaler.noScaling,
+                  ),
+                  backgroundColor: AppColors.green,
+                  child: AnimatedScale(
+                    scale: selected ? 1.12 : 1,
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 180),
+                    child: FoodIcon(food: food, size: 42),
+                  ),
+                ),
+                Text(
+                  food.label,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _foodOffer(CatFood food) {
     final stock = care.stock(food);
@@ -1590,7 +1923,9 @@ class _CatCareScreenState extends State<CatCareScreen>
     children: [
       LayoutBuilder(
         builder: (context, bounds) {
-          final columns = bounds.maxWidth < 430 ? 2 : 4;
+          final columns = bounds.maxWidth < 72 * 4 * MediaQuery.textScalerOf(context).scale(1)
+              ? 2
+              : 4;
           const gap = 8.0;
           final itemWidth = (bounds.maxWidth - gap * (columns - 1)) / columns;
           return Wrap(
@@ -1647,16 +1982,10 @@ class _CatCareScreenState extends State<CatCareScreen>
           );
         },
       ),
-      const SizedBox(height: 16),
+      const SizedBox(height: 14),
       Text(
-        switch (_tool) {
-          BathTool.soap => 'Frota donde quieras hacer espuma',
-          BathTool.sponge => 'Frota la esponja para burbujas extra',
-          BathTool.shower => 'Dirige el agua hacia la espuma',
-          BathTool.towel => 'Seca suavemente y dale brillo al pelaje',
-        },
-        textAlign: TextAlign.center,
-        style: const TextStyle(fontWeight: FontWeight.w700),
+        _scrub < .8 ? 'Paso 1 de 2 · Espuma' : 'Paso 2 de 2 · Enjuague',
+        style: const TextStyle(fontWeight: FontWeight.w800),
       ),
       const SizedBox(height: 8),
       LinearProgressIndicator(
@@ -1664,12 +1993,6 @@ class _CatCareScreenState extends State<CatCareScreen>
         minHeight: 8,
         borderRadius: BorderRadius.circular(8),
         color: _scrub < .8 ? const Color(0xffdf9bb9) : const Color(0xff65b8c7),
-      ),
-      const SizedBox(height: 12),
-      const Text(
-        'Usa jabón o esponja para hacer espuma, regadera para enjuagar y toalla para secar.',
-        textAlign: TextAlign.center,
-        style: TextStyle(color: Color(0xff657f75)),
       ),
     ],
   );
@@ -1688,45 +2011,79 @@ class _CareScroll extends StatelessWidget {
 }
 
 class _Need extends StatelessWidget {
-  final String label;
+  final String label, action;
   final int value;
   final IconData icon;
   final Color color;
+  final VoidCallback? onTap;
   const _Need({
     required this.label,
+    required this.action,
     required this.value,
     required this.icon,
     required this.color,
+    required this.onTap,
   });
   @override
   Widget build(BuildContext context) => Expanded(
     child: Semantics(
-      label: '$label: $value de 100',
-      child: Container(
-        padding: const EdgeInsets.all(9),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Column(
-          children: [
-            Icon(icon, color: color, size: 21),
-            const SizedBox(height: 5),
-            Text(label, style: const TextStyle(fontSize: 11)),
-            const SizedBox(height: 6),
-            LinearProgressIndicator(
-              value: value / 100,
-              color: color,
-              backgroundColor: color.withValues(alpha: .15),
-              minHeight: 5,
-              borderRadius: BorderRadius.circular(5),
+      button: true,
+      label: '$label: $value de 100. $action',
+      excludeSemantics: true,
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 56),
+            padding: const EdgeInsets.fromLTRB(9, 7, 9, 9),
+            child: Column(
+              children: [
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 4,
+                  children: [
+                    Icon(icon, color: color, size: 18),
+                    Text(
+                      '$value%',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.inkMuted,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                TweenAnimationBuilder<double>(
+                  tween: Tween(end: value / 100),
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 600),
+                  curve: Curves.easeOutCubic,
+                  builder: (context, shown, _) => LinearProgressIndicator(
+                    value: shown,
+                    color: color,
+                    backgroundColor: color.withValues(alpha: .18),
+                    minHeight: 6,
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 3),
-            Text(
-              '$value%',
-              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
-            ),
-          ],
+          ),
         ),
       ),
     ),

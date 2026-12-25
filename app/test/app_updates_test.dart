@@ -58,6 +58,121 @@ void main() {
     );
   });
 
+  group('actualización liviana', () {
+    final patched = {
+      ...metadata,
+      'sha256': validSha,
+      'size': 757147160,
+      'patches': [
+        {'from': 2, 'file': 'a.patch', 'size': 4600000},
+      ],
+    };
+    Map<String, dynamic> withPatch(String url) => {
+      'body': '',
+      'assets': [
+        {
+          'name': 'app.apk',
+          'browser_download_url': '${releasePrefix}v1.1.1/app.apk',
+        },
+        {'name': 'a.patch', 'browser_download_url': url},
+      ],
+    };
+    const goodUrl = '${releasePrefix}v1.1.1/a.patch';
+
+    test('solo se ofrece para la versión instalada y desde GitHub', () {
+      String? patchFor(int installed, {String url = goodUrl, Map? meta}) =>
+          AvailableUpdate.parse(
+            withPatch(url),
+            {...patched, ...?meta},
+            installedCode: installed,
+          ).patchUrl;
+      expect(patchFor(2), goodUrl);
+      expect(patchFor(1), isNull);
+      expect(patchFor(2, url: 'https://example.com/a.patch'), isNull);
+      expect(patchFor(2, meta: {'sha256': ''}), isNull);
+      expect(patchFor(2, meta: {'patches': 'dañado'}), isNull);
+    });
+
+    for (final (size, scale) in [
+      (const Size(320, 640), 2.0),
+      (const Size(390, 844), 1.0),
+    ]) {
+      testWidgets('baja los cambios y ofrece la completa si falla · $size', (
+        tester,
+      ) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        const channel = MethodChannel('anivermaru/updates.patch');
+        final progress = StreamController<dynamic>.broadcast();
+        addTearDown(progress.close);
+        final calls = <MethodCall>[];
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          calls.add(call);
+          return call.method == 'version' ? {'name': '1.1.0', 'code': 2} : null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        final latest = withPatch(goodUrl);
+        (latest['assets'] as List).add({
+          'name': 'update.json',
+          'browser_download_url': '${releasePrefix}v1.1.1/update.json',
+        });
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: TextScaler.linear(scale),
+                disableAnimations: true,
+              ),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: AppUpdateButton(
+                asListTile: true,
+                forceAndroidForTest: true,
+                channelOverride: channel,
+                progressStreamOverride: progress.stream,
+                clientFactory: () => MockClient(
+                  (request) async => http.Response(
+                    jsonEncode(
+                      request.url.path.endsWith('/latest') ? latest : patched,
+                    ),
+                    200,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Actualizaciones'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Solo descargas los cambios: 4.4 MB'), findsOne);
+
+        await tester.tap(find.byKey(const ValueKey('update-download-btn')));
+        await tester.pump();
+        expect(calls.last.method, 'startPatch');
+        expect(calls.last.arguments, {'url': goodUrl, 'sha256': validSha});
+
+        progress.add({'stage': 'building', 'progress': .4});
+        await tester.pump();
+        await tester.pump();
+        expect(find.textContaining('armando la nueva versión · 40 %'), findsOne);
+        expect(find.text('Cancelar'), findsOne);
+
+        progress.add({'stage': 'patchFailed'});
+        await tester.pumpAndSettle();
+        final full = find.text('Descargar completa');
+        expect(full, findsOne);
+        await tester.tap(full);
+        await tester.pump();
+        expect(calls.last.method, 'startDownload');
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
+
   testWidgets(
     'Cat-themed updater shows Maru & Lady, live download progress, install flow and fits 320x640 x2.0',
     (tester) async {

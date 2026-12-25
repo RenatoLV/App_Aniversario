@@ -11,11 +11,11 @@ void main() {
     final store = GameStore(prefs);
     final initial = store.coins;
     await store.rewardSweet('round', blasts: 1, won: true);
-    await store.rewardGameCoins('bomber:round:maru:win', 150);
+    await store.rewardBomber('round', coins: 0, won: true);
     await store.unlockAchievement('sweet:5');
     final restored = GameStore(prefs);
     await restored.rewardSweet('round', blasts: 1, won: true);
-    await restored.rewardGameCoins('bomber:round:maru:win', 150);
+    await restored.rewardBomber('round', coins: 0, won: true);
     await restored.unlockAchievement('sweet:5');
     expect(restored.coins, initial + 755);
     expect(restored.bomberWins, 1);

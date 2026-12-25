@@ -9,7 +9,8 @@ service cloud.firestore {
       function validScore() {
         return request.resource.data.keys().hasOnly(['user_id','nickname','game','score','updated_at'])
           && request.resource.data.user_id == request.auth.uid
-          && request.resource.data.game in ['blocks-v1','wordlady','candy-churu-cat','ascenso-maruzon']
+          && request.resource.data.game in ['blocks-v1','wordlady','candy-churu-cat','ascenso-maruzon',
+            'miau-invaders','marus-zombies','football','bomber-miau']
           && id == request.auth.uid + '_' + request.resource.data.game
           && request.resource.data.nickname is string && request.resource.data.nickname.size() <= 200
           && request.resource.data.score is int && request.resource.data.score >= 0;

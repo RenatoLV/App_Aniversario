@@ -107,9 +107,32 @@ class PocketNote {
   String? cloudId;
   String? imageBase64;
   String? _localImageKey, _localImage;
-  Map<String, dynamic> _localJson(Map<String, String> media) {
-    final data = toJson()..remove('imageBase64');
+  Uint8List? _bytes;
+  String? _bytesOf;
+
+  /// Decoded once per photo: a new list on each rebuild would make Flutter
+  /// decode the picture again on every frame of a drag.
+  Uint8List? get imageBytes {
     final image = imageBase64;
+    if (image == null) return null;
+    if (!identical(image, _bytesOf)) {
+      _bytesOf = image;
+      try {
+        _bytes = base64Decode(image);
+      } on FormatException {
+        _bytes = null;
+      }
+    }
+    return _bytes;
+  }
+
+  Map<String, dynamic> _localJson(
+    Map<String, String> media, {
+    required bool pending,
+  }) {
+    final data = toJson()..remove('imageBase64');
+    // A removed photo that is safe in the cloud needs no copy on the phone.
+    final image = deleted && mediaPath != null && !pending ? null : imageBase64;
     if (image == null) return data;
     if (_localImageKey == null || image != _localImage) {
       final random = Random.secure();
@@ -167,6 +190,12 @@ class GameStore extends ChangeNotifier {
 
   /// What the current Candy board already paid. Only one board exists at a
   /// time, so this replaces the permanent receipt that every blast used to add.
+  ({String id, int coins, bool won, int wins}) _bomberClaim = (
+    id: '',
+    coins: 0,
+    won: false,
+    wins: 0,
+  );
   ({String id, int blasts, bool won}) _sweetClaim = (
     id: '',
     blasts: 0,
@@ -209,9 +238,7 @@ class GameStore extends ChangeNotifier {
   static const spaceRepeatVictoryCoins = 150;
   bool achievementUnlocked(String id) =>
       _gameRewards.contains('achievement:$id');
-  int get bomberWins => _gameRewards
-      .where((id) => id.startsWith('bomber:') && id.endsWith(':win'))
-      .length;
+  int get bomberWins => _bomberClaim.wins;
   Future<void> unlockAchievement(String id) async {
     final reward = achievementRewards[id];
     if (reward == null) return;
@@ -427,6 +454,7 @@ class GameStore extends ChangeNotifier {
         ).where((id) => !id.startsWith('space:')),
       );
       _restoreSweetClaim(j['sweetClaim']);
+      _restoreBomberClaim(j['bomberClaim']);
       best = j['best'] as int? ?? 0;
       lastOpenedCardId = j['lastOpenedCardId'] is int
           ? j['lastOpenedCardId']
@@ -589,6 +617,8 @@ class GameStore extends ChangeNotifier {
     await save();
     _cloudSpaceId = spaceId;
     _latestCloudNotes = [];
+    _missingMedia.clear();
+    _watchFailures = _retryTicks = 0;
     _noteRevisions.clear();
     _noteReadError = null;
     _noteWriteError = null;
@@ -596,7 +626,7 @@ class GameStore extends ChangeNotifier {
     _noteRetry?.cancel();
     _noteRetry = Timer.periodic(
       const Duration(seconds: 12),
-      (_) => retryNotes(),
+      (_) => _autoRetryNotes(),
     );
     unawaited(_flushNotes());
     unawaited(_noteCloud.startPresence(spaceId).catchError((_) {}));
@@ -605,7 +635,12 @@ class GameStore extends ChangeNotifier {
   void _watchNotes(String spaceId) {
     _noteWatchFailed = false;
     _notesSubscription = _noteCloud
-        .watch(spaceId)
+        .watch(
+          spaceId,
+          hasImage: (path) => notes.any(
+            (n) => n.mediaPath == path && n.imageBase64 != null,
+          ),
+        )
         .listen(
           (rows) {
             _latestCloudNotes = rows;
@@ -613,7 +648,15 @@ class GameStore extends ChangeNotifier {
                 .map((r) => r['mediaLoadError'])
                 .whereType<String>();
             _noteReadError = errors.isEmpty ? null : errors.first;
-            _noteWatchFailed = errors.isNotEmpty;
+            _noteWatchFailed = rows.any(
+              (r) => r['mediaLoadError'] is String && r['mediaMissing'] != true,
+            );
+            _missingMedia
+              ..clear()
+              ..addAll([
+                for (final r in rows)
+                  if (r['mediaLoadError'] is String) r['id'] as String,
+              ]);
             _mergeCloudNotes();
           },
           onError: (Object error) {
@@ -622,6 +665,31 @@ class GameStore extends ChangeNotifier {
             notifyListeners();
           },
         );
+  }
+
+  int _watchFailures = 0, _retryTicks = 0;
+  final Set<String> _missingMedia = {};
+
+  /// The photo could not be downloaded in the last attempt.
+  bool photoFailed(PocketNote note) => _missingMedia.contains(note.cloudId);
+
+  /// Pending notes go out every 12 s; a failing download waits longer each
+  /// time, up to about five minutes.
+  Future<void> _autoRetryNotes() async {
+    if (_noteWatchFailed) {
+      if (++_retryTicks < min(1 << _watchFailures, 25)) return _flushNotes();
+      _retryTicks = 0;
+      if (_watchFailures < 5) _watchFailures++;
+    }
+    await retryNotes();
+  }
+
+  /// Asks again for photos, including those reported as missing.
+  Future<void> retryPhotos() async {
+    _noteWatchFailed = true;
+    _missingMedia.clear();
+    notifyListeners();
+    await retryNotes();
   }
 
   Future<void> retryNotes() async {
@@ -671,6 +739,12 @@ class GameStore extends ChangeNotifier {
               scale: (row['scale'] as num?)?.toDouble() ?? 1,
               deleted: row['deleted'] == true,
             );
+      if (local != null &&
+          next == local &&
+          local.imageBase64 == null &&
+          local.mediaPath == row['mediaPath']) {
+        local.imageBase64 = row['imageBase64'] as String?;
+      }
       // Preserve references held by an open editor, a drag or the undo action.
       if (local != null && next != local) {
         local.text = next.text;
@@ -695,7 +769,12 @@ class GameStore extends ChangeNotifier {
       ),
     );
     notes = merged;
-    save();
+    if (notes.every(
+      (n) => n.deleted || n.mediaPath == null || n.imageBase64 != null,
+    )) {
+      _watchFailures = 0;
+    }
+    save(progress: false);
   }
 
   Future<void> saveNote(
@@ -833,10 +912,15 @@ class GameStore extends ChangeNotifier {
       ..clear()
       ..addAll(restored._gameRewards);
     _sweetClaim = restored._sweetClaim;
+    _bomberClaim = restored._bomberClaim;
     notifyListeners();
   }
 
   Future<void> disconnectCloud() async {
+    // Último intento de subir lo pendiente; sin red no bloquea la salida.
+    await cloud
+        .sync()
+        .timeout(const Duration(seconds: 6), onTimeout: () => false);
     _noteRetry?.cancel();
     await _notesSubscription?.cancel();
     await _noteIdle?.future;
@@ -887,16 +971,37 @@ class GameStore extends ChangeNotifier {
     return false;
   }
 
-  Future<void> save({bool mural = true}) {
+  /// Photos are kept under their own keys. Without this, replaced or removed
+  /// ones stayed on the phone forever.
+  Future<void> _dropUnusedMedia(Set<String> used) async {
+    if (prefs.containsKey('$muralKey.recovery')) return;
+    for (final key in prefs.getKeys().toList()) {
+      if (key.startsWith('bloc.media.') && !used.contains(key)) {
+        await prefs.remove(key);
+      }
+    }
+  }
+
+  /// [progress] is false for changes that only touch the mural, so receiving
+  /// a note does not rewrite cards, coins and games.
+  Future<void> save({bool mural = true, bool progress = true}) {
+    final writeProgress = progress || _legacyMural;
     final media = <String, String>{};
     final manifest = mural || _legacyMural
         ? jsonEncode({
-            'notes': notes.map((n) => n._localJson(media)).toList(),
+            'notes': notes
+                .map(
+                  (n) => n._localJson(
+                    media,
+                    pending: _dirtyNotes.contains(n.cloudId),
+                  ),
+                )
+                .toList(),
             'dirtyNotes': _dirtyNotes.toList(),
             'fields': _noteFields.map((k, v) => MapEntry(k, v.toList())),
           })
         : null;
-    final snapshot = jsonEncode({
+    final snapshot = !writeProgress ? null : jsonEncode({
       'coins': coins,
       'mzCoinsClaimed': _mzCoinsClaimed,
       'catCare': catCare.toJson(),
@@ -906,6 +1011,12 @@ class GameStore extends ChangeNotifier {
         'id': _sweetClaim.id,
         'blasts': _sweetClaim.blasts,
         'won': _sweetClaim.won,
+      },
+      'bomberClaim': {
+        'id': _bomberClaim.id,
+        'coins': _bomberClaim.coins,
+        'won': _bomberClaim.won,
+        'wins': _bomberClaim.wins,
       },
       'best': best,
       'lastOpenedCardId': ?lastOpenedCardId,
@@ -937,9 +1048,11 @@ class GameStore extends ChangeNotifier {
             !await prefs.setString(muralKey, manifest)) {
           throw StateError('mural');
         }
-        if (!await prefs.setString('rincon.v1', snapshot)) {
+        if (snapshot != null &&
+            !await prefs.setString('rincon.v1', snapshot)) {
           throw StateError('save');
         }
+        if (manifest != null) await _dropUnusedMedia(media.keys.toSet());
         if (manifest != null) _legacyMural = false;
         saveError = null;
       } catch (_) {
@@ -1036,6 +1149,55 @@ class GameStore extends ChangeNotifier {
     if (saveError != null) throw StateError(saveError!);
   }
 
+  static const bomberWinCoins = 150;
+
+  /// Folds the per-coin receipts of older versions into one claim plus the
+  /// number of wins, which feeds the ranking and two achievements.
+  void _restoreBomberClaim(Object? saved) {
+    if (saved case {
+      'id': final String id,
+      'coins': final int coins,
+      'won': final bool won,
+      'wins': final int wins,
+    } when coins >= 0 && wins >= 0) {
+      _bomberClaim = (id: id, coins: coins, won: won, wins: wins);
+    }
+    final receipt = RegExp(r'^bomber:(.+):[^:]+:(?:coin:(\d+)|win)$');
+    _gameRewards.removeWhere((entry) {
+      final match = receipt.firstMatch(entry);
+      if (match == null) return false;
+      final id = match[1]!, coin = match[2];
+      final same = _bomberClaim.id == id;
+      _bomberClaim = (
+        id: id,
+        coins: max(same ? _bomberClaim.coins : 0, int.tryParse(coin ?? '') ?? 0),
+        won: same && _bomberClaim.won || coin == null,
+        wins: _bomberClaim.wins + (coin == null ? 1 : 0),
+      );
+      return true;
+    });
+  }
+
+  /// Pays what a match earned since the last call. [coins] is its running total.
+  Future<void> rewardBomber(
+    String matchId, {
+    required int coins,
+    required bool won,
+  }) async {
+    final same = _bomberClaim.id == matchId,
+        paid = same ? _bomberClaim.coins : 0,
+        winDue = won && !(same && _bomberClaim.won);
+    if (coins <= paid && !winDue && saveError == null) return;
+    this.coins += max(0, coins - paid) + (winDue ? bomberWinCoins : 0);
+    _bomberClaim = (
+      id: matchId,
+      coins: max(coins, paid),
+      won: won || same && _bomberClaim.won,
+      wins: _bomberClaim.wins + (winDue ? 1 : 0),
+    );
+    await save(mural: false);
+  }
+
   /// Cumulative durable entitlement from Marus; repeated transfers pay no extra.
   Future<void> rewardMarusCoins(int earned) async {
     final delta = max(0, earned - _mzCoinsClaimed);
@@ -1070,8 +1232,8 @@ class GameStore extends ChangeNotifier {
     if (earned == null) return false;
     coins += earned;
     best = max(best, game.score);
+    // El récord sale con la sincronización, no en cada pieza.
     save(mural: false);
-    Backend.submitHighscore('blocks-v1', game.score).catchError((_) {});
     return true;
   }
 

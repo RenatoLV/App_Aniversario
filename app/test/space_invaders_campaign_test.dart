@@ -81,7 +81,7 @@ int bunkerHp(SpaceInvadersGame game) =>
 
 void main() {
   test('Own shots fly through the bunker and hit the enemy behind it', () {
-    final game = SpaceInvadersGame(seed: 4);
+    final game = SpaceInvadersGame(seed: 4)..skipEntrances();
     final full = bunkerHp(game);
     final target = game.enemies.first;
     game.enemies
@@ -197,7 +197,7 @@ void main() {
       addTearDown(store.dispose);
       await store.unlockAchievement(GameStore.spaceCampaignAchievement);
       await openScreen(tester, store, still: true);
-      expect(find.text('⭐ Campaña completada'), findsOneWidget);
+      expect(find.text('Campaña completada'), findsOneWidget);
       final before = await beatLastBoss(tester, store);
       expect(store.coins, before + 60 + GameStore.spaceRepeatVictoryCoins);
       await celebrate(tester);

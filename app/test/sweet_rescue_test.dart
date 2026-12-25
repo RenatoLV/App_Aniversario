@@ -81,7 +81,7 @@ void main() {
           'sweet:222-2:blast:1',
           'sweet:222-2:blast:2',
           'achievement:sweet:5',
-          'bomber:room:maru:win',
+          'marus:level:1',
         ],
       }),
     });
@@ -98,7 +98,7 @@ void main() {
     expect(restored.coins, 205);
     expect(saveOf(restored)['gameRewards'], [
       'achievement:sweet:5',
-      'bomber:room:maru:win',
+      'marus:level:1',
     ]);
     expect(restored.achievementUnlocked('sweet:5'), isTrue);
     // A board that remembers its own payments is trusted after a new claim.

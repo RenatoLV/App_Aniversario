@@ -49,67 +49,84 @@ void main() {
       expect(lasers.every((b) => b.piercing && b.damage == 2), isTrue);
     });
 
-    test('Coins drop and are collected in flight; bosses spawn on wave 3 and advance levels', () {
-      final game = SpaceInvadersGame(seed: 11);
-      expect(game.level, 1);
-      expect(game.waveInLevel, 1);
+    test(
+      'Coins drop and are collected in flight; bosses spawn on wave 3 and advance levels',
+      () {
+        final game = SpaceInvadersGame(seed: 11);
+        expect(game.level, 1);
+        expect(game.waveInLevel, 1);
 
-      // Coin drop collection emits SpaceEvent.coin and increments coinsCollected.
-      game.coinDrops.add(SpaceCoinDrop(x: game.playerX, y: SpaceInvadersGame.playerY));
-      game.step(0.02);
-      expect(game.coinsCollected, 5);
-      expect(game.pendingEvents, contains(SpaceEvent.coin));
+        // Coin drop collection emits SpaceEvent.coin and increments coinsCollected.
+        game.coinDrops.add(
+          SpaceCoinDrop(x: game.playerX, y: SpaceInvadersGame.playerY),
+        );
+        game.step(0.02);
+        expect(game.coinsCollected, 5);
+        expect(game.pendingEvents, contains(SpaceEvent.coin));
 
-      // Clear wave 1 -> wave 2 -> wave 3 (Boss).
-      game.enemies.clear();
-      game.step(0.02);
-      expect(game.waveInLevel, 2);
-      game.enemies.clear();
-      game.step(0.02);
-      expect(game.waveInLevel, 3);
-      expect(game.activeBoss, isNotNull);
-      expect(game.activeBoss!.kind, SpaceEnemyKind.megaYarn);
-      expect(game.pendingEvents, contains(SpaceEvent.bossWarn));
+        // Clear wave 1 -> wave 2 -> wave 3 (Boss).
+        game.enemies.clear();
+        game.step(0.02);
+        expect(game.waveInLevel, 2);
+        game.enemies.clear();
+        game.step(0.02);
+        expect(game.waveInLevel, 3);
+        expect(game.activeBoss, isNotNull);
+        expect(game.activeBoss!.kind, SpaceEnemyKind.megaYarn);
+        expect(game.pendingEvents, contains(SpaceEvent.bossWarn));
 
-      // Defeating the boss spawns coins, sets bossDown, and advances to Level 2.
-      final boss = game.activeBoss!;
-      boss.hp = 1;
-      game.bullets.add(
-        SpaceBullet(
-          x: boss.x,
-          y: boss.y,
-          vx: 0,
-          vy: -200,
-          fromPlayer: true,
-        ),
-      );
-      game.step(0.02);
-      expect(game.pendingEvents, contains(SpaceEvent.bossDown));
-      expect(game.level, 2);
-      expect(game.waveInLevel, 1);
-      expect(game.coinDrops.length, 8);
-    });
+        // Defeating the boss spawns coins, sets bossDown, and advances to Level 2.
+        game.skipEntrances();
+        final boss = game.activeBoss!;
+        boss.hp = 1;
+        game.bullets.add(
+          SpaceBullet(x: boss.x, y: boss.y, vx: 0, vy: -200, fromPlayer: true),
+        );
+        game.step(0.02);
+        expect(game.pendingEvents, contains(SpaceEvent.bossDown));
+        expect(game.coinDrops.length, 8);
+        advance(game, SpaceBossFall.seconds + .1); // It explodes first.
+        expect(game.level, 2);
+        expect(game.waveInLevel, 1);
+      },
+    );
 
-    test('Each level introduces distinct enemies (splitter, diver, shielded, bomber) and unique bosses', () {
-      for (var lvl = 1; lvl <= 5; lvl++) {
-        final game = SpaceInvadersGame(startingLevel: lvl, seed: 3);
-        expect(game.levelDef.level, lvl);
-        game.spawnStage(lvl, 3);
-        expect(game.activeBoss?.kind, spaceLevels[lvl - 1].bossKind);
-      }
+    test(
+      'Each level introduces distinct enemies (splitter, diver, shielded, bomber) and unique bosses',
+      () {
+        for (var lvl = 1; lvl <= 5; lvl++) {
+          final game = SpaceInvadersGame(startingLevel: lvl, seed: 3);
+          expect(game.levelDef.level, lvl);
+          game.spawnStage(lvl, 3);
+          expect(game.activeBoss?.kind, spaceLevels[lvl - 1].bossKind);
+        }
 
-      // Splitter enemy splits into 2 miniYarn when defeated.
-      final g2 = SpaceInvadersGame(startingLevel: 2, seed: 5);
-      final splitter = g2.enemies.firstWhere((e) => e.kind == SpaceEnemyKind.splitter);
-      splitter.hp = 1;
-      g2.bullets.add(
-        SpaceBullet(x: splitter.x, y: splitter.y, vx: 0, vy: -100, fromPlayer: true),
-      );
-      final beforeMini = g2.enemies.where((e) => e.kind == SpaceEnemyKind.miniYarn).length;
-      g2.step(0.02);
-      final afterMini = g2.enemies.where((e) => e.kind == SpaceEnemyKind.miniYarn).length;
-      expect(afterMini, beforeMini + 2);
-    });
+        // Splitter enemy splits into 2 miniYarn when defeated.
+        final g2 = SpaceInvadersGame(startingLevel: 2, seed: 5)
+          ..skipEntrances();
+        final splitter = g2.enemies.firstWhere(
+          (e) => e.kind == SpaceEnemyKind.splitter,
+        );
+        splitter.hp = 1;
+        g2.bullets.add(
+          SpaceBullet(
+            x: splitter.x,
+            y: splitter.y,
+            vx: 0,
+            vy: -100,
+            fromPlayer: true,
+          ),
+        );
+        final beforeMini = g2.enemies
+            .where((e) => e.kind == SpaceEnemyKind.miniYarn)
+            .length;
+        g2.step(0.02);
+        final afterMini = g2.enemies
+            .where((e) => e.kind == SpaceEnemyKind.miniYarn)
+            .length;
+        expect(afterMini, beforeMini + 2);
+      },
+    );
   });
 
   group('SpaceInvadersScreen audio, levels and accessibility', () {
@@ -147,7 +164,10 @@ void main() {
           await tester.pump(const Duration(milliseconds: 50));
 
           expect(find.text('Nv 2-1'), findsOneWidget);
-          expect(find.text('🪙 0'), findsOneWidget);
+          expect(
+            tester.widget<Text>(find.byKey(const ValueKey('space-coins'))).data,
+            '0',
+          );
 
           for (final tooltip in [
             'Cómo jugar',

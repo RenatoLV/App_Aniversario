@@ -1,0 +1,49 @@
+# Pruebas en el computador y actualizaciones
+
+## Probar en el computador
+
+Desde la raíz del repositorio:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\probar-en-pc.ps1
+```
+
+Compila el código actual (cerca de 1 minuto) y abre `http://127.0.0.1:7361/telefono.html`, con botones para cambiar entre teléfono, teléfono chico y tablet. Repite el comando después de cada cambio y toca **Recargar**.
+
+- Solo se ve en este computador. No publica nada.
+- Compila con `ANIVERMARU_LOCAL_PREVIEW=true`: no conecta con Firebase. El progreso de prueba vive en el navegador, separado del real.
+- `abrir-web.ps1` es distinto: usa el puerto 7360 y sí conecta con Firebase.
+- Solo en Android: Uncanny Cat Golf, cámara de cartas, vibración, inclinación y el actualizador. La fluidez del teléfono tampoco se puede juzgar aquí.
+
+## Publicación web en GitHub Pages
+
+Además de la APK de Android y las pruebas locales en PC, el repositorio publica la versión web en:
+
+`https://renatolv.github.io/App_Aniversario/`
+
+- El flujo `.github/workflows/web-pages.yml` corre en cada push a `main` que toque `app/**` (excluyendo docs y `.md`) o manualmente desde Actions con `workflow_dispatch`.
+- Compila con `flutter build web --release --no-wasm-dry-run --base-href "/App_Aniversario/"` (sin `ANIVERMARU_LOCAL_PREVIEW`, así que conecta con Firebase real) y agrega `.nojekyll` y `404.html`.
+- No comparte contador ni bloquea a `android-release.yml`: republicar solo la web no sube el `build-number` de Android.
+- En el navegador no aparece el actualizador de APK: `web/flutter_bootstrap.js` versiona `main.dart.js` para cargar la versión nueva al recargar.
+- Requisitos únicos de infraestructura: activar GitHub Pages con fuente **GitHub Actions**, autorizar `renatolv.github.io` en Firebase Authentication y tener `https://renatolv.github.io` en CORS de Storage (`node tool/firebase_admin_check.cjs --storage-cors --fix-cors`).
+- Límites frente a Android: los mismos que en PC (Uncanny Cat Golf, cámara 3D, vibración, inclinación y actualizador de APK son exclusivos de Android).
+
+## Actualización liviana
+
+El APK pesa unos 757 MB, y 554 son el paquete de Uncanny Cat Golf. Entre la 1.12.4 y la 1.13.0 cambiaron 10,8 MB, que comprimidos son 4,4.
+
+1. Al publicar, `tool/update_patch.cjs` compara el APK nuevo con los de las tres versiones anteriores y crea un `.patch` por cada una. Comprueba que cada parche reconstruya el APK exacto.
+2. `update.json` agrega `size` y `patches: [{from, file, size}]`. Las versiones antiguas de la app ignoran esos campos.
+3. `app_updates.dart` busca un parche para el `versionCode` instalado. Si no hay, ofrece la descarga completa.
+4. `AppUpdater.startPatch` descarga el parche y `UpdatePatch.kt` arma el APK con el instalado. Solo lo entrega a Android si su SHA-256 es el publicado; si no, la app ofrece la descarga completa.
+
+El formato del parche está descrito al inicio de `tool/update_patch.cjs`. Si cambia, cambia también `UpdatePatch.kt` y el texto `AVMPATCH1`.
+
+Límites:
+
+- Android instala siempre un APK completo: el teléfono necesita unos 800 MB libres mientras actualiza.
+- La primera versión que incluya este actualizador se descarga completa, porque la anterior no sabe usar parches.
+- Quien esté más de tres versiones atrás descarga el APK completo.
+- Si cambia el paquete de Uncanny Cat Golf, el parche incluye el paquete nuevo entero.
+
+Pruebas: `functions/test/update_patch.test.cjs`, `UpdatePatchTest.kt` y `test/app_updates_test.dart`.

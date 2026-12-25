@@ -45,7 +45,7 @@ void main() {
       'late': {
         'owner': 'maru',
         'x': 1,
-        'y': 13,
+        'y': 11,
         'range': 2,
         'createdAt': 0,
         'explodeAt': 1000,
@@ -65,13 +65,13 @@ void main() {
       'delayed': {
         'owner': 'maru',
         'x': 1,
-        'y': 13,
+        'y': 11,
         'range': 2,
         'createdAt': 4000,
         'explodeAt': 6800,
       },
     };
-    sim.positions['maru'] = const Offset(2.1, 13.5);
+    sim.positions['maru'] = const Offset(2.1, 11.5);
     sim.now = 4000;
     sim.receive({'state': training.state});
     for (var i = 0; i < 10; i++) {
@@ -87,16 +87,16 @@ void main() {
   });
   test('Spawn coins are reachable and collected once', () {
     final sim = BomberSimulation.training(now: 0);
-    expect(sim.columns, 13);
-    expect(sim.rows, 15);
-    expect(sim.coinCells, contains('1_13'));
-    expect(sim.coinCells, contains('2_13'));
-    expect(sim.coinCells, contains('1_12'));
+    expect(sim.columns, 11);
+    expect(sim.rows, 13);
+    expect(sim.coinCells, contains('1_11'));
+    expect(sim.coinCells, contains('2_11'));
+    expect(sim.coinCells, contains('1_10'));
     sim.tick(.01, 4000);
     expect(sim.coins, 5);
     sim.tick(.01, 4010);
     expect(sim.coins, 5);
-    expect(sim.coinCells, isNot(contains('1_13')));
+    expect(sim.coinCells, isNot(contains('1_11')));
     sim.dispose();
   });
   test('four arena boards agree with the server deterministic sample', () {
@@ -104,8 +104,8 @@ void main() {
     for (var i = 0; i < 4; i++) {
       final b = makeBomberBoard(42, mapId: i);
       layouts.add('${b['walls']} ${b['crates']}');
-      expect(objectMap(b['walls']).containsKey('1_13'), false);
-      expect(objectMap(b['crates']).containsKey('1_12'), false);
+      expect(objectMap(b['walls']).containsKey('1_11'), false);
+      expect(objectMap(b['crates']).containsKey('1_10'), false);
     }
     expect(layouts.length, 4);
     expect(bomberHash(42, 3, 7), 1943568628);
@@ -151,7 +151,7 @@ void main() {
   });
   test('box expiration exits the current crate without teleporting', () {
     final sim = BomberSimulation.training(now: 0)..now = 3990;
-    sim.state['board'] = sim.board..['crates'] = {'1_13': true};
+    sim.state['board'] = sim.board..['crates'] = {'1_11': true};
     sim.state['players'] = sim.players
       ..['maru'] = {...sim.stats('maru'), 'boxUntil': 4000};
     sim.input = const Offset(1, 0);

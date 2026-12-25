@@ -385,8 +385,7 @@ class _CardTradeScreenState extends State<CardTradeScreen> {
                       ),
                       Expanded(
                         child:
-                            StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                              stream: BlocPeople.people(search),
+                            PeopleSearch(query: search,
                               builder: (context, snapshot) {
                                 if (snapshot.hasError) {
                                   return const Center(

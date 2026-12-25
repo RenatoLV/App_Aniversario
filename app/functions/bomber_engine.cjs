@@ -1,5 +1,5 @@
 'use strict';
-const config = {columns:13,rows:15,speed:2.6,fuse:2800,fire:650,match:180000,grace:10000,resultGrace:650,tieWindow:250,
+const config = {columns:11,rows:13,speed:2.6,fuse:2800,fire:650,match:180000,grace:10000,resultGrace:650,tieWindow:250,
   maxRange:5,maxBombs:3,maxSpeed:1.5,drop:30};
 const key=(x,y)=>`${x}_${y}`;
 function hash(seed,x,y) { return ((seed ^ Math.imul(x+17,73856093) ^ Math.imul(y+31,19349663)) >>> 0); }

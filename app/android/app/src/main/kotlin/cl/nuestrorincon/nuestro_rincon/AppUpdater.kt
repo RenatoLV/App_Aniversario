@@ -13,6 +13,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.DigestOutputStream
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -24,6 +25,9 @@ object UpdateSecurity {
         if (url == null) return false
         return url.startsWith(RELEASE_PREFIX) && url.endsWith(".apk")
     }
+
+    fun isValidPatchUrl(url: String?): Boolean =
+        url != null && url.startsWith(RELEASE_PREFIX) && url.endsWith(".patch")
 
     fun isValidSha256(hash: String?): Boolean {
         if (hash.isNullOrEmpty()) return true
@@ -153,6 +157,119 @@ class AppUpdater(private val context: Context) {
             } finally {
                 conn?.disconnect()
             }
+        }
+    }
+
+    /**
+     * Descarga solo los cambios y arma el APK nuevo con el que ya está instalado.
+     * Si el resultado no es idéntico al publicado emite `patchFailed`, y la app
+     * ofrece la descarga completa.
+     */
+    fun startPatch(url: String, expectedSha256: String) {
+        require(UpdateSecurity.isValidPatchUrl(url)) { "Descarga no válida" }
+        require(expectedSha256.isNotEmpty() && UpdateSecurity.isValidSha256(expectedSha256)) { "SHA-256 inválido" }
+        cancelled.set(false)
+        worker.execute {
+            val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+            val patch = File(dir, "update.patch")
+            val temp = File(dir, "update.apk.part")
+            val dest = File(dir, "update.apk")
+            // El APK de la actualización anterior ocupa cientos de MB.
+            temp.delete()
+            dest.delete()
+            try {
+                emit(mapOf("stage" to "connecting"))
+                if (!downloadPatch(url, patch)) {
+                    emit(mapOf("stage" to "cancelled"))
+                    return@execute
+                }
+            } catch (_: Exception) {
+                patch.delete()
+                emit(mapOf("stage" to if (cancelled.get()) "cancelled" else "error", "message" to "No pudimos descargar los cambios desde GitHub."))
+                return@execute
+            }
+            try {
+                val installed = File(context.applicationInfo.sourceDir)
+                val needed = installed.length() + 50_000_000L
+                if (dir.usableSpace < needed) {
+                    emit(
+                        mapOf(
+                            "stage" to "error",
+                            "message" to "Falta espacio para armar la actualización. Deja libres unos ${needed / 1_000_000} MB y vuelve a intentarlo.",
+                        ),
+                    )
+                    return@execute
+                }
+                val digest = MessageDigest.getInstance("SHA-256")
+                var lastEmit = 0L
+                val finished = DigestOutputStream(FileOutputStream(temp), digest).use { out ->
+                    UpdatePatch.apply(installed, patch.inputStream(), out) { written, total ->
+                        val now = System.currentTimeMillis()
+                        if (now - lastEmit >= 75) {
+                            lastEmit = now
+                            emit(mapOf("stage" to "building", "progress" to written.toDouble() / total))
+                        }
+                        !cancelled.get()
+                    }
+                }
+                if (!finished) {
+                    emit(mapOf("stage" to "cancelled"))
+                    return@execute
+                }
+                val actual = digest.digest().joinToString("") { "%02x".format(it) }
+                if (!actual.equals(expectedSha256, ignoreCase = true) || !temp.renameTo(dest)) {
+                    emit(mapOf("stage" to "patchFailed"))
+                    return@execute
+                }
+                emit(mapOf("stage" to "ready", "path" to dest.absolutePath, "sha256" to actual))
+            } catch (_: Exception) {
+                emit(mapOf("stage" to if (cancelled.get()) "cancelled" else "patchFailed"))
+            } finally {
+                patch.delete()
+                temp.delete()
+            }
+        }
+    }
+
+    /** Devuelve `false` si la persona canceló. */
+    private fun downloadPatch(url: String, file: File): Boolean {
+        val conn = openHttpsWithRedirects(url)
+        try {
+            val total = conn.contentLengthLong
+            var received = 0L
+            var lastEmit = 0L
+            conn.inputStream.use { input ->
+                FileOutputStream(file).use { out ->
+                    val buffer = ByteArray(16 * 1024)
+                    while (true) {
+                        if (cancelled.get()) {
+                            file.delete()
+                            return false
+                        }
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        out.write(buffer, 0, n)
+                        received += n
+                        val now = System.currentTimeMillis()
+                        if (now - lastEmit >= 75) {
+                            lastEmit = now
+                            emit(
+                                mapOf(
+                                    "stage" to "downloading",
+                                    "received" to received,
+                                    "total" to total,
+                                    "progress" to if (total > 0) received.toDouble() / total else 0.0,
+                                    "indeterminate" to (total <= 0),
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+            if (total > 0 && received != total) throw java.io.IOException("Descarga incompleta")
+            return true
+        } finally {
+            conn.disconnect()
         }
     }
 

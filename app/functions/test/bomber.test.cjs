@@ -48,13 +48,13 @@ test('simultaneous death and time expiry produce a draw',()=>{
   const timeout=match();E.advance(timeout,safe,E.config.match);assert.equal(timeout.result.winner,'draw');
 });
 
-test('larger arenas preserve symmetry and open starting corridors',()=>{
+test('match arenas preserve symmetry and open starting corridors',()=>{
  for(let map=0;map<4;map++) {
   const b=E.create(42,'a',map).board;
-  assert.equal(b.columns,13);assert.equal(b.rows,15);
-  for(const k of Object.keys(b.crates)){const [x,y]=k.split('_').map(Number);assert.equal(b.crates[E.key(12-x,14-y)],true);}
-  for(const k of Object.keys(b.walls)){const [x,y]=k.split('_').map(Number);assert.equal(b.walls[E.key(12-x,14-y)],true);}
-  for(const k of ['1_13','1_12','2_13','11_1','10_1','11_2'])assert.equal(b.crates[k]||b.walls[k],undefined);
+  assert.equal(b.columns,11);assert.equal(b.rows,13);
+  for(const k of Object.keys(b.crates)){const [x,y]=k.split('_').map(Number);assert.equal(b.crates[E.key(10-x,12-y)],true);}
+  for(const k of Object.keys(b.walls)){const [x,y]=k.split('_').map(Number);assert.equal(b.walls[E.key(10-x,12-y)],true);}
+  for(const k of ['1_11','1_10','2_11','9_1','8_1','9_2'])assert.equal(b.crates[k]||b.walls[k],undefined);
  }
 });
 test('delayed bomb uses tap cell rather than newer motion and rejects distant cells',()=>{

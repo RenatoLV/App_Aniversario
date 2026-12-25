@@ -34,6 +34,8 @@ import 'game_leaderboard.dart';
 import 'menu_swipe.dart';
 import 'collection_album.dart';
 import 'pack_opening.dart';
+import 'pack_styles.dart';
+import 'ten_pack_table.dart';
 import 'motion_accents.dart';
 import 'game_audio.dart';
 import 'progress_sync.dart';
@@ -280,6 +282,10 @@ class _RinconHomeState extends State<RinconHome>
   int _selectedPackVolume = 0;
   bool _openingPack = false;
   bool _skipWrapper = false, _celestialWrapper = false;
+  final _packStyles = OpeningBag(PackStyle.values);
+  final _multiStyles = OpeningBag(MultiPackStyle.values);
+  PackStyle _packStyle = PackStyle.peel;
+  MultiPackStyle? _multiStyle;
   void _finishWrapper() {
     if (!_packAnimation.isAnimating) return;
     _skipWrapper = true;
@@ -413,6 +419,7 @@ class _RinconHomeState extends State<RinconHome>
       if (!currentAccount()) return;
       final cached = _localMembership(uid);
       if (cached != null && !identical(cached, _cloudMember)) {
+        Backend.rememberProfile(cached);
         await s.connectCloud(cached['space_id'] as String);
         if (!currentAccount()) return;
         setState(() => _cloudMember = cached);
@@ -449,6 +456,9 @@ class _RinconHomeState extends State<RinconHome>
       unawaited(_refreshCloud());
       unawaited(s.cloud.sync());
       unawaited(s.retryNotes());
+    } else if (state == AppLifecycleState.hidden) {
+      // Al salir de la app no hay otra ocasión de subir lo pendiente.
+      unawaited(s.cloud.sync());
     }
   }
 
@@ -741,19 +751,6 @@ class _RinconHomeState extends State<RinconHome>
     switch (game.id) {
       case 'blocks-v1':
         await _play('/blocks', BlockScreen(store: s));
-        if (_cloudMember != null) {
-          try {
-            await Backend.submitHighscore('blocks-v1', s.best);
-            await _refreshCloud();
-          } catch (_) {
-            if (mounted) {
-              setState(
-                () => _cloudError =
-                    'El récord está guardado aquí; falta sincronizarlo.',
-              );
-            }
-          }
-        }
       case 'wordlady':
         await _play('/wordle', WordleScreen(store: s));
       case 'candy-churu-cat':
@@ -1228,6 +1225,8 @@ class _RinconHomeState extends State<RinconHome>
         gameId: gameId,
         title: title,
         spaceId: _cloudMember?['space_id'] as String?,
+        // Sube el récord recién hecho antes de calcular el puesto.
+        ready: Backend.uid == null ? null : s.cloud.sync(),
       ),
     );
   }
@@ -1347,10 +1346,20 @@ class _RinconHomeState extends State<RinconHome>
     if (joined == true) await _refreshCloud();
   }
 
-  void _openCare(CatKind cat) {
+  void _openCare(
+    CatKind cat, {
+    HouseRoom room = HouseRoom.food,
+    bool decorating = false,
+  }) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => CatCareScreen(store: s, initialCat: cat),
+        builder: (_) => CatCareScreen(
+          store: s,
+          initialCat: cat,
+          initialRoom: room,
+          startDecorating: decorating,
+          weather: _patioWeather,
+        ),
       ),
     );
   }
@@ -1394,7 +1403,12 @@ class _RinconHomeState extends State<RinconHome>
             '/patio',
             PatioScreen(store: s, weather: _patioWeather),
           ),
-          onOpenCare: () => _openCare(_hungryCat),
+          onOpenCare: () => _openCare(_hungryCat, room: HouseRoom.living),
+          onDecorate: () => _openCare(
+            _hungryCat,
+            room: HouseRoom.living,
+            decorating: true,
+          ),
           onFeedCat: _openCare,
           ownedCards: s.cards.keys.toList(),
           cardBuilder: (id) => _CardArt(cardId: id, thumbnail: true),
@@ -1631,15 +1645,15 @@ class _RinconHomeState extends State<RinconHome>
         MediaQuery.disableAnimationsOf(context)) {
       return;
     }
-    for (final cue in [
-      (0, .48, GameSfx.paper),
-      (1, .72, GameSfx.reveal),
-      (2, .8, GameSfx.kitten),
-    ]) {
-      if (_packAnimation.value >= cue.$2 &&
-          _packSoundFlags & (1 << cue.$1) == 0) {
-        _packSoundFlags |= 1 << cue.$1;
-        GameAudio.instance.play(cue.$3);
+    final cues = [
+      ..._multiStyle?.cues ?? _packStyle.cues,
+      (.72, GameSfx.reveal),
+      (.8, GameSfx.kitten),
+    ];
+    for (final (i, cue) in cues.indexed) {
+      if (_packAnimation.value >= cue.$1 && _packSoundFlags & (1 << i) == 0) {
+        _packSoundFlags |= 1 << i;
+        GameAudio.instance.play(cue.$2);
       }
     }
   }
@@ -1683,6 +1697,13 @@ class _RinconHomeState extends State<RinconHome>
     _packSoundFlags = 0;
     _skipWrapper = false;
     _celestialWrapper = celestial;
+    if (ten) {
+      _multiStyle = _multiStyles.next();
+    } else {
+      _multiStyle = null;
+      _packStyle = _packStyles.next();
+    }
+    _packAnimation.duration = Duration(milliseconds: ten ? 3900 : 3100);
     GameAudio.instance.play(GameSfx.kitten);
     setState(() => _openingPack = true);
     HapticFeedback.mediumImpact();
@@ -1749,6 +1770,18 @@ class _RinconHomeState extends State<RinconHome>
           _selectAlbum(collectionId, results.single.cardId);
         }
       } else {
+        if (!MediaQuery.disableAnimationsOf(context)) {
+          await showDialog<void>(
+            context: context,
+            useSafeArea: false,
+            barrierDismissible: false,
+            builder: (_) => TenPackTable(
+              rarities: [for (final result in results) result.rarity],
+              volume: _selectedPackVolume,
+              colorOf: rarityColor,
+            ),
+          );
+        }
         for (var index = 0; index < results.length && mounted; index++) {
           final destination = await reveal(index, queued: true);
           if (destination != PackDestination.next) break;
@@ -1879,6 +1912,8 @@ class _RinconHomeState extends State<RinconHome>
                 cat: _packCat,
                 opening: _openingPack && index == _selectedPackVolume,
                 animation: _packAnimation,
+                style: _packStyle,
+                multi: _multiStyle,
               ),
             ),
             if (_openingPack)
@@ -2764,6 +2799,19 @@ class _RinconHomeState extends State<RinconHome>
   }
 
   Future<void> _drawNote([PocketNote? note]) async {
+    if (note != null && note.imageBase64 == null && note.mediaPath != null) {
+      // Abrir un lienzo vacío reemplazaría el dibujo que todavía no carga.
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('El dibujo todavía no termina de cargar.'),
+          action: SnackBarAction(
+            label: 'Reintentar',
+            onPressed: s.retryPhotos,
+          ),
+        ),
+      );
+      return;
+    }
     final bytes = await showDialog<Uint8List>(
       context: context,
       barrierDismissible: false,
@@ -2786,6 +2834,7 @@ class _RinconHomeState extends State<RinconHome>
     } else {
       setState(() {
         note.imageBase64 = base64Encode(bytes);
+        note.mediaPath = null; // Es otra imagen: sube sin bajar la anterior.
         note.mediaKind = 'drawing';
       });
       await s.saveNote(
@@ -2813,6 +2862,8 @@ class _RinconHomeState extends State<RinconHome>
         _cloudError ??
         (_cloudMember == null
             ? 'Guardado en este dispositivo · conecta Google para compartir'
+            : s.pendingNoteCount > 0
+            ? 'Bloc compartido · ${s.pendingNoteCount} por subir'
             : 'Bloc compartido · los cambios se sincronizan'),
   );
 }

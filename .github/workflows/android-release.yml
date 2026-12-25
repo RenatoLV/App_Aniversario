@@ -78,6 +78,19 @@ jobs:
           name: anivermaru-arm64-${{ env.ANDROID_BUILD_NUMBER }}
           path: app/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
+      - name: Prepare small update patches
+        # Sin parches la app ofrece la descarga completa: un fallo aquí no frena la publicación.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PREVIOUS="$RUNNER_TEMP/previous"
+          for OLD in $(gh release list --limit 4 --exclude-drafts --exclude-pre-releases --json tagName --jq '.[].tagName'); do
+            test "$OLD" = "$TAG" && continue
+            gh release download "$OLD" --pattern '*.apk' --pattern update.json --dir "$PREVIOUS/$OLD" || rm -rf "$PREVIOUS/$OLD"
+          done
+          node app/tool/update_patch.cjs app/build/release "$PREVIOUS"
+          rm -rf "$PREVIOUS"
       - name: Publish APK and update metadata
         env:
           GH_TOKEN: ${{ github.token }}

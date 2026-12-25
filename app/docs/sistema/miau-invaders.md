@@ -1,0 +1,69 @@
+# Miau Invaders
+
+Juego por oleadas: 5 niveles, cada uno con dos formaciones y un jefe, y después sigue sin fin.
+
+## Archivos
+
+| Archivo | Contenido |
+| --- | --- |
+| `space_invaders_game.dart` | Reglas, sin Flutter. Avanza con `step(dt)` y avisa con `pendingEvents` |
+| `space_invaders_screen.dart` | Menú, sonidos, teclado y pago de monedas |
+| `space_hud.dart` | Marcador, barra de jefe, avisos de poder y botones |
+| `space_invaders_painter.dart` | Ordena la escena y dibuja carteles, haz y Zarpazo |
+| `art/space_ink.dart` | Trazo común: borde ciruela, ojos, huellas, corazones y textos |
+| `art/space_world_art.dart` | Los cinco mundos |
+| `art/space_foes_art.dart` | Enemigos y jefes |
+| `art/space_ship_art.dart` | Naves de Maru (azul) y Lady (rosada), con los gatos y la ropa de la app |
+| `art/space_shield_art.dart` | Refugios de energía y su generador |
+| `art/space_shots_art.dart` | Disparos, monedas, latas de poder y partículas |
+
+## Estilo
+
+Los enemigos son cosas de las que un gato desconfía: ovillos, peces de lata, pepinos, aspiradoras, cascabeles. Todo se dibuja con `SpaceInk` para que combine con Maru y Lady. Lo que hace daño nunca comparte forma con los premios: los premios son latas y monedas con huella.
+
+## Proporciones
+
+La esencia es la del Space Invaders clásico: formación ordenada, piezas pequeñas y mucho espacio para esquivar. La arena mide 360 × 490.
+
+| Elemento | Medida |
+| --- | --- |
+| Nave | 60–64 de ancho (15–18 %). `shipHalfW` es su mitad y define hasta dónde puede moverse |
+| Compañera en Dúo | A `partnerGap` de distancia y más pequeña (`partnerScale`), para no taparse |
+| Jefe | 20–25 % del ancho (`bossScale`), parejo con su caja de golpe de 78 |
+| Pantalla | Marcador cerca del 7 %, combate más del 76 %, controles cerca del 10 % |
+
+`SpaceInvadersPainter.viewOf` decide qué se ve: la arena se apoya abajo y lo que sobra en pantallas altas es cielo. No cambia las reglas ni la dificultad. La compañera apunta un poco hacia adentro para que separarla no haga el juego más fácil.
+
+## Color y forma
+
+- **Cian:** Maru, sus disparos y la energía. **Rosado:** Lady y las vidas. **Dorado:** monedas y premios.
+- **Disparos propios:** delgados, claros y sin borde. **Enemigos:** redondeados, con borde oscuro y halo rojo. Se distinguen por la forma, no solo por el color.
+- **Garras:** cada bala es un solo rasguño. Con tres por bala, las ráfagas parecían peines.
+- **Refugios:** cian entero, violeta con un golpe y rojo agrietado con dos.
+
+## Mundos
+
+Tres capas que se mueven distinto con la nave: cielo y nebulosas, planetas y horizonte, y partículas. Lo grande va sobre la formación o bajo la nave, nunca detrás del combate. Lo fijo se graba una sola vez (`Picture`), y se vuelve a grabar solo si cambia el tamaño de la pantalla.
+
+## Rendimiento
+
+Solo la arena se redibuja en cada cuadro (`repaint`). El marcador y los botones se reconstruyen cuando cambia algo que muestran (`SpaceHudState`): si agregas un dato al marcador, súmalo ahí o no se actualizará. Las partículas tienen un tope y los textos repetidos se guardan.
+
+## Entradas y jefes
+
+- **Formación:** `enterTimer` (1 s). Los enemigos no disparan ni reciben daño.
+- **Jefe:** `bossIntro` (3,8 s): alarma con su sombra, llegada propia de cada uno y cartel con su nombre. Nadie dispara y el jefe es invulnerable.
+- **Enojo:** al bajar de la mitad de la vida, una sola vez (`bossRage`, 1,3 s). Desde ahí usa un ataque especial cada 6,5 s, siempre con una salida.
+- **Derrota:** `bossFall` (1,7 s) de explosiones antes de pasar de nivel. La campaña se marca completa al caer el último jefe, no al terminar la explosión.
+
+`skipEntrances()` salta las entradas en pruebas y simulaciones.
+
+## Zarpazo y rachas
+
+- `miauCharge` va de 0 a 1. Sube al derribar enemigos (más con racha) y al golpear jefes.
+- `tryMiau()` quita 4 de vida a cada enemigo y 14 al jefe, y borra los disparos rivales. Lo que derriba no recarga.
+- La racha se pierde a los 1,7 s sin derribos o al recibir daño. No da monedas ni puntos.
+
+## Animaciones reducidas
+
+El pintor usa `_t = 0`: sin sacudida, vaivén ni parpadeo. Los avisos (alarma, haz y cartel) se mantienen, porque informan.

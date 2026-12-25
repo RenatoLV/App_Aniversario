@@ -100,14 +100,14 @@ void main() {
           'space:1766:wave:1',
           'space:1766:score',
           'achievement:sweet:5',
-          'bomber:room:maru:win',
+          'marus:level:1',
         ],
       }),
     });
     final store = GameStore(await SharedPreferences.getInstance());
     addTearDown(store.dispose);
     await store.save(mural: false);
-    expect(savedRewards(store), ['achievement:sweet:5', 'bomber:room:maru:win']);
+    expect(savedRewards(store), ['achievement:sweet:5', 'marus:level:1']);
     expect(store.coins, 90);
     expect(store.saveError, isNull);
   });

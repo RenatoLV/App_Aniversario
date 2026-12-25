@@ -97,6 +97,7 @@ const homeGameCatalog = <HomeGameEntry>[
     colors: [Color(0xff18224a), Color(0xff2b3872)],
     accent: Color(0xffa9f4ff),
     art: HomeGameArtKind.spaceInvaders,
+    showLeaderboard: true,
   ),
   HomeGameEntry(
     id: 'marus-zombies',
@@ -107,6 +108,7 @@ const homeGameCatalog = <HomeGameEntry>[
     colors: [Color(0xff29422e), Color(0xff44613b)],
     accent: Color(0xffdff5a2),
     art: HomeGameArtKind.zombies,
+    showLeaderboard: true,
   ),
   HomeGameEntry(
     id: 'football',
@@ -117,6 +119,7 @@ const homeGameCatalog = <HomeGameEntry>[
     colors: [Color(0xff1a4b37), Color(0xff2b6e4a)],
     accent: Color(0xffe9f7b5),
     art: HomeGameArtKind.football,
+    showLeaderboard: true,
   ),
   HomeGameEntry(
     id: 'bomber-miau',
@@ -127,6 +130,7 @@ const homeGameCatalog = <HomeGameEntry>[
     colors: [Color(0xff234754), Color(0xff3e5b7a)],
     accent: Color(0xffffe2a0),
     art: HomeGameArtKind.bomber,
+    showLeaderboard: true,
   ),
   HomeGameEntry(
     id: 'lucky-palace',

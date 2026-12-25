@@ -1,13 +1,20 @@
 # Lógica del sistema
 
-Punto de entrada para entender o modificar Anivermaru. Describe el código de la versión 1.13.0. Si un dato cambia, actualiza el documento en el mismo commit.
+Punto de entrada para entender o modificar Anivermaru. Describe el código de la versión 1.14.0. Si un dato cambia, actualiza el documento en el mismo commit.
 
 | Documento | Cuándo leerlo |
 | --- | --- |
 | [guardado-y-nube.md](guardado-y-nube.md) | Vas a guardar un dato nuevo, tocar la sincronización o investigar un progreso perdido |
 | [economia.md](economia.md) | Vas a dar, cobrar o convertir monedas o fichas |
 | [lucky-palace.md](lucky-palace.md) | Vas a tocar el tragamonedas, los raspes, la ruleta o los premios |
+| [miau-invaders.md](miau-invaders.md) | Vas a tocar jefes, disparos, enemigos o el arte de Miau Invaders |
+| [bomber-miau.md](bomber-miau.md) | Vas a tocar arenas, IA, controles, gatos o premios de Bomber Miau |
+| [tiempo-real.md](tiempo-real.md) | Vas a tocar el multijugador en tiempo real o crear otro juego en línea |
+| [casita.md](casita.md) | Vas a tocar los cuartos, la decoración o los menús de cuidado |
+| [sobres.md](sobres.md) | Vas a tocar la apertura de sobres o las escenas celestiales |
+| [bloc.md](bloc.md) | Vas a tocar notas, fotos o dibujos de Nuestro bloc |
 | [agregar-un-juego.md](agregar-un-juego.md) | Vas a crear un juego o una pantalla nueva |
+| [pruebas-y-actualizaciones.md](pruebas-y-actualizaciones.md) | Vas a probar en el computador, publicar en GitHub Pages o tocar actualizaciones APK |
 
 ## Mapa de la app
 
@@ -29,13 +36,18 @@ Punto de entrada para entender o modificar Anivermaru. Describe el código de la
 | Miau Invaders | `/space-invaders` | `space_invaders/` | `space.*` |
 | Marus vs Zombies | `/marus-zombies` | `marus_zombies/` | `marusZombies.v1` |
 | Fútbol de patitas | `/goal` | `football_game.dart`, `football_screen.dart` | dentro de `rincon.v1` |
-| Bomber Miau | `/bomber` | `bomber/` | dentro de `rincon.v1` |
+| Bomber Miau | `/bomber` | `bomber/` ([guía](bomber-miau.md), [tiempo real](tiempo-real.md)) | dentro de `rincon.v1` |
 | Lucky Palace | `/lucky-palace` | `lucky_palace/` | base local del casino |
 | Patita de la Suerte | `/lucky-palace/scratch` | `lucky_palace/scratch/` | base local del casino |
 | Uncanny Cat Golf | `/uncanny-golf` | `uncanny_golf/`, proyecto Godot en `android/` | propio de Godot, solo Android |
 
-El ranking global acepta solo `blocks-v1`, `wordlady`, `candy-churu-cat` y `ascenso-maruzon`. Agregar otro exige cambiar `highscore_outbox.dart` **y** las reglas de Firestore.
+El ranking global acepta ocho juegos; la lista está en [guardado-y-nube.md](guardado-y-nube.md). Agregar otro exige cambiar `highscore_outbox.dart` **y** las reglas de Firestore.
 
 ## Publicación
 
-Un push a `main` que toque `app/**` inicia `.github/workflows/android-release.yml`. Quedan excluidos `app/docs/**`, `app/.agents/**` y los `.md`. Trabaja en una rama y prueba en un teléfono antes de unirla.
+Un push a `main` que toque `app/**` (excluyendo `app/docs/**`, `app/.agents/**` y archivos `.md`) inicia dos flujos en paralelo:
+
+- `.github/workflows/android-release.yml`: pruebas, emuladores Firebase, compilación y firma de la APK ARM64, parches `.patch` y publicación en GitHub Releases.
+- `.github/workflows/web-pages.yml`: `flutter analyze`, compilación web con `--base-href "/App_Aniversario/"` y publicación automática en GitHub Pages (`https://renatolv.github.io/App_Aniversario/`).
+
+Trabaja en una rama y prueba en PC y en un teléfono antes de unirla a `main`. Si cambiaste `firestore.rules` o `app/functions/`, despliégalos en Firebase antes de publicar (`firebase deploy --only "firestore:rules,functions" --project cumplemes`).

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'backend.dart';
 
@@ -16,11 +18,31 @@ List<Map<String, dynamic>> rankGameScores(
   return rows;
 }
 
+/// Con el mismo puntaje se comparte el puesto: 1, 2, 2, 4.
+List<int> leaderboardPlaces(List<Map<String, dynamic>> ranked) {
+  final places = <int>[];
+  for (var i = 0; i < ranked.length; i++) {
+    final tied = i > 0 && ranked[i]['score'] == ranked[i - 1]['score'];
+    places.add(tied ? places[i - 1] : i + 1);
+  }
+  return places;
+}
+
+String leaderboardUnit(String gameId) => switch (gameId) {
+  'wordlady' || 'bomber-miau' => 'victorias',
+  'marus-zombies' => 'estrellas',
+  'football' => 'goles seguidos',
+  _ => 'puntos',
+};
+
 class GameLeaderboardDialog extends StatefulWidget {
   final String gameId, title;
   final String? spaceId;
   final List<Map<String, dynamic>> initialScores;
   final Stream<List<Map<String, dynamic>>>? scoresStream;
+
+  /// Envío del récord local que conviene esperar antes de pedir el puesto.
+  final Future<Object?>? ready;
   const GameLeaderboardDialog({
     super.key,
     required this.gameId,
@@ -28,6 +50,7 @@ class GameLeaderboardDialog extends StatefulWidget {
     required this.spaceId,
     this.initialScores = const [],
     this.scoresStream,
+    this.ready,
   });
 
   @override
@@ -35,16 +58,33 @@ class GameLeaderboardDialog extends StatefulWidget {
 }
 
 class _GameLeaderboardDialogState extends State<GameLeaderboardDialog> {
-  late final Stream<List<Map<String, dynamic>>>? _scores =
+  late Stream<List<Map<String, dynamic>>>? _scores = _watch();
+  late Future<({int score, int place})?> _own = _rank();
+
+  Stream<List<Map<String, dynamic>>>? _watch() =>
       widget.scoresStream ??
-      (widget.spaceId == null && Backend.uid == null
+      (Backend.uid == null
           ? null
           : Backend.watchHighscores(gameId: widget.gameId));
 
-  late final _own = Backend.personalScore(widget.gameId);
+  Future<({int score, int place})?> _rank() async {
+    if (Backend.uid == null) return null;
+    try {
+      await widget.ready;
+      return await Backend.personalRank(widget.gameId);
+    } catch (_) {
+      return null; // La lista ya muestra su propio error y Reintentar.
+    }
+  }
+
+  void _retry() => setState(() {
+    _scores = _watch();
+    _own = _rank();
+  });
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
     title: Text('Clasificación · ${widget.title}'),
     content: SizedBox(
       width: 340,
@@ -57,8 +97,22 @@ class _GameLeaderboardDialogState extends State<GameLeaderboardDialog> {
               initialData: widget.initialScores,
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
-                  return const Text(
-                    'No pudimos actualizar la clasificación. Revisa la conexión y vuelve a intentarlo.',
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        AccessFailure.from(snapshot.error!) ==
+                                AccessFailure.offline
+                            ? 'No hay conexión ahora mismo. Tu récord sigue guardado aquí.'
+                            : 'No pudimos actualizar la clasificación.',
+                      ),
+                      const SizedBox(height: 12),
+                      FilledButton.icon(
+                        onPressed: _retry,
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Reintentar'),
+                      ),
+                    ],
                   );
                 }
                 final rows = rankGameScores(snapshot.data ?? [], widget.gameId);
@@ -71,6 +125,7 @@ class _GameLeaderboardDialogState extends State<GameLeaderboardDialog> {
                     'Todavía no hay récords de este juego. ¡Sé el primero!',
                   );
                 }
+                final places = leaderboardPlaces(rows);
                 return Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -80,44 +135,34 @@ class _GameLeaderboardDialogState extends State<GameLeaderboardDialog> {
                     ),
                     if (Backend.uid != null &&
                         !rows.any((r) => r['user_id'] == Backend.uid))
-                      FutureBuilder<int?>(
+                      FutureBuilder<({int score, int place})?>(
                         future: _own,
                         builder: (_, score) => score.data == null
                             ? const SizedBox.shrink()
-                            : Text('Tu récord: ${score.data}'),
+                            : Text(
+                                'Tu puesto: ${score.data!.place} · ${score.data!.score} ${leaderboardUnit(widget.gameId)}',
+                                textAlign: TextAlign.center,
+                              ),
                       ),
                     const SizedBox(height: 12),
-                    Flexible(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxHeight: MediaQuery.sizeOf(context).height * .5,
+                    for (final (index, row) in rows.indexed) ...[
+                      if (index > 0) const Divider(height: 1),
+                      ListTile(
+                        leading: Text(
+                          '${places[index]}',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
-                        child: ListView.separated(
-                          shrinkWrap: true,
-                          itemCount: rows.length,
-                          separatorBuilder: (_, _) => const Divider(height: 1),
-                          itemBuilder: (context, index) {
-                            final row = rows[index];
-                            final yours = row['user_id'] == Backend.uid;
-                            return ListTile(
-                              leading: Text(
-                                '${index + 1}',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              title: Text(
-                                '${row['nickname']}${yours ? ' · tú' : ''}',
-                              ),
-                              subtitle: Text(
-                                '${row['score']} ${widget.gameId == 'wordlady' ? 'victorias' : 'puntos'}',
-                              ),
-                              tileColor: yours ? const Color(0xffe1eee7) : null,
-                            );
-                          },
+                        title: Text(
+                          '${row['nickname']}${row['user_id'] == Backend.uid ? ' · tú' : ''}',
                         ),
+                        subtitle: Text(
+                          '${row['score']} ${leaderboardUnit(widget.gameId)}',
+                        ),
+                        tileColor: row['user_id'] == Backend.uid
+                            ? const Color(0xffe1eee7)
+                            : null,
                       ),
-                    ),
+                    ],
                   ],
                 );
               },

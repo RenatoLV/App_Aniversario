@@ -1,14 +1,22 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../cat_care.dart';
+import 'art/space_foes_art.dart';
+import 'art/space_ink.dart';
+import 'art/space_shield_art.dart';
+import 'art/space_ship_art.dart';
+import 'art/space_shots_art.dart';
+import 'art/space_world_art.dart';
 import 'space_invaders_game.dart';
 
+/// Puts the whole scene together. The drawings live in `art/`.
 class SpaceInvadersPainter extends CustomPainter {
   SpaceInvadersPainter({
     required this.game,
     required this.maruOutfit,
     required this.ladyOutfit,
     required this.reduceMotion,
+    super.repaint,
   });
 
   final SpaceInvadersGame game;
@@ -16,783 +24,605 @@ class SpaceInvadersPainter extends CustomPainter {
   final CatOutfit ladyOutfit;
   final bool reduceMotion;
 
+  static const _w = SpaceInvadersGame.arenaWidth;
+  static const _h = SpaceInvadersGame.arenaHeight;
+
+  /// Boss drawings are about 105 wide: this leaves them near the 78 of their
+  /// hit box, between a fifth and a quarter of the arena.
+  static const bossScale = .8;
+
+  /// The partner flies a little smaller, so both ships fit side by side.
+  static const partnerScale = .78;
+
+  /// Part of the arena's coordinates that [size] shows. The arena keeps its
+  /// proportions and rests at the bottom; whatever is left over is sky.
+  static Rect viewOf(Size size) {
+    final scale = math.min(size.width / _w, size.height / _h);
+    final width = size.width / scale, height = size.height / scale;
+    return Rect.fromLTWH((_w - width) / 2, _h - height, width, height);
+  }
+
+  /// Stays at 0 with reduced motion, so decorations hold still.
+  double get _t => reduceMotion ? 0 : game.time;
+
   @override
   void paint(Canvas canvas, Size size) {
-    final sx = size.width / SpaceInvadersGame.arenaWidth;
-    final sy = size.height / SpaceInvadersGame.arenaHeight;
-    final scale = math.min(sx, sy);
-    final ox = (size.width - SpaceInvadersGame.arenaWidth * scale) / 2;
-    final oy = (size.height - SpaceInvadersGame.arenaHeight * scale) / 2;
-    final def = game.levelDef;
+    final view = viewOf(size);
+    canvas
+      ..save()
+      ..clipRect(Offset.zero & size)
+      ..scale(size.width / view.width)
+      ..translate(-view.left, -view.top);
+    if (!reduceMotion && game.shake > 0) {
+      final force = game.shake * game.shake * 6;
+      canvas.translate(
+        math.sin(game.time * 71) * force,
+        math.cos(game.time * 83) * force,
+      );
+    }
+    final drift = reduceMotion ? 0.0 : (game.playerX / _w - .5) * 2;
+    SpaceWorldArt.paint(canvas, game.level, _t, view, drift);
 
-    canvas.drawRect(
-      Offset.zero & size,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(def.skyTop), Color(def.skyMid), Color(def.skyBottom)],
-        ).createShader(Offset.zero & size),
-    );
-
-    canvas.save();
-    canvas.translate(ox, oy);
-    canvas.scale(scale);
-    canvas.clipRect(
-      const Rect.fromLTWH(
-        0,
-        0,
-        SpaceInvadersGame.arenaWidth,
-        SpaceInvadersGame.arenaHeight,
-      ),
-    );
-
-    _paintStars(canvas);
-    _paintBunkers(canvas);
-    _paintEnemies(canvas);
-    _paintCoinDrops(canvas);
-    _paintDrops(canvas);
-    _paintBullets(canvas);
-    _paintShips(canvas);
-    _paintParticles(canvas);
-    _paintPopups(canvas);
-    if (game.waveBannerTimer > 0) _paintWaveBanner(canvas);
-
+    if (game.bossIntro > 0) _bossShadow(canvas);
+    _bunkers(canvas);
+    _beam(canvas);
+    _enemies(canvas);
+    _bossFall(canvas);
+    for (final (i, coin) in game.coinDrops.indexed) {
+      SpaceShotsArt.coin(canvas, coin, _t, i);
+    }
+    for (final drop in game.drops) {
+      SpaceShotsArt.power(canvas, drop, _t);
+    }
+    for (final bullet in game.bullets) {
+      SpaceShotsArt.bullet(canvas, bullet, _t);
+    }
+    _ships(canvas);
+    _rings(canvas);
+    for (final particle in game.particles) {
+      SpaceShotsArt.particle(canvas, particle);
+    }
+    if (game.pawTimer > 0) _cosmicPaw(canvas);
+    _popups(canvas);
+    if (game.hurtFlash > 0) _hurt(canvas, view);
+    if (game.bossIntro > 0) _bossCard(canvas, view);
+    if (game.bossRage > 0) _rageCard(canvas, view);
+    if (game.waveBannerTimer > 0 && game.waveBannerText.isNotEmpty) {
+      _waveBanner(canvas);
+    }
     canvas.restore();
   }
 
-  void _paintStars(Canvas canvas) {
-    final t = reduceMotion ? 0.0 : game.time;
-    final paint = Paint();
-    final polar = (game.level - 1) % 5 == 3;
-    for (var i = 0; i < 44; i++) {
-      final px = ((i * 73 + 19) % 352) + 4.0;
-      final py = ((i * 113 + 31 + t * (12 + (i % 3) * 8)) %
-              SpaceInvadersGame.arenaHeight)
-          .toDouble();
-      final twinkle = reduceMotion
-          ? .6
-          : (.45 + .45 * math.sin(t * 2.4 + i)).clamp(.2, .95);
-      paint.color = (polar
-              ? (i % 3 == 0 ? const Color(0xffb5f0ff) : Colors.white)
-              : i % 7 == 0
-              ? const Color(0xffffe596)
-              : i % 5 == 0
-              ? const Color(0xff9ce9ff)
-              : Colors.white)
-          .withValues(alpha: twinkle);
-      canvas.drawCircle(
-        Offset(px, py),
-        polar && i % 4 == 0 ? 2.1 : (i % 6 == 0 ? 1.8 : 1.1),
-        paint,
-      );
-    }
-  }
-
-  void _paintBunkers(Canvas canvas) {
+  void _bunkers(Canvas canvas) {
+    // Every three columns make an arch, which shares one generator.
+    final arches = <int, List<SpaceBunkerBlock>>{};
     for (final b in game.bunkers) {
-      if (b.hp <= 0) continue;
-      final base = switch (b.hp) {
-        3 => const Color(0xffe9c284),
-        2 => const Color(0xffcda063),
-        _ => const Color(0xff9f7343),
-      };
-      final rect = RRect.fromRectAndRadius(
-        Rect.fromCenter(
-          center: Offset(b.x, b.y),
-          width: b.width,
-          height: b.height,
-        ),
-        const Radius.circular(3.5),
-      );
-      canvas.drawRRect(rect, Paint()..color = base);
-      canvas.drawRRect(
-        rect,
-        Paint()
-          ..color = Colors.white.withValues(alpha: b.hp == 3 ? .45 : .2)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.1,
-      );
-      if (b.hp < 3) {
-        final crack = Paint()
-          ..color = const Color(0xff422a16)
-          ..strokeWidth = 1.2
-          ..style = PaintingStyle.stroke;
-        canvas.drawLine(
-          Offset(b.x - 4, b.y - 3),
-          Offset(b.x + 2, b.y + 3),
-          crack,
-        );
-        if (b.hp == 1) {
-          canvas.drawLine(
-            Offset(b.x + 4, b.y - 2),
-            Offset(b.x - 2, b.y + 4),
-            crack,
-          );
-        }
-      }
+      (arches[(b.x - 76 + 52) ~/ 104] ??= []).add(b);
+      SpaceShieldArt.block(canvas, b, _t);
     }
-  }
-
-  void _paintEnemies(Canvas canvas) {
-    final bob = reduceMotion ? 0.0 : math.sin(game.time * 4.5) * 1.6;
-    for (final e in game.enemies) {
-      final flash = e.flash > 0;
-      canvas.save();
-      canvas.translate(
-        e.x,
-        e.y + (e.kind == SpaceEnemyKind.ufo || e.isBoss ? 0 : bob),
-      );
-      if (e.isBoss) {
-        _paintBoss(canvas, e, flash);
-      } else {
-        _paintRegularEnemy(canvas, e, flash);
-      }
-      if (!e.isBoss && e.maxHp > 1 && e.hp < e.maxHp) {
-        canvas.drawRect(
-          const Rect.fromLTWH(-11, 13, 22, 3),
-          Paint()..color = Colors.black.withValues(alpha: .5),
-        );
-        canvas.drawRect(
-          Rect.fromLTWH(-11, 13, 22 * (e.hp / e.maxHp), 3),
-          Paint()..color = const Color(0xffffdf75),
-        );
-      }
-      canvas.restore();
-    }
-  }
-
-  void _paintRegularEnemy(Canvas canvas, SpaceEnemy e, bool flash) {
-    switch (e.kind) {
-      case SpaceEnemyKind.miniYarn:
-        canvas.drawCircle(
-          Offset.zero,
-          7.5,
-          Paint()..color = flash ? Colors.white : const Color(0xffd796ff),
-        );
-      case SpaceEnemyKind.yarn:
-        final fill = flash ? Colors.white : const Color(0xffb57bff);
-        canvas.drawOval(
-          const Rect.fromLTWH(-14, -3, 28, 12),
-          Paint()..color = const Color(0xff74d9ff).withValues(alpha: .35),
-        );
-        canvas.drawCircle(Offset.zero, 10, Paint()..color = fill);
-        canvas.drawArc(
-          const Rect.fromLTWH(-8, -8, 16, 16),
-          .2,
-          2.4,
-          false,
-          Paint()
-            ..color = const Color(0xfff1dcff)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.5,
-        );
-      case SpaceEnemyKind.splitter:
-        final fill = flash ? Colors.white : const Color(0xff4ed9d2);
-        canvas.drawCircle(const Offset(-5, 0), 7.5, Paint()..color = fill);
-        canvas.drawCircle(const Offset(5, 0), 7.5, Paint()..color = fill);
-        canvas.drawLine(
-          const Offset(0, -7),
-          const Offset(0, 7),
-          Paint()
-            ..color = const Color(0xffffe27a)
-            ..strokeWidth = 1.6,
-        );
-      case SpaceEnemyKind.fish:
-        final fill = flash ? Colors.white : const Color(0xffff9454);
-        canvas.drawOval(
-          const Rect.fromLTWH(-13, -8, 24, 16),
-          Paint()..color = fill,
-        );
-        canvas.drawPath(
-          Path()
-            ..moveTo(9, 0)
-            ..lineTo(17, -7)
-            ..lineTo(17, 7)
-            ..close(),
-          Paint()..color = fill,
-        );
-        canvas.drawCircle(
-          const Offset(-6, -2),
-          2.2,
-          Paint()..color = const Color(0xff1b213b),
-        );
-      case SpaceEnemyKind.diver:
-        final fill = flash ? Colors.white : const Color(0xffff5874);
-        canvas.drawPath(
-          Path()
-            ..moveTo(0, 12)
-            ..lineTo(14, -6)
-            ..lineTo(5, -3)
-            ..lineTo(0, -11)
-            ..lineTo(-5, -3)
-            ..lineTo(-14, -6)
-            ..close(),
-          Paint()..color = fill,
-        );
-        canvas.drawCircle(
-          const Offset(0, 1),
-          3.2,
-          Paint()..color = const Color(0xffffec88),
-        );
-      case SpaceEnemyKind.shielded:
-        final fill = flash ? Colors.white : const Color(0xff52b5ff);
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            const Rect.fromLTWH(-12, -10, 24, 18),
-            const Radius.circular(6),
-          ),
-          Paint()..color = fill,
-        );
-        canvas.drawArc(
-          const Rect.fromLTWH(-15, -4, 30, 16),
-          0.15,
-          math.pi - 0.3,
-          false,
-          Paint()
-            ..color = const Color(0xff9effec)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2.6,
-        );
-        for (final ex in [-4.0, 4.0]) {
-          canvas.drawCircle(
-            Offset(ex, -2),
-            2,
-            Paint()..color = const Color(0xff111d38),
-          );
-        }
-      case SpaceEnemyKind.bomber:
-        final fill = flash ? Colors.white : const Color(0xffc96cff);
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            const Rect.fromLTWH(-15, -8, 30, 16),
-            const Radius.circular(8),
-          ),
-          Paint()..color = fill,
-        );
-        canvas.drawCircle(
-          const Offset(0, 0),
-          5,
-          Paint()..color = const Color(0xff9ee8ff),
-        );
-        for (final x in [-10.0, 10.0]) {
-          canvas.drawCircle(
-            Offset(x, 6),
-            2.6,
-            Paint()..color = const Color(0xffffdf75),
-          );
-        }
-      case SpaceEnemyKind.meteor:
-        canvas.rotate(reduceMotion ? 0 : e.age * 2.1);
-        canvas.drawPath(
-          Path()
-            ..moveTo(-11, -5)
-            ..lineTo(-3, -12)
-            ..lineTo(9, -8)
-            ..lineTo(12, 3)
-            ..lineTo(4, 11)
-            ..lineTo(-9, 8)
-            ..close(),
-          Paint()..color = flash ? Colors.white : const Color(0xffc98e54),
-        );
-        canvas.drawCircle(
-          const Offset(-3, -2),
-          2.6,
-          Paint()..color = const Color(0xff8c5a30),
-        );
-      case SpaceEnemyKind.alienCat:
-        final fill = flash ? Colors.white : const Color(0xff67d964);
-        final saucer = Paint()
-          ..color = flash ? Colors.white : const Color(0xff43a987);
-        canvas.drawOval(const Rect.fromLTWH(-16, 2, 32, 9), saucer);
-        final head = Path()
-          ..moveTo(-10, 3)
-          ..lineTo(-11, -11)
-          ..lineTo(-4, -5)
-          ..lineTo(4, -5)
-          ..lineTo(11, -11)
-          ..lineTo(10, 3)
-          ..close();
-        canvas.drawPath(head, Paint()..color = fill);
-        for (final ex in [-4.5, 4.5]) {
-          canvas.drawOval(
-            Rect.fromCenter(center: Offset(ex, -1.5), width: 4.5, height: 3),
-            Paint()..color = const Color(0xff132919),
-          );
-        }
-      case SpaceEnemyKind.ufo:
-        final fill = flash ? Colors.white : const Color(0xfff25268);
-        canvas.drawOval(
-          const Rect.fromLTWH(-18, -3, 36, 13),
-          Paint()..color = fill,
-        );
-        canvas.drawArc(
-          const Rect.fromLTWH(-10, -11, 20, 14),
-          math.pi,
-          math.pi,
-          true,
-          Paint()..color = const Color(0xff9cf6ff).withValues(alpha: .85),
-        );
-        for (var i = -1; i <= 1; i++) {
-          canvas.drawCircle(
-            Offset(i * 9.0, 3.5),
-            2.2,
-            Paint()..color = const Color(0xffffec8b),
-          );
-        }
-      default:
-        break;
-    }
-  }
-
-  void _paintBoss(Canvas canvas, SpaceEnemy boss, bool flash) {
-    final enraged = boss.hp <= boss.maxHp * 0.5;
-    if (enraged && !reduceMotion) {
-      canvas.drawCircle(
-        Offset.zero,
-        42,
-        Paint()
-          ..color = const Color(0xffff5874).withValues(alpha: .16)
-          ..style = PaintingStyle.fill,
-      );
-    }
-    switch (boss.kind) {
-      case SpaceEnemyKind.megaYarn:
-        canvas.drawCircle(
-          Offset.zero,
-          25,
-          Paint()..color = flash ? Colors.white : const Color(0xffb57bff),
-        );
-        for (var a = 0; a < 3; a++) {
-          final ang = (reduceMotion ? 0.0 : game.time * 2.5) + a * 2.1;
-          canvas.drawCircle(
-            Offset(math.cos(ang) * 32, math.sin(ang) * 14),
-            7,
-            Paint()..color = const Color(0xffff9de2),
-          );
-        }
-        canvas.drawCircle(
-          const Offset(0, 2),
-          8,
-          Paint()..color = const Color(0xff1a1638),
-        );
-        canvas.drawCircle(
-          const Offset(0, 2),
-          4,
-          Paint()..color = const Color(0xffffea7a),
-        );
-      case SpaceEnemyKind.cyberFish:
-        final hull = flash ? Colors.white : const Color(0xffff8a47);
-        canvas.drawOval(
-          const Rect.fromLTWH(-36, -18, 66, 36),
-          Paint()..color = hull,
-        );
-        canvas.drawPath(
-          Path()
-            ..moveTo(26, 0)
-            ..lineTo(42, -16)
-            ..lineTo(42, 16)
-            ..close(),
-          Paint()..color = hull,
-        );
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            const Rect.fromLTWH(-26, -7, 22, 9),
-            const Radius.circular(4),
-          ),
-          Paint()..color = const Color(0xff8df7ff),
-        );
-      case SpaceEnemyKind.alienMothership:
-        final hull = flash ? Colors.white : const Color(0xff4fc96d);
-        canvas.drawOval(
-          const Rect.fromLTWH(-38, 2, 76, 20),
-          Paint()..color = const Color(0xff2c856b),
-        );
-        final head = Path()
-          ..moveTo(-22, 6)
-          ..lineTo(-24, -22)
-          ..lineTo(-8, -10)
-          ..lineTo(8, -10)
-          ..lineTo(24, -22)
-          ..lineTo(22, 6)
-          ..close();
-        canvas.drawPath(head, Paint()..color = hull);
-        for (final ex in [-9.0, 9.0]) {
-          canvas.drawOval(
-            Rect.fromCenter(center: Offset(ex, -2), width: 9, height: 5),
-            Paint()..color = const Color(0xff102617),
-          );
-        }
-      case SpaceEnemyKind.churuMech:
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            const Rect.fromLTWH(-36, -12, 72, 26),
-            const Radius.circular(12),
-          ),
-          Paint()..color = flash ? Colors.white : const Color(0xffd63a42),
-        );
-        canvas.drawRect(
-          const Rect.fromLTWH(-36, -2, 72, 6),
-          Paint()..color = const Color(0xfff7cf63),
-        );
-        canvas.drawCircle(
-          const Offset(0, -14),
-          11,
-          Paint()..color = const Color(0xff9cf6ff),
-        );
-      case SpaceEnemyKind.emperorWhiskers:
-      default:
-        final hull = flash ? Colors.white : const Color(0xff8e42d6);
-        canvas.drawOval(
-          const Rect.fromLTWH(-38, -10, 76, 28),
-          Paint()..color = hull,
-        );
-        final crown = Path()
-          ..moveTo(-18, -10)
-          ..lineTo(-20, -24)
-          ..lineTo(-7, -15)
-          ..lineTo(0, -26)
-          ..lineTo(7, -15)
-          ..lineTo(20, -24)
-          ..lineTo(18, -10)
-          ..close();
-        canvas.drawPath(crown, Paint()..color = const Color(0xffffd85c));
-        for (final ex in [-10.0, 10.0]) {
-          canvas.drawCircle(
-            Offset(ex, 1),
-            4,
-            Paint()..color = const Color(0xffff527b),
-          );
-        }
-    }
-  }
-
-  void _paintCoinDrops(Canvas canvas) {
-    for (var i = 0; i < game.coinDrops.length; i++) {
-      final c = game.coinDrops[i];
-      final spin = reduceMotion
-          ? 1.0
-          : math.max(0.28, math.cos(game.time * 7.5 + i).abs());
-      canvas.save();
-      canvas.translate(c.x, c.y);
-      canvas.scale(spin, 1.0);
-      canvas.drawCircle(
-        Offset.zero,
-        9.5,
-        Paint()..color = const Color(0xffffd347),
-      );
-      canvas.drawCircle(
-        Offset.zero,
-        9.5,
-        Paint()
-          ..color = const Color(0xfffff6ba)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6,
-      );
-      canvas.drawCircle(
-        Offset.zero,
-        4.2,
-        Paint()
-          ..color = const Color(0xffd68e13)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.4,
-      );
-      canvas.restore();
-    }
-  }
-
-  void _paintDrops(Canvas canvas) {
-    for (final d in game.drops) {
-      final (bg, fg, tag) = switch (d.type) {
-        SpacePowerType.duo => (
-          const Color(0xffff84c6),
-          const Color(0xfffff2fa),
-          '2×',
-        ),
-        SpacePowerType.spread => (
-          const Color(0xffffb948),
-          const Color(0xfffffae6),
-          '3V',
-        ),
-        SpacePowerType.laser => (
-          const Color(0xff3ce8b5),
-          const Color(0xffe7fff7),
-          'LZ',
-        ),
-        SpacePowerType.rapid => (
-          const Color(0xff54d2ff),
-          const Color(0xffeaf9ff),
-          '++',
-        ),
-        SpacePowerType.shield => (
-          const Color(0xff8e99ff),
-          const Color(0xfff0f2ff),
-          'ES',
-        ),
-      };
-      canvas.save();
-      canvas.translate(d.x, d.y);
-      canvas.drawCircle(
-        Offset.zero,
-        13.5,
-        Paint()..color = bg.withValues(alpha: .28),
-      );
-      canvas.drawCircle(Offset.zero, 10.5, Paint()..color = bg);
-      canvas.drawCircle(
-        Offset.zero,
-        10.5,
-        Paint()
-          ..color = fg
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6,
-      );
-      final tp = TextPainter(
-        text: TextSpan(
-          text: tag,
-          style: const TextStyle(
-            color: Color(0xff141c38),
-            fontSize: 9.5,
-            fontWeight: FontWeight.w900,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      tp.paint(canvas, Offset(-tp.width / 2, -tp.height / 2));
-      canvas.restore();
-    }
-  }
-
-  void _paintBullets(Canvas canvas) {
-    for (final b in game.bullets) {
-      final color = Color(b.colorHex);
-      if (b.piercing) {
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromCenter(center: Offset(b.x, b.y), width: 5, height: 20),
-            const Radius.circular(3),
-          ),
-          Paint()..color = color,
-        );
-      } else if (!b.fromPlayer && b.radius >= 5.2) {
-        canvas.drawCircle(
-          Offset(b.x, b.y),
-          b.radius,
-          Paint()..color = color,
-        );
-      } else {
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromCenter(
-              center: Offset(b.x, b.y),
-              width: b.fromPlayer ? 4.4 : 5.2,
-              height: b.fromPlayer ? 11 : 10,
-            ),
-            const Radius.circular(3),
-          ),
-          Paint()..color = color,
-        );
-      }
-    }
-  }
-
-  void _paintShips(Canvas canvas) {
-    if (game.duoActive) {
-      _paintCatShip(
+    for (final MapEntry(key: i, value: blocks) in arches.entries) {
+      SpaceShieldArt.core(
         canvas,
-        x: game.partnerX,
-        y: SpaceInvadersGame.playerY + 2,
-        cat: game.partnerCat,
-        outfit: game.partnerCat == SpaceCat.maru ? maruOutfit : ladyOutfit,
-        scale: 0.88,
-        hasShield: false,
+        76 + i * 104,
+        405,
+        _t,
+        blocks.any((b) => b.hp > 0),
       );
     }
-    _paintCatShip(
-      canvas,
-      x: game.playerX,
-      y: SpaceInvadersGame.playerY,
-      cat: game.leadCat,
-      outfit: game.leadCat == SpaceCat.maru ? maruOutfit : ladyOutfit,
-      scale: 1.0,
-      hasShield: game.shield,
+  }
+
+  /// A red edge, only where the fight is not happening.
+  void _hurt(Canvas canvas, Rect view) {
+    final k = game.hurtFlash / SpaceInvadersGame.hurtSeconds;
+    canvas.drawRect(
+      view.inflate(12),
+      Paint()
+        ..shader = RadialGradient(
+          radius: .8,
+          colors: [
+            const Color(0x00ff2f55),
+            const Color(0xffff2f55).withValues(alpha: .45 * k),
+          ],
+          stops: const [.6, 1],
+        ).createShader(view.inflate(12)),
     );
   }
 
-  void _paintCatShip(
-    Canvas canvas, {
-    required double x,
-    required double y,
-    required SpaceCat cat,
-    required CatOutfit outfit,
-    required double scale,
-    required bool hasShield,
-  }) {
-    final maru = cat == SpaceCat.maru;
-    final hull = maru ? const Color(0xff67c9ff) : const Color(0xfff584ca);
-    final fur = maru ? const Color(0xfff6cf94) : const Color(0xffefe6f5);
-    final earInner = maru ? const Color(0xfff0948e) : const Color(0xfff29bbd);
-    final santaHat = outfit.head == 'santa_hat';
-    final otherHat = outfit.head != null && !santaHat;
-    final santaBeard = outfit.eyes == 'santa_beard';
+  void _enemies(Canvas canvas) {
+    final entering = reduceMotion
+        ? 0.0
+        : game.enterTimer / SpaceInvadersGame.enterSeconds;
+    for (final e in game.enemies) {
+      if (e.isBoss) {
+        _boss(canvas, e);
+        continue;
+      }
+      var x = e.x, y = e.y;
+      if (entering > 0) {
+        // Each row swoops in from its own side, one after another.
+        final delay = (e.x / _w) * .35;
+        final k = ((1 - entering - delay) / .65).clamp(0.0, 1.0);
+        final left = 1 - (1 - math.pow(1 - k, 3));
+        final side = (e.y ~/ 36).isEven ? 1 : -1;
+        x += side * 260 * left;
+        y -= 150 * left + math.sin(k * math.pi) * 26;
+      } else if (e.isFormation && !reduceMotion) {
+        y += math.sin(game.time * 4.5 + e.baseX * .05) * 2;
+      }
+      canvas
+        ..save()
+        ..translate(x, y);
+      if (e.flash > 0 && !reduceMotion) canvas.scale(1.14, .88);
+      SpaceFoesArt.enemy(canvas, e, _t);
+      // Tough ones show what they have left.
+      if (e.maxHp > 1 && e.hp < e.maxHp) _health(canvas, e);
+      canvas.restore();
+    }
+  }
 
-    canvas.save();
-    canvas.translate(x, y);
-    canvas.scale(scale);
-
-    if (hasShield) {
-      canvas.drawCircle(
-        Offset.zero,
-        24,
-        Paint()
-          ..color = const Color(0xff89e8ff).withValues(alpha: .2)
-          ..style = PaintingStyle.fill,
-      );
-      canvas.drawCircle(
-        Offset.zero,
-        24,
-        Paint()
-          ..color = const Color(0xff9cf2ff)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2,
+  void _health(Canvas canvas, SpaceEnemy e) {
+    final left = -(e.maxHp - 1) * 3.0;
+    for (var i = 0; i < e.maxHp; i++) {
+      SpaceInk(canvas, weight: 1).box(
+        Rect.fromCenter(center: Offset(left + i * 6, -19), width: 5, height: 3),
+        1,
+        i < e.hp ? const Color(0xff8df7a8) : const Color(0xff5a4a72),
       );
     }
+  }
 
-    final flameLen = reduceMotion ? 7.0 : 6.0 + math.sin(game.time * 28) * 3.0;
+  void _boss(Canvas canvas, SpaceEnemy boss) {
+    final arrival = game.bossArrival;
+    if (game.bossIntro > 0 && arrival == 0) return;
+    var at = Offset(boss.x, boss.y);
+    var size = bossScale;
+    if (game.bossIntro > 0) {
+      if (reduceMotion) {
+        at = const Offset(_w / 2, 82);
+      } else if (boss.kind == SpaceEnemyKind.alienMothership) {
+        size *= .15 + .85 * arrival;
+      }
+    }
+    final angry = boss.hp <= boss.maxHp * .5;
+    canvas
+      ..save()
+      ..translate(at.dx, at.dy)
+      ..scale(size);
+    if (!reduceMotion &&
+        game.bossIntro > 0 &&
+        boss.kind == SpaceEnemyKind.megaYarn) {
+      canvas.rotate((1 - arrival) * -9);
+    }
+    if (boss.flash > 0 && !reduceMotion) canvas.scale(1.04, .96);
+    final special = game.bossSpecialCharge;
+    if (special > 0) {
+      // Closes in on the boss: when it touches, the special attack comes out.
+      canvas.drawCircle(
+        Offset.zero,
+        46 + 34 * (1 - special),
+        Paint()
+          ..color = const Color(0xffff5f7e).withValues(alpha: .75 * special)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3,
+      );
+    }
+    final toPlayer = Offset(game.playerX - at.dx, 360);
+    SpaceFoesArt.boss(
+      canvas,
+      boss.kind,
+      t: _t,
+      angry: angry,
+      // Solid white on every hit would hide the boss under constant fire.
+      flash: boss.flash > .09,
+      rage: game.bossRage / SpaceInvadersGame.bossRageSeconds,
+      charge: game.bossIntro > 0 || game.bossRage > 0
+          ? 0
+          : (1 - boss.bossFireTimer / .4).clamp(0.0, 1.0),
+      look: toPlayer / toPlayer.distance * 2.4,
+    );
+    canvas.restore();
+  }
+
+  void _bossFall(Canvas canvas) {
+    final fall = game.bossFall;
+    if (fall == null) return;
+    final k = 1 - fall.timer / SpaceBossFall.seconds;
+    canvas
+      ..save()
+      ..translate(fall.x, fall.y)
+      ..rotate(reduceMotion ? 0 : math.sin(game.time * 18) * .12 + k * .5)
+      ..scale(bossScale * (1 - k * .35));
+    SpaceFoesArt.boss(
+      canvas,
+      fall.kind,
+      t: _t,
+      angry: true,
+      flash: !reduceMotion && (game.time * 9).floor().isEven,
+    );
+    canvas.restore();
+  }
+
+  void _beam(Canvas canvas) {
+    final boss = game.activeBoss;
+    if (boss == null || (game.beamWarn <= 0 && game.beamOn <= 0)) return;
+    final on = game.beamOn > 0;
+    final half = on ? 24.0 : 24 * (1 - game.beamWarn / 1.1) + 2;
+    final path = Path()
+      ..moveTo(boss.x - 8, boss.y + 18)
+      ..lineTo(boss.x + 8, boss.y + 18)
+      ..lineTo(game.beamX + half, _h)
+      ..lineTo(game.beamX - half, _h)
+      ..close();
     canvas.drawPath(
-      Path()
-        ..moveTo(-5, 13)
-        ..lineTo(0, 14 + flameLen)
-        ..lineTo(5, 13)
-        ..close(),
-      Paint()..color = const Color(0xffffc857),
+      path,
+      Paint()
+        ..color = (on ? const Color(0xffc8ff8a) : const Color(0xffff6f91))
+            .withValues(alpha: on ? .75 : .32),
     );
-
-    canvas.drawPath(
-      Path()
-        ..moveTo(0, -18)
-        ..lineTo(18, 8)
-        ..lineTo(13, 14)
-        ..lineTo(-13, 14)
-        ..lineTo(-18, 8)
-        ..close(),
-      Paint()..color = hull,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(-10, -5, 20, 16),
-        const Radius.circular(8),
-      ),
-      Paint()..color = const Color(0xff1e2d5c),
-    );
-
-    canvas.drawPath(
-      Path()
-        ..moveTo(-7, 2)
-        ..lineTo(-8, -7)
-        ..lineTo(-2, -3)
-        ..lineTo(2, -3)
-        ..lineTo(8, -7)
-        ..lineTo(7, 2)
-        ..close(),
-      Paint()..color = fur,
-    );
-    canvas.drawCircle(const Offset(0, 2), 6.5, Paint()..color = fur);
-    canvas.drawCircle(const Offset(-4, -3), 1.6, Paint()..color = earInner);
-    canvas.drawCircle(const Offset(4, -3), 1.6, Paint()..color = earInner);
-
-    if (santaHat) {
+    if (on) {
       canvas.drawPath(
         Path()
-          ..moveTo(-5.5, -4)
-          ..lineTo(0, -12.5)
-          ..lineTo(5.5, -4)
+          ..moveTo(boss.x - 3, boss.y + 18)
+          ..lineTo(boss.x + 3, boss.y + 18)
+          ..lineTo(game.beamX + 9, _h)
+          ..lineTo(game.beamX - 9, _h)
           ..close(),
-        Paint()..color = const Color(0xffd63a42),
+        Paint()..color = Colors.white70,
       );
-      canvas.drawRect(
-        const Rect.fromLTWH(-6, -5, 12, 2.2),
-        Paint()..color = Colors.white,
+    } else {
+      SpaceInk(canvas).text(
+        '¡Muévete!',
+        Offset(game.beamX.clamp(50.0, _w - 50), 372),
+        15,
+        const Color(0xffffc0cf),
       );
-      canvas.drawCircle(const Offset(0, -13), 1.8, Paint()..color = Colors.white);
-    } else if (otherHat) {
+    }
+  }
+
+  void _ships(Canvas canvas) {
+    final joy = game.joy.clamp(0.0, 1.0);
+    final alarmed = game.bossIntro > 0 && game.bossArrival < 1;
+    void ship(SpaceCat cat, double x, double y, double size, bool lead) {
+      // Blinks after a hit; with reduced motion it just closes its eyes.
+      if (game.blinking && !reduceMotion && (game.time * 11).floor().isEven) {
+        return;
+      }
+      canvas
+        ..save()
+        ..translate(
+          x,
+          y + (reduceMotion ? 0 : math.sin(game.time * 3 + x * .01)),
+        )
+        ..scale(size);
+      SpaceShipArt.paint(
+        canvas,
+        cat,
+        cat == SpaceCat.maru ? maruOutfit : ladyOutfit,
+        t: _t,
+        lean: reduceMotion ? 0 : game.lean,
+        joy: joy,
+        muzzle: game.muzzle,
+        worried: game.blinking,
+        damaged: lead && game.lives == 1,
+        shield: lead && game.shield,
+      );
+      canvas.restore();
+      if (game.muzzle > 0 && !reduceMotion) {
+        SpaceShotsArt.muzzle(
+          canvas,
+          Offset(x, y - 30),
+          game.muzzle / .09,
+          cat == SpaceCat.maru
+              ? const Color(0xff7deaff)
+              : const Color(0xffff8fd2),
+        );
+      }
+      if (alarmed) {
+        SpaceInk(canvas).text(
+          '!',
+          Offset(x + (x > _w / 2 ? -38 : 38), y - 26),
+          24,
+          const Color(0xffffe28a),
+        );
+      }
+    }
+
+    if (game.duoActive) {
+      ship(
+        game.partnerCat,
+        game.partnerX,
+        SpaceInvadersGame.playerY + 2,
+        partnerScale,
+        false,
+      );
+    }
+    ship(game.leadCat, game.playerX, SpaceInvadersGame.playerY, 1, true);
+  }
+
+  void _rings(Canvas canvas) {
+    for (final ring in game.rings) {
+      final k = 1 - ring.life / ring.maxLife;
+      final grow = reduceMotion ? .6 : 1 - (1 - k) * (1 - k);
       canvas.drawCircle(
-        const Offset(0, 1),
-        8.6,
+        Offset(ring.x, ring.y),
+        ring.reach * grow,
         Paint()
-          ..color = const Color(0xff9ce9ff).withValues(alpha: .7)
+          ..color = Color(ring.colorHex).withValues(alpha: .8 * (1 - k))
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.4,
+          ..strokeWidth = 1 + 6 * (1 - k),
       );
     }
+  }
 
-    if (santaBeard) {
-      canvas.drawOval(
-        const Rect.fromLTWH(-4.5, 3.8, 9, 5),
-        Paint()..color = Colors.white,
+  void _cosmicPaw(Canvas canvas) {
+    final k = 1 - game.pawTimer / SpaceInvadersGame.pawSeconds;
+    final maru = game.leadCat == SpaceCat.maru;
+    final fur = maru ? const Color(0xff6f6656) : const Color(0xfffff8f0);
+    final pads = maru ? const Color(0xff2e2723) : const Color(0xffff9dbd);
+    final ink = SpaceInk(canvas, weight: 3);
+    // Up and across in the first half, then it fades with its scratches.
+    final reach = reduceMotion
+        ? .6
+        : Curves.easeOutCubic.transform((k / .5).clamp(0, 1));
+    final fade = ((1 - k) / .45).clamp(0.0, 1.0);
+    for (var i = 0; i < 4; i++) {
+      final x = 66.0 + i * 62;
+      final end = Offset(x + 70 * reach, 380 - 340 * reach);
+      canvas.drawPath(
+        Path()
+          ..moveTo(x - 12, 392)
+          ..quadraticBezierTo(x + 4, 220, end.dx, end.dy)
+          ..quadraticBezierTo(x + 26, 230, x - 12, 392)
+          ..close(),
+        Paint()..color = const Color(0xfffff2b8).withValues(alpha: .9 * fade),
       );
     }
-
-    final eyePaint = Paint()..color = const Color(0xff1c2138);
-    canvas.drawCircle(const Offset(-2.3, 1.8), 1.2, eyePaint);
-    canvas.drawCircle(const Offset(2.3, 1.8), 1.2, eyePaint);
-
+    if (k > .62) return;
+    canvas
+      ..save()
+      ..translate(96 + 130 * reach, 470 - 330 * reach)
+      ..rotate(.3 * reach);
+    ink.box(const Rect.fromLTWH(-34, 10, 68, 520), 30, fur);
+    if (maru) {
+      for (var i = 0; i < 6; i++) {
+        ink.box(
+          Rect.fromLTWH(-34, 66 + i * 44, 68, 15),
+          6,
+          const Color(0xff3a322b),
+          outline: false,
+        );
+      }
+    }
+    for (final (x, y) in const [
+      (-40.0, -16.0),
+      (-15.0, -36.0),
+      (15.0, -36.0),
+      (40.0, -16.0),
+    ]) {
+      ink
+        ..poly([
+          Offset(x - 5, y - 14),
+          Offset(x + 5, y - 14),
+          Offset(x, y - 34),
+        ], Colors.white)
+        ..dot(Offset(x, y), 19, fur);
+    }
+    ink
+      ..oval(const Rect.fromLTWH(-48, -30, 96, 78), fur)
+      ..paw(const Offset(0, 0), 32, pads);
     canvas.restore();
   }
 
-  void _paintParticles(Canvas canvas) {
-    for (final p in game.particles) {
-      final alpha = (p.life / p.maxLife).clamp(0.0, 1.0);
-      canvas.drawCircle(
-        Offset(p.x, p.y),
-        p.size * alpha,
-        Paint()..color = Color(p.colorHex).withValues(alpha: alpha),
+  void _popups(Canvas canvas) {
+    final ink = SpaceInk(canvas);
+    for (final pop in game.popups) {
+      ink.text(
+        pop.text,
+        Offset(pop.x.clamp(40.0, _w - 40), pop.y),
+        pop.size,
+        Color(pop.colorHex),
+        alpha: pop.life.clamp(0.0, 1.0),
       );
     }
   }
 
-  void _paintPopups(Canvas canvas) {
-    for (final pop in game.popups) {
-      final alpha = pop.life.clamp(0.0, 1.0);
-      final tp = TextPainter(
-        text: TextSpan(
-          text: pop.text,
-          style: TextStyle(
-            color: Color(pop.colorHex).withValues(alpha: alpha),
-            fontSize: 12,
-            fontWeight: FontWeight.w900,
+  /// While the alarm sounds, something big crosses the back of the arena.
+  void _bossShadow(Canvas canvas) {
+    final boss = game.activeBoss;
+    final p = game.bossIntroProgress;
+    if (boss == null || game.bossArrival > 0) return;
+    final k = p / .32;
+    final x = reduceMotion ? _w / 2 : _w * (1.25 - 1.5 * k);
+    canvas
+      ..saveLayer(
+        Rect.fromCenter(center: Offset(x, 140), width: 360, height: 360),
+        Paint()
+          ..colorFilter = ColorFilter.mode(
+            const Color(0xff120a22).withValues(alpha: .62),
+            BlendMode.srcIn,
           ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      tp.paint(canvas, Offset(pop.x - tp.width / 2, pop.y));
-    }
+      )
+      ..translate(x, 140)
+      ..scale(2);
+    SpaceFoesArt.boss(canvas, boss.kind, t: _t, angry: false);
+    canvas.restore();
   }
 
-  void _paintWaveBanner(Canvas canvas) {
-    final alpha = math.min(1.0, game.waveBannerTimer / 0.5);
-    final tp = TextPainter(
-      text: TextSpan(
-        text: game.waveBannerText,
-        style: TextStyle(
-          color: const Color(0xffffe999).withValues(alpha: alpha),
-          fontSize: 16,
-          fontWeight: FontWeight.w900,
-          letterSpacing: 1.4,
+  static String _nickname(SpaceEnemyKind kind) => switch (kind) {
+    SpaceEnemyKind.megaYarn => 'Nadie lo ha desenredado',
+    SpaceEnemyKind.cyberFish => 'El que se comió al gato',
+    SpaceEnemyKind.alienMothership => 'Vino por tus croquetas',
+    SpaceEnemyKind.churuMech => 'Reparte churu a cañonazos',
+    _ => 'Dueño de todos los sillones',
+  };
+
+  void _bossCard(Canvas canvas, Rect view) {
+    final boss = game.activeBoss;
+    if (boss == null) return;
+    final p = game.bossIntroProgress;
+    final ink = SpaceInk(canvas);
+    final pulse = reduceMotion ? .5 : .5 + .5 * math.sin(game.time * 11);
+    if (game.bossArrival < 1) {
+      canvas.drawRect(
+        view.inflate(12),
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              const Color(0x00ff2f55),
+              const Color(0xffff2f55).withValues(alpha: .18 + .3 * pulse),
+            ],
+            stops: const [.55, 1],
+          ).createShader(view.inflate(12)),
+      );
+    }
+    if (game.bossArrival == 0) {
+      final open = reduceMotion ? 1.0 : (p / .06).clamp(0.0, 1.0);
+      for (final y in [238.0, 312.0]) {
+        _hazard(canvas, view, y, 14 * open, y < 260 ? 1 : -1);
+      }
+      canvas.drawRect(
+        Rect.fromLTRB(
+          view.left - 12,
+          275 - 30 * open,
+          view.right + 12,
+          275 + 30 * open,
         ),
-      ),
-      textAlign: TextAlign.center,
-      maxLines: 2,
-      textDirection: TextDirection.ltr,
-    )..layout(maxWidth: SpaceInvadersGame.arenaWidth - 32);
-    tp.paint(
-      canvas,
-      Offset(
-        (SpaceInvadersGame.arenaWidth - tp.width) / 2,
-        SpaceInvadersGame.arenaHeight * .45,
-      ),
+        Paint()..color = const Color(0xdd2b1d3f),
+      );
+      if (open == 1) {
+        ink.text(
+          '¡Jefe a la vista!',
+          const Offset(_w / 2, 275),
+          28 + pulse * 2,
+          const Color(0xffff8ba0),
+        );
+      }
+      return;
+    }
+    if (game.bossArrival < 1) return;
+    // Name card, once the boss is in place.
+    final k = ((p - .68) / .32).clamp(0.0, 1.0);
+    final slide = reduceMotion
+        ? 0.0
+        : k < .25
+        ? 1 - Curves.easeOutBack.transform(k / .25)
+        : k > .88
+        ? -(k - .88) / .12
+        : 0.0;
+    canvas
+      ..save()
+      ..translate(slide * 840, 0);
+    ink.poly(const [
+      Offset(-230, 221.5),
+      Offset(590, 184.5),
+      Offset(590, 278.5),
+      Offset(-230, 315.5),
+    ], const Color(0xffc22d63));
+    ink.poly(
+      const [
+        Offset(-230, 229.5),
+        Offset(590, 192.5),
+        Offset(590, 198.5),
+        Offset(-230, 235.5),
+      ],
+      const Color(0xffffd34d),
+      outline: false,
+    );
+    canvas
+      ..translate(_w / 2, 250)
+      ..rotate(-.043);
+    ink
+      ..text(game.levelDef.bossName, const Offset(0, -8), 27, Colors.white)
+      ..text(
+        _nickname(boss.kind),
+        const Offset(0, 24),
+        15,
+        const Color(0xffffe28a),
+      );
+    canvas.restore();
+  }
+
+  void _hazard(
+    Canvas canvas,
+    Rect view,
+    double y,
+    double height,
+    int direction,
+  ) {
+    if (height <= 0) return;
+    final rect = Rect.fromCenter(
+      center: Offset(_w / 2, y),
+      width: view.width + 24,
+      height: height,
+    );
+    canvas
+      ..save()
+      ..clipRect(rect)
+      ..drawRect(rect, Paint()..color = const Color(0xffffd34d));
+    final shift = reduceMotion ? 0.0 : (game.time * 60 * direction) % 36;
+    for (var x = view.left - 72; x < view.right + 72; x += 36) {
+      canvas.drawPath(
+        Path()..addPolygon([
+          Offset(x + shift, rect.bottom),
+          Offset(x + shift + 18, rect.bottom),
+          Offset(x + shift + 32, rect.top),
+          Offset(x + shift + 14, rect.top),
+        ], true),
+        Paint()..color = SpaceInk.plum,
+      );
+    }
+    canvas.restore();
+  }
+
+  void _rageCard(Canvas canvas, Rect view) {
+    final k = 1 - game.bossRage / SpaceInvadersGame.bossRageSeconds;
+    canvas.drawRect(
+      view.inflate(12),
+      Paint()..color = const Color(0xffff2f55).withValues(alpha: .24 * (1 - k)),
+    );
+    final pop = reduceMotion
+        ? 1.0
+        : Curves.easeOutBack.transform((k / .3).clamp(0, 1));
+    SpaceInk(canvas).text(
+      '¡Se enojó!',
+      const Offset(_w / 2, 200),
+      34 * pop + 1,
+      const Color(0xffff8ba0),
+      alpha: ((1 - k) / .25).clamp(0, 1),
+    );
+  }
+
+  void _waveBanner(Canvas canvas) {
+    final left = game.waveBannerTimer;
+    final pop = reduceMotion
+        ? 1.0
+        : .8 + .2 * Curves.easeOutBack.transform(((2 - left) / .3).clamp(0, 1));
+    SpaceInk(canvas).text(
+      game.waveBannerText,
+      const Offset(_w / 2, _h * .52),
+      24 * pop,
+      const Color(0xffffe28a),
+      alpha: (left / .5).clamp(0, 1),
     );
   }
 
   @override
   bool shouldRepaint(covariant SpaceInvadersPainter oldDelegate) => true;
+}
+
+/// Portrait of a boss for the level menu.
+class SpaceBossPortrait extends CustomPainter {
+  const SpaceBossPortrait(this.kind);
+  final SpaceEnemyKind kind;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas
+      ..translate(size.width / 2, size.height * .56)
+      ..scale(size.height / 112);
+    SpaceFoesArt.boss(canvas, kind, t: 0, angry: false);
+  }
+
+  @override
+  bool shouldRepaint(SpaceBossPortrait old) => old.kind != kind;
 }

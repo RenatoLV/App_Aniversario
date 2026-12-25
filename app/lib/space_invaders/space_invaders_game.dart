@@ -35,8 +35,29 @@ enum SpaceEvent {
   waveClear,
   ufo,
   bossWarn,
+  bossLand,
+  bossRage,
   bossDown,
+  miauReady,
+  miau,
 }
+
+/// How a shot looks. Each cat, power and enemy throws something of its own.
+enum SpaceShot {
+  paw,
+  heart,
+  claw,
+  feather,
+  laser,
+  yarn,
+  bubble,
+  slime,
+  dust,
+  snow,
+  crown,
+}
+
+enum SpaceSpark { dot, star, paw, scrap }
 
 class SpaceLevelDef {
   const SpaceLevelDef({
@@ -65,9 +86,9 @@ const spaceLevels = <SpaceLevelDef>[
     bossKind: SpaceEnemyKind.megaYarn,
     bossName: 'Mega Ovillo Giratorio',
     bossHp: 38,
-    skyTop: 0xff0d1533,
-    skyMid: 0xff1b2656,
-    skyBottom: 0xff281b49,
+    skyTop: 0xff0b1130,
+    skyMid: 0xff171f4d,
+    skyBottom: 0xff2a1c50,
   ),
   SpaceLevelDef(
     level: 2,
@@ -75,9 +96,9 @@ const spaceLevels = <SpaceLevelDef>[
     bossKind: SpaceEnemyKind.cyberFish,
     bossName: 'Rey Pez Acorazado',
     bossHp: 56,
-    skyTop: 0xff091f2e,
-    skyMid: 0xff14394d,
-    skyBottom: 0xff1f284f,
+    skyTop: 0xff081a2c,
+    skyMid: 0xff10304a,
+    skyBottom: 0xff1f2450,
   ),
   SpaceLevelDef(
     level: 3,
@@ -85,9 +106,9 @@ const spaceLevels = <SpaceLevelDef>[
     bossKind: SpaceEnemyKind.alienMothership,
     bossName: 'Nodriza Alien-Miau',
     bossHp: 76,
-    skyTop: 0xff0b2220,
-    skyMid: 0xff153f34,
-    skyBottom: 0xff1a2b4a,
+    skyTop: 0xff0c1730,
+    skyMid: 0xff123442,
+    skyBottom: 0xff1f2150,
   ),
   SpaceLevelDef(
     level: 4,
@@ -95,9 +116,9 @@ const spaceLevels = <SpaceLevelDef>[
     bossKind: SpaceEnemyKind.churuMech,
     bossName: 'Trineo Mecánico Churu',
     bossHp: 98,
-    skyTop: 0xff10183a,
-    skyMid: 0xff1c325e,
-    skyBottom: 0xff2b1f4d,
+    skyTop: 0xff0d1536,
+    skyMid: 0xff1a2b57,
+    skyBottom: 0xff2b2356,
   ),
   SpaceLevelDef(
     level: 5,
@@ -105,9 +126,9 @@ const spaceLevels = <SpaceLevelDef>[
     bossKind: SpaceEnemyKind.emperorWhiskers,
     bossName: 'Gran Emperador Bigotes',
     bossHp: 125,
-    skyTop: 0xff1f1030,
-    skyMid: 0xff391849,
-    skyBottom: 0xff1e2452,
+    skyTop: 0xff190d30,
+    skyMid: 0xff321546,
+    skyBottom: 0xff251a48,
   ),
 ];
 
@@ -178,9 +199,11 @@ class SpaceBullet {
     this.damage = 1,
     this.radius = 4.5,
     this.colorHex = 0xffffe680,
+    this.style = SpaceShot.paw,
   });
 
-  double x, y, vx, vy, radius;
+  double x, y, vx, vy, radius, age = 0;
+  final SpaceShot style;
   final bool fromPlayer;
   final bool piercing;
   final int damage;
@@ -224,6 +247,9 @@ class SpaceBunkerBlock {
 
   final double x, y, width, height;
   int hp;
+
+  /// Seconds left of the glow after a hit.
+  double flash = 0;
 }
 
 class SpaceParticle {
@@ -236,10 +262,39 @@ class SpaceParticle {
     required this.maxLife,
     required this.colorHex,
     this.size = 3.2,
+    this.shape = SpaceSpark.dot,
+    this.spin = 0,
   });
 
+  final SpaceSpark shape;
+  final double spin;
   double x, y, vx, vy, life, maxLife, size;
   final int colorHex;
+}
+
+/// A shock wave that grows and fades.
+class SpaceRing {
+  SpaceRing({
+    required this.x,
+    required this.y,
+    required this.reach,
+    required this.colorHex,
+    this.maxLife = .5,
+  }) : life = maxLife;
+
+  final double x, y, reach, maxLife;
+  final int colorHex;
+  double life;
+}
+
+/// A beaten boss keeps tumbling and exploding for a moment.
+class SpaceBossFall {
+  SpaceBossFall({required this.kind, required this.x, required this.y});
+  static const seconds = 1.7;
+  final SpaceEnemyKind kind;
+  final double x;
+  double y, timer = seconds;
+  double _nextBlast = 0;
 }
 
 class SpacePopup {
@@ -249,9 +304,11 @@ class SpacePopup {
     required this.text,
     required this.colorHex,
     this.life = 1.0,
+    this.size = 12,
   });
 
   double x, y, life;
+  final double size;
   final String text;
   final int colorHex;
 }
@@ -262,7 +319,20 @@ class SpaceInvadersGame {
   static const double arenaWidth = 360.0;
   static const double arenaHeight = 490.0;
   static const double playerY = 446.0;
-  static const double shipHalfW = 18.0;
+
+  /// Tall screens show sky above the arena; shots shrink and end here.
+  static const double fadeOutY = -60.0;
+
+  /// Half of what the ship takes up on screen, fins and lean included. The
+  /// player is hit in a smaller area, see [_updateBullets].
+  static const double shipHalfW = 32.0;
+  static const double _playerMargin = shipHalfW + 2;
+
+  /// Gap between both cats, so their ships never overlap.
+  static const double partnerGap = 57.0;
+
+  /// Both cats together pick up things over the same width as always.
+  static const double _partnerReach = 19.0;
 
   SpaceInvadersGame({
     this.leadCat = SpaceCat.maru,
@@ -305,12 +375,71 @@ class SpaceInvadersGame {
   int _kills = 0;
   bool _guaranteedDuoDropped = false;
 
+  /// Seconds left of the boss entrance: alarm, arrival and name card. Nobody
+  /// shoots meanwhile and the boss cannot be hurt.
+  double bossIntro = 0;
+  static const bossIntroSeconds = 3.8;
+  static const _bossArrives = .32, _bossLands = .68;
+  bool _bossLanded = false;
+  double get bossIntroProgress => 1 - bossIntro / bossIntroSeconds;
+
+  /// 0 while the alarm sounds, 1 once the boss is in place.
+  double get bossArrival =>
+      ((bossIntroProgress - _bossArrives) / (_bossLands - _bossArrives)).clamp(
+        0.0,
+        1.0,
+      );
+
+  /// The formation is still flying into place.
+  double enterTimer = 0;
+  static const enterSeconds = 1.0;
+
+  /// The boss lost half its life and is throwing a tantrum.
+  double bossRage = 0;
+  static const bossRageSeconds = 1.3;
+  double _bossSpecialTimer = 5;
+  SpaceBossFall? bossFall;
+
+  /// The mothership's beam: first a warning, then it hurts.
+  double beamX = 0, beamWarn = 0, beamOn = 0;
+
+  /// Fills with kills and boss hits; full, it allows one [tryMiau].
+  double miauCharge = 0;
+  bool get miauReady => miauCharge >= 1;
+  double pawTimer = 0;
+  static const pawSeconds = .75;
+
+  int combo = 0;
+  double _comboTimer = 0;
+
+  /// Seconds left of the red edge after losing a life.
+  double hurtFlash = 0;
+  static const hurtSeconds = .45;
+
+  /// 0 to 1 while an angry boss prepares its special attack.
+  double get bossSpecialCharge {
+    final boss = activeBoss;
+    if (boss == null || bossIntro > 0 || bossRage > 0) return 0;
+    if (beamWarn > 0 || beamOn > 0 || boss.hp > boss.maxHp * .5) return 0;
+    return (1 - _bossSpecialTimer / .8).clamp(0.0, 1.0);
+  }
+
+  /// 0 to 1; the screen turns it into movement.
+  double shake = 0;
+  double muzzle = 0;
+
+  /// -1 to 1, how much the ship leans while it moves.
+  double lean = 0;
+  double _lastX = arenaWidth / 2;
+  double joy = 0;
+  bool get blinking => _invulnerable > 0;
+
   double duoTimer = 0;
   double weaponTimer = 0;
   SpaceWeapon weapon = SpaceWeapon.normal;
   int weaponLevel = 1;
   double waveBannerTimer = 2.0;
-  String waveBannerText = 'NIVEL 1 · OLEADA 1';
+  String waveBannerText = '';
 
   final List<SpaceEnemy> enemies = [];
   final List<SpaceBullet> bullets = [];
@@ -319,6 +448,7 @@ class SpaceInvadersGame {
   final List<SpaceBunkerBlock> bunkers = [];
   final List<SpaceParticle> particles = [];
   final List<SpacePopup> popups = [];
+  final List<SpaceRing> rings = [];
   final List<SpaceEvent> pendingEvents = [];
 
   SpaceLevelDef get levelDef {
@@ -338,10 +468,8 @@ class SpaceInvadersGame {
 
   bool get duoActive => duoTimer > 0;
 
-  double get partnerX {
-    final offset = playerX > arenaWidth * .62 ? -40.0 : 40.0;
-    return (playerX + offset).clamp(20.0, arenaWidth - 20.0);
-  }
+  double get partnerX => playerX + _partnerOffset;
+  double _partnerOffset = partnerGap;
 
   void _buildBunkers() {
     bunkers.clear();
@@ -379,6 +507,9 @@ class SpaceInvadersGame {
     bullets.removeWhere((b) => !b.fromPlayer);
     _marchDir = 1;
     waveBannerTimer = 2.0;
+    bossIntro = bossRage = beamWarn = beamOn = 0;
+    bossFall = null;
+    enterTimer = subWave == 3 ? 0 : enterSeconds;
     _enemyFireCooldown = math.max(0.42, 1.25 - level * 0.08);
     _meteorCooldown = math.max(1.8, 3.8 - level * 0.35);
 
@@ -387,8 +518,8 @@ class SpaceInvadersGame {
     } else {
       _spawnFormation(targetLevel, subWave);
       waveBannerText = subWave == 1
-          ? 'NIVEL $level · ${levelDef.name.toUpperCase()}'
-          : 'OLEADA $level-$subWave';
+          ? 'Nivel $level\n${levelDef.name}'
+          : '¡Segunda oleada!';
     }
 
     for (final b in bunkers) {
@@ -472,7 +603,7 @@ class SpaceInvadersGame {
     enemies.add(
       SpaceEnemy(
         x: arenaWidth / 2,
-        y: 84,
+        y: -90,
         baseX: arenaWidth / 2,
         kind: def.bossKind,
         hp: totalHp,
@@ -484,22 +615,122 @@ class SpaceInvadersGame {
         bossSummonTimer: 4.5,
       ),
     );
-    waveBannerText = '¡JEFE! ${def.bossName.toUpperCase()}';
+    waveBannerText = '';
+    waveBannerTimer = 0;
+    bossIntro = bossIntroSeconds;
+    _bossLanded = false;
+    _bossSpecialTimer = 5;
+    drops.removeWhere((d) => d.y < 0);
     pendingEvents.add(SpaceEvent.bossWarn);
+  }
+
+  /// Leaves the entrances behind, for tests and simulations.
+  void skipEntrances() {
+    enterTimer = 0;
+    if (bossIntro > 0) {
+      bossIntro = 0;
+      _placeBoss();
+    }
+  }
+
+  void _placeBoss() {
+    final boss = activeBoss;
+    if (boss == null) return;
+    boss
+      ..x = arenaWidth / 2
+      ..y = 82
+      ..age = 0;
+  }
+
+  /// Each boss arrives its own way; [t] goes from 0 to 1.
+  void _updateBossIntro(double dt) {
+    bossIntro = math.max(0, bossIntro - dt);
+    final boss = activeBoss;
+    if (boss == null) return;
+    final t = bossArrival;
+    final ease = 1 - math.pow(1 - t, 3).toDouble();
+    const cx = arenaWidth / 2;
+    switch (boss.kind) {
+      case SpaceEnemyKind.megaYarn: // Rolls in, bouncing.
+        boss.x = -60 + (cx + 60) * ease;
+        boss.y = 82 - (math.sin(t * math.pi * 3)).abs() * 46 * (1 - t);
+      case SpaceEnemyKind.cyberFish: // Swims across.
+        boss.x = arenaWidth + 70 - (cx + 70) * ease;
+        boss.y = 82 + math.sin(t * math.pi * 3) * 34 * (1 - t);
+      case SpaceEnemyKind.alienMothership: // Grows out of the distance.
+        boss.x = cx + math.sin(t * math.pi * 4) * 40 * (1 - t);
+        boss.y = 30 + 52 * ease;
+      case SpaceEnemyKind.churuMech: // Slides down on its skis.
+        boss.x = arenaWidth + 70 - (cx + 70) * ease;
+        boss.y = -110 + 192 * ease;
+      default: // The emperor takes his time.
+        boss.x = cx;
+        boss.y = -240 + 322 * t * t * (3 - 2 * t);
+    }
+    if (t >= 1 && !_bossLanded) {
+      _bossLanded = true;
+      shake = 1;
+      _ring(boss.x, boss.y, 210, 0xffffe28a, life: .8);
+      _burst(boss.x, boss.y + 20, 0xffffe28a, 18, SpaceSpark.star);
+      pendingEvents.add(SpaceEvent.bossLand);
+    }
+    if (bossIntro == 0) _placeBoss();
+  }
+
+  /// The cosmic paw: wipes enemy fire and hits everything on screen.
+  bool tryMiau() {
+    if (over || victory || !miauReady || bossIntro > 0 || enterTimer > 0) {
+      return false;
+    }
+    pawTimer = pawSeconds;
+    shake = 1;
+    joy = 1.6;
+    for (final b in bullets.where((b) => !b.fromPlayer)) {
+      _burst(b.x, b.y, b.colorHex, 2, SpaceSpark.star);
+    }
+    bullets.removeWhere((b) => !b.fromPlayer);
+    beamWarn = beamOn = 0;
+    for (final e in enemies.toList()) {
+      _hurtEnemy(e, e.isBoss ? 14 : 4);
+    }
+    miauCharge = 0; // What the paw knocks down does not recharge it.
+    pendingEvents.add(SpaceEvent.miau);
+    return true;
+  }
+
+  void _addCharge(double amount) {
+    if (miauReady) return;
+    miauCharge = math.min(1, miauCharge + amount);
+    if (!miauReady) return;
+    pendingEvents.add(SpaceEvent.miauReady);
+    popups.add(
+      SpacePopup(
+        x: playerX,
+        y: playerY - 44,
+        text: '¡Zarpazo listo!',
+        colorHex: 0xffffe28a,
+        life: 1.4,
+        size: 14,
+      ),
+    );
   }
 
   void moveBy(double deltaX) {
     if (over) return;
-    playerX = (playerX + deltaX).clamp(shipHalfW + 4, arenaWidth - shipHalfW - 4);
+    playerX = (playerX + deltaX).clamp(
+      _playerMargin,
+      arenaWidth - _playerMargin,
+    );
   }
 
   void moveTo(double x) {
     if (over) return;
-    playerX = x.clamp(shipHalfW + 4, arenaWidth - shipHalfW - 4);
+    playerX = x.clamp(_playerMargin, arenaWidth - _playerMargin);
   }
 
   bool tryFire() {
-    if (over || _fireCooldown > 0) return false;
+    if (over || _fireCooldown > 0 || bossIntro > 0) return false;
+    muzzle = .09;
     final currentWeapon = weaponTimer > 0 ? weapon : SpaceWeapon.normal;
     final overdrive = weaponTimer > 0 && weaponLevel >= 2;
     _fireCooldown = switch (currentWeapon) {
@@ -515,19 +746,25 @@ class SpaceInvadersGame {
     ];
 
     for (final origin in origins) {
+      // The partner aims slightly inwards: at the height of the formation her
+      // shots land as close to the lead's as before the ships were spaced out.
+      final aim = origin.main ? 0.0 : -_partnerOffset.sign * .085;
       final shotColor = origin.main
-          ? (leadCat == SpaceCat.maru ? 0xffffe67d : 0xffffa6da)
-          : (partnerCat == SpaceCat.maru ? 0xffffe67d : 0xffffa6da);
+          ? (leadCat == SpaceCat.maru ? 0xff7deaff : 0xffff8fd2)
+          : (partnerCat == SpaceCat.maru ? 0xff7deaff : 0xffff8fd2);
       switch (currentWeapon) {
         case SpaceWeapon.normal:
           bullets.add(
             SpaceBullet(
               x: origin.x,
               y: playerY - 18,
-              vx: 0,
+              vx: aim * 385,
               vy: -385,
               fromPlayer: true,
               colorHex: shotColor,
+              style: (origin.main ? leadCat : partnerCat) == SpaceCat.maru
+                  ? SpaceShot.paw
+                  : SpaceShot.heart,
             ),
           );
         case SpaceWeapon.rapid:
@@ -537,10 +774,11 @@ class SpaceInvadersGame {
               SpaceBullet(
                 x: origin.x + dx,
                 y: playerY - 16,
-                vx: 0,
+                vx: aim * 435,
                 vy: -435,
                 fromPlayer: true,
                 colorHex: 0xff8df7ff,
+                style: SpaceShot.claw,
               ),
             );
           }
@@ -553,10 +791,11 @@ class SpaceInvadersGame {
               SpaceBullet(
                 x: origin.x,
                 y: playerY - 18,
-                vx: vx,
+                vx: vx + aim * 375,
                 vy: -375,
                 fromPlayer: true,
                 colorHex: 0xffffcf70,
+                style: SpaceShot.feather,
               ),
             );
           }
@@ -565,12 +804,13 @@ class SpaceInvadersGame {
             SpaceBullet(
               x: origin.x,
               y: playerY - 22,
-              vx: 0,
+              vx: aim * 555,
               vy: -555,
               fromPlayer: true,
               piercing: true,
               damage: overdrive ? 3 : 2,
-              colorHex: 0xff70ffcf,
+              colorHex: 0xffff5a6e,
+              style: SpaceShot.laser,
             ),
           );
       }
@@ -582,6 +822,7 @@ class SpaceInvadersGame {
   }
 
   void applyPower(SpacePowerType type) {
+    joy = 1.6;
     switch (type) {
       case SpacePowerType.duo:
         duoTimer = math.min(20.0, math.max(duoTimer, 0) + 12.0);
@@ -655,15 +896,11 @@ class SpaceInvadersGame {
     pendingEvents.add(SpaceEvent.power);
   }
 
-  void step(
-    double dt, {
-    double moveInput = 0,
-    bool firing = false,
-  }) {
+  void step(double dt, {double moveInput = 0, bool firing = false}) {
     if (over || victory) return;
     final clampedDt = dt.clamp(0.0, 0.05);
     time += clampedDt;
-    if (_fireCooldown > 0) _fireCooldown = math.max(0, _fireCooldown - clampedDt);
+    _fireCooldown = math.max(0, _fireCooldown - clampedDt);
     if (_invulnerable > 0) {
       _invulnerable = math.max(0, _invulnerable - clampedDt);
     }
@@ -686,7 +923,37 @@ class SpaceInvadersGame {
       tryFire();
     }
 
-    _updateEnemies(clampedDt);
+    // The partner crosses over to the side with room, instead of jumping.
+    final side = playerX > arenaWidth * .62 ? -partnerGap : partnerGap;
+    _partnerOffset +=
+        (side - _partnerOffset) * math.min(1, clampedDt * 12).toDouble();
+
+    lean +=
+        ((playerX - _lastX) / (clampedDt * 230 + .001) - lean).clamp(-1, 1) *
+        math.min(1, clampedDt * 10);
+    lean = lean.clamp(-1.0, 1.0);
+    _lastX = playerX;
+    muzzle = math.max(0, muzzle - clampedDt);
+    joy = math.max(0, joy - clampedDt);
+    hurtFlash = math.max(0, hurtFlash - clampedDt);
+    for (final block in bunkers) {
+      block.flash = math.max(0, block.flash - clampedDt);
+    }
+    shake = math.max(0, shake - clampedDt * 2.4);
+    pawTimer = math.max(0, pawTimer - clampedDt);
+    if (_comboTimer > 0) {
+      _comboTimer = math.max(0, _comboTimer - clampedDt);
+      if (_comboTimer == 0) combo = 0;
+    }
+    if (bossIntro > 0) {
+      _updateBossIntro(clampedDt);
+    } else if (enterTimer > 0) {
+      enterTimer = math.max(0, enterTimer - clampedDt);
+    } else {
+      _updateEnemies(clampedDt);
+    }
+    _updateBeam(clampedDt);
+    _updateBossFall(clampedDt);
     _updateBullets(clampedDt);
     _updateDrops(clampedDt);
     _updateCoinDrops(clampedDt);
@@ -697,7 +964,7 @@ class SpaceInvadersGame {
     );
     if (celebrationTimer > 0) {
       _updateCelebration(clampedDt);
-    } else if (!mainThreatAlive && !over) {
+    } else if (!mainThreatAlive && !over && bossFall == null) {
       if (waveInLevel < 3) {
         score += 100 * level;
         pendingEvents.add(SpaceEvent.waveClear);
@@ -720,8 +987,9 @@ class SpaceInvadersGame {
     celebrationTimer = celebrationSeconds;
     wave++; // The last boss counts as a cleared wave even if the run ends here.
     enemies.clear();
+    bossIntro = beamWarn = beamOn = 0;
     bullets.removeWhere((b) => !b.fromPlayer);
-    waveBannerText = '¡GALAXIA A SALVO!';
+    waveBannerText = '¡Galaxia a salvo!';
     waveBannerTimer = celebrationSeconds;
   }
 
@@ -790,7 +1058,13 @@ class SpaceInvadersGame {
 
       if (e.kind == SpaceEnemyKind.diver) {
         e.y += (58 + level * 6) * dt;
-        e.x = (e.x + math.sin(e.age * 4.5) * 95 * dt).clamp(18.0, arenaWidth - 18.0);
+        // Swings around its own column, mirrored with its neighbor. It used to
+        // swing only to the right and piled everyone up on that side.
+        final swing = (e.baseX ~/ 42).isEven ? 95 : -95;
+        e.x = (e.x + math.cos(e.age * 4.5) * swing * dt).clamp(
+          18.0,
+          arenaWidth - 18.0,
+        );
         if (_invulnerable <= 0 &&
             (e.x - playerX).abs() <= 20 &&
             (e.y - playerY).abs() <= 18) {
@@ -800,7 +1074,9 @@ class SpaceInvadersGame {
         }
         if (e.y > arenaHeight + 20) {
           e.y = 44;
-          e.x = (e.baseX > 20 ? e.baseX : _rng.nextDouble() * (arenaWidth - 60) + 30);
+          e.x = (e.baseX > 20
+              ? e.baseX
+              : _rng.nextDouble() * (arenaWidth - 60) + 30);
         }
       } else if (e.kind == SpaceEnemyKind.meteor) {
         e.x += e.vx * dt;
@@ -823,7 +1099,12 @@ class SpaceInvadersGame {
 
     // Standard enemy & bomber firing.
     final shooters = enemies
-        .where((e) => e.kind != SpaceEnemyKind.ufo && e.kind != SpaceEnemyKind.meteor && !e.isBoss)
+        .where(
+          (e) =>
+              e.kind != SpaceEnemyKind.ufo &&
+              e.kind != SpaceEnemyKind.meteor &&
+              !e.isBoss,
+        )
         .toList();
     if (shooters.isNotEmpty) {
       _enemyFireCooldown -= dt;
@@ -839,7 +1120,8 @@ class SpaceInvadersGame {
                 vy: 155.0 + level * 10.0,
                 fromPlayer: false,
                 radius: 5.5,
-                colorHex: 0xffa6d8ff,
+                colorHex: 0xffd9c7e8,
+                style: SpaceShot.dust,
               ),
             );
           }
@@ -851,14 +1133,22 @@ class SpaceInvadersGame {
               vx: 0,
               vy: 165.0 + level * 12.0,
               fromPlayer: false,
-              colorHex: shooter.kind == SpaceEnemyKind.alienCat ||
+              style: switch (shooter.kind) {
+                SpaceEnemyKind.alienCat ||
+                SpaceEnemyKind.shielded => SpaceShot.slime,
+                SpaceEnemyKind.fish => SpaceShot.bubble,
+                _ => SpaceShot.yarn,
+              },
+              colorHex:
+                  shooter.kind == SpaceEnemyKind.alienCat ||
                       shooter.kind == SpaceEnemyKind.shielded
                   ? 0xff8df77a
                   : 0xffff7a9a,
             ),
           );
         }
-        _enemyFireCooldown = math.max(0.36, 1.18 - level * 0.08) + _rng.nextDouble() * 0.42;
+        _enemyFireCooldown =
+            math.max(0.36, 1.18 - level * 0.08) + _rng.nextDouble() * 0.42;
       }
     }
 
@@ -913,7 +1203,21 @@ class SpaceInvadersGame {
   }
 
   void _updateBoss(SpaceEnemy boss, double dt) {
+    if (bossRage > 0) {
+      bossRage = math.max(0, bossRage - dt);
+      shake = math.max(shake, .35);
+      return;
+    }
+    if (beamWarn > 0 || beamOn > 0) return; // Holds still while it aims.
     final enraged = boss.hp <= boss.maxHp * 0.5;
+    if (enraged) {
+      _bossSpecialTimer -= dt;
+      if (_bossSpecialTimer <= 0 && !over) {
+        _bossSpecialTimer = 6.5;
+        boss.bossFireTimer = math.max(boss.bossFireTimer, 1.2);
+        _bossSpecial(boss);
+      }
+    }
     final speedMul = enraged ? 1.45 : 1.0;
     boss.x += boss.vx * speedMul * dt;
     if (boss.x <= 48) {
@@ -939,6 +1243,7 @@ class SpaceInvadersGame {
                 fromPlayer: false,
                 radius: 5.5,
                 colorHex: 0xffff9fe5,
+                style: SpaceShot.yarn,
               ),
             );
           }
@@ -955,12 +1260,14 @@ class SpaceInvadersGame {
                 fromPlayer: false,
                 radius: 5.2,
                 colorHex: 0xffffa95c,
+                style: SpaceShot.bubble,
               ),
             );
           }
           boss.bossFireTimer = enraged ? 0.85 : 1.15;
         case SpaceEnemyKind.alienMothership:
-          for (final vx in enraged ? [-110.0, -45.0, 45.0, 110.0] : [-65.0, 0.0, 65.0]) {
+          for (final vx
+              in enraged ? [-110.0, -45.0, 45.0, 110.0] : [-65.0, 0.0, 65.0]) {
             bullets.add(
               SpaceBullet(
                 x: boss.x,
@@ -970,6 +1277,7 @@ class SpaceInvadersGame {
                 fromPlayer: false,
                 radius: 5.5,
                 colorHex: 0xff8df77a,
+                style: SpaceShot.slime,
               ),
             );
           }
@@ -984,7 +1292,8 @@ class SpaceInvadersGame {
                 vy: 185,
                 fromPlayer: false,
                 radius: 5.4,
-                colorHex: 0xff8fe6ff,
+                colorHex: 0xffe3dcff,
+                style: SpaceShot.snow,
               ),
             );
           }
@@ -1001,7 +1310,8 @@ class SpaceInvadersGame {
                 vy: 205,
                 fromPlayer: false,
                 radius: 5.6,
-                colorHex: 0xffff79d1,
+                colorHex: 0xffd65bff,
+                style: SpaceShot.crown,
               ),
             );
           }
@@ -1011,7 +1321,9 @@ class SpaceInvadersGame {
 
     // Boss periodically calls 2 escorts if few helpers remain.
     boss.bossSummonTimer -= dt;
-    final helperCount = enemies.where((e) => !e.isBoss && e.kind != SpaceEnemyKind.ufo).length;
+    final helperCount = enemies
+        .where((e) => !e.isBoss && e.kind != SpaceEnemyKind.ufo)
+        .length;
     if (boss.bossSummonTimer <= 0 && helperCount < 3) {
       final minionKind = switch (boss.kind) {
         SpaceEnemyKind.megaYarn => SpaceEnemyKind.miniYarn,
@@ -1038,12 +1350,129 @@ class SpaceInvadersGame {
     }
   }
 
+  /// Only an angry boss uses these, and each one leaves a way out.
+  void _bossSpecial(SpaceEnemy boss) {
+    void shoot(
+      double x,
+      double y,
+      double vx,
+      double vy,
+      SpaceShot style,
+      int c,
+    ) {
+      bullets.add(
+        SpaceBullet(
+          x: x,
+          y: y,
+          vx: vx,
+          vy: vy,
+          fromPlayer: false,
+          radius: 5.5,
+          colorHex: c,
+          style: style,
+        ),
+      );
+    }
+
+    switch (boss.kind) {
+      case SpaceEnemyKind.megaYarn: // A fan of loose yarn.
+        for (var i = 0; i < 9; i++) {
+          final a = math.pi * (.14 + .72 * i / 8);
+          shoot(
+            boss.x,
+            boss.y + 10,
+            math.cos(a) * 150,
+            math.sin(a) * 150,
+            SpaceShot.yarn,
+            0xffff9fe5,
+          );
+        }
+      case SpaceEnemyKind.cyberFish: // Three bubbles, one after another.
+        for (var i = 0; i < 3; i++) {
+          shoot(
+            boss.x - 24 + i * 24,
+            boss.y + 20 - i * 34,
+            (playerX - boss.x) * .5,
+            170,
+            SpaceShot.bubble,
+            0xffffa95c,
+          );
+        }
+      case SpaceEnemyKind.alienMothership:
+        beamX = playerX;
+        beamWarn = 1.1;
+      case SpaceEnemyKind.churuMech: // Snow over the arena, with gaps.
+        final gap = _rng.nextInt(5);
+        for (var i = 0; i < 6; i++) {
+          if (i == gap || i == gap + 1) continue;
+          shoot(
+            30 + i * 60,
+            -8 - (i.isEven ? 0 : 40),
+            0,
+            135,
+            SpaceShot.snow,
+            0xffe3dcff,
+          );
+        }
+      default: // A royal wall with a door.
+        final gap = 1 + _rng.nextInt(6);
+        for (var i = 0; i < 9; i++) {
+          if ((i - gap).abs() <= 1) continue;
+          shoot(20 + i * 40, boss.y, 0, 150, SpaceShot.crown, 0xffd65bff);
+        }
+    }
+    _ring(boss.x, boss.y, 70, 0xffff638b);
+  }
+
+  void _updateBeam(double dt) {
+    if (beamWarn > 0) {
+      beamWarn = math.max(0, beamWarn - dt);
+      if (beamWarn == 0) beamOn = .8;
+    } else if (beamOn > 0) {
+      beamOn = math.max(0, beamOn - dt);
+      if (_invulnerable <= 0 && (playerX - beamX).abs() < 24) _damagePlayer();
+    }
+  }
+
+  void _updateBossFall(double dt) {
+    final fall = bossFall;
+    if (fall == null) return;
+    fall
+      ..timer -= dt
+      ..y += 26 * dt
+      .._nextBlast -= dt;
+    shake = math.max(shake, .3);
+    if (fall._nextBlast <= 0) {
+      fall._nextBlast = .16;
+      final x = fall.x + (_rng.nextDouble() - .5) * 76;
+      final y = fall.y + (_rng.nextDouble() - .5) * 50;
+      const colors = [0xffffe28a, 0xffff9de2, 0xff8df7ff];
+      _ring(x, y, 34, colors[_rng.nextInt(3)]);
+      _burst(x, y, colors[_rng.nextInt(3)], 7, SpaceSpark.star);
+    }
+    if (fall.timer <= 0) {
+      _ring(fall.x, fall.y, 260, 0xffffffff, life: .7);
+      _burst(fall.x, fall.y, 0xffffe28a, 26, SpaceSpark.paw);
+      shake = 1;
+      bossFall = null;
+    }
+  }
+
+  void _ring(double x, double y, double reach, int color, {double life = .5}) =>
+      rings.add(
+        SpaceRing(x: x, y: y, reach: reach, colorHex: color, maxLife: life),
+      );
+
   void _updateBullets(double dt) {
     final removedBullets = <SpaceBullet>{};
     for (final b in bullets) {
+      b.age += dt;
       b.x += b.vx * dt;
       b.y += b.vy * dt;
-      if (b.y < -16 || b.y > arenaHeight + 16 || b.x < -16 || b.x > arenaWidth + 16) {
+      if (b.y < fadeOutY ||
+          b.y > arenaHeight + 16 ||
+          b.x < -16 ||
+          b.x > arenaWidth + 16) {
         removedBullets.add(b);
         continue;
       }
@@ -1055,8 +1484,13 @@ class SpaceInvadersGame {
         if (block.hp <= 0) continue;
         if ((b.x - block.x).abs() <= block.width / 2 + b.radius &&
             (b.y - block.y).abs() <= block.height / 2 + b.radius) {
-          block.hp--;
-          _spawnSparks(b.x, b.y, 0xffd7c19e, count: 4);
+          block
+            ..hp -= 1
+            ..flash = .18;
+          _spawnSparks(b.x, b.y, 0xff7deaff, count: 3);
+          if (block.hp == 0) {
+            _burst(block.x, block.y, 0xff7deaff, 5, SpaceSpark.scrap);
+          }
           hitBunker = true;
           break;
         }
@@ -1067,36 +1501,14 @@ class SpaceInvadersGame {
       }
 
       if (b.fromPlayer) {
+        if (bossIntro > 0 || enterTimer > 0) continue;
         for (final e in enemies.toList()) {
           if (b.hitEnemies.contains(e)) continue;
           if ((b.x - e.x).abs() <= e.width / 2 + b.radius &&
               (b.y - e.y).abs() <= e.height / 2 + b.radius) {
             b.hitEnemies.add(e);
-            e.hp -= b.damage;
-            e.flash = 0.14;
             if (!b.piercing) removedBullets.add(b);
-
-            if (e.isBoss && e.hp > 0) {
-              while (e.nextRewardFraction > 0 &&
-                  e.hp / e.maxHp <= e.nextRewardFraction) {
-                e.nextRewardFraction -= 0.25;
-                coinDrops.add(
-                  SpaceCoinDrop(
-                    x: e.x + (_rng.nextDouble() - 0.5) * 40,
-                    y: e.y + 18,
-                    vx: (_rng.nextDouble() - 0.5) * 35,
-                    value: 5,
-                  ),
-                );
-              }
-            }
-
-            if (e.hp <= 0) {
-              _defeatEnemy(e);
-            } else {
-              _spawnSparks(b.x, b.y, 0xffffffff, count: 4);
-              pendingEvents.add(SpaceEvent.hit);
-            }
+            _hurtEnemy(e, b.damage, hitX: b.x, hitY: b.y);
             if (!b.piercing) break;
           }
         }
@@ -1110,36 +1522,125 @@ class SpaceInvadersGame {
         }
       }
     }
-    bullets.removeWhere(removedBullets.contains);
+    // A beaten boss takes its shots along.
+    bullets.removeWhere(
+      (b) => removedBullets.contains(b) || (bossFall != null && !b.fromPlayer),
+    );
+  }
+
+  void _hurtEnemy(SpaceEnemy e, int damage, {double? hitX, double? hitY}) {
+    if (!enemies.contains(e)) return;
+    final before = e.hp;
+    e.hp -= damage;
+    e.flash = 0.14;
+    if (e.isBoss) _addCharge(damage * .007);
+    if (e.isBoss && e.hp > 0) {
+      while (e.nextRewardFraction > 0 &&
+          e.hp / e.maxHp <= e.nextRewardFraction) {
+        e.nextRewardFraction -= 0.25;
+        coinDrops.add(
+          SpaceCoinDrop(
+            x: e.x + (_rng.nextDouble() - 0.5) * 40,
+            y: e.y + 18,
+            vx: (_rng.nextDouble() - 0.5) * 35,
+            value: 5,
+          ),
+        );
+      }
+      final half = e.maxHp * .5;
+      if (before > half && e.hp <= half) {
+        bossRage = bossRageSeconds;
+        _bossSpecialTimer = 1.6;
+        _ring(e.x, e.y, 190, 0xffff5874, life: .8);
+        pendingEvents.add(SpaceEvent.bossRage);
+      }
+    }
+    if (e.hp <= 0) {
+      _defeatEnemy(e);
+    } else {
+      _burst(hitX ?? e.x, hitY ?? e.y, 0xffffffff, 3, SpaceSpark.star);
+      pendingEvents.add(SpaceEvent.hit);
+    }
+  }
+
+  /// Points never pile up: each one looks for a free spot above the others and
+  /// the oldest leave when there are too many.
+  void _pointsPopup(double x, double y, String text, bool special) {
+    final small = popups.where((p) => p.size == 11).toList();
+    if (small.length >= 5) popups.remove(small.first);
+    var at = y;
+    for (var tries = 0; tries < 4; tries++) {
+      final clash = popups.any(
+        (p) => (p.x - x).abs() < 28 && (p.y - at).abs() < 13,
+      );
+      if (!clash) break;
+      at -= 13;
+    }
+    popups.add(
+      SpacePopup(
+        x: x,
+        y: at,
+        text: text,
+        colorHex: special ? 0xffffef96 : 0xffffffff,
+        life: .6,
+        size: special ? 16 : 11,
+      ),
+    );
+  }
+
+  /// What is left behind matches what was hit: yarn bits, crumbs, leaves...
+  static int _scrapColor(SpaceEnemyKind kind) => switch (kind) {
+    SpaceEnemyKind.yarn || SpaceEnemyKind.megaYarn => 0xffc79bff,
+    SpaceEnemyKind.miniYarn => 0xffffa8dd,
+    SpaceEnemyKind.fish || SpaceEnemyKind.cyberFish => 0xffffa364,
+    SpaceEnemyKind.alienCat || SpaceEnemyKind.alienMothership => 0xff9ef77b,
+    SpaceEnemyKind.splitter => 0xffffd766,
+    SpaceEnemyKind.diver => 0xffff7f94,
+    SpaceEnemyKind.shielded => 0xff8fdc6a,
+    SpaceEnemyKind.bomber => 0xffd9b3ff,
+    SpaceEnemyKind.meteor => 0xffdba56a,
+    _ => 0xffffe28a,
+  };
+
+  void _countCombo(SpaceEnemy e) {
+    combo++;
+    _comboTimer = 1.7;
+    _addCharge(.028 + math.min(combo, 10) * .002);
+    final cheer = switch (combo) {
+      5 => '¡Purrfecto!',
+      10 => '¡Miauravilloso!',
+      20 => '¡Gatástrofe!',
+      _ => combo > 20 && combo % 10 == 0 ? '¡Leyenda felina!' : null,
+    };
+    if (cheer == null) return;
+    joy = 1.6;
+    // One cheer at a time: a paw strike can reach several at once.
+    popups.removeWhere((p) => p.size == 20);
+    popups.add(
+      SpacePopup(
+        x: arenaWidth / 2,
+        y: 44,
+        text: '$cheer ×$combo',
+        colorHex: 0xffffe28a,
+        life: 1.3,
+        size: 20,
+      ),
+    );
   }
 
   void _defeatEnemy(SpaceEnemy e) {
     enemies.remove(e);
     _kills++;
+    _countCombo(e);
+    _ring(e.x, e.y, e.isBoss ? 120 : 24, _scrapColor(e.kind), life: .35);
     score += e.points;
     pendingEvents.add(e.isBoss ? SpaceEvent.bossDown : SpaceEvent.enemyDown);
 
-    _spawnSparks(
-      e.x,
-      e.y,
-      e.isBoss
-          ? 0xffffe580
-          : e.kind == SpaceEnemyKind.ufo
-          ? 0xffffdf76
-          : e.kind == SpaceEnemyKind.alienCat
-          ? 0xff9ef77b
-          : 0xffff91c8,
-      count: e.isBoss ? 26 : (e.kind == SpaceEnemyKind.ufo ? 14 : 8),
-    );
-    popups.add(
-      SpacePopup(
-        x: e.x,
-        y: e.y - 6,
-        text: '+${e.points}',
-        colorHex: e.isBoss || e.kind == SpaceEnemyKind.ufo ? 0xffffef96 : 0xffffffff,
-        life: 0.85,
-      ),
-    );
+    final scrap = _scrapColor(e.kind);
+    _burst(e.x, e.y, scrap, e.isBoss ? 20 : 6, SpaceSpark.scrap);
+    _burst(e.x, e.y, scrap, e.isBoss ? 10 : 3, SpaceSpark.star);
+    final special = e.isBoss || e.kind == SpaceEnemyKind.ufo;
+    _pointsPopup(e.x, e.y - 6, '+${e.points}', special);
 
     if (e.kind == SpaceEnemyKind.splitter) {
       for (final off in [-16.0, 16.0]) {
@@ -1158,6 +1659,10 @@ class SpaceInvadersGame {
     }
 
     if (e.isBoss) {
+      bossFall = SpaceBossFall(kind: e.kind, x: e.x, y: e.y);
+      bossRage = beamWarn = beamOn = 0;
+      // The prize is earned here; the explosion must not put it at risk.
+      if (level == spaceLevels.length) campaignCompleted = true;
       for (var i = 0; i < 8; i++) {
         coinDrops.add(
           SpaceCoinDrop(
@@ -1195,7 +1700,9 @@ class SpaceInvadersGame {
             x: e.x + (i - (count - 1) / 2) * 14,
             y: e.y + 4,
             vx: (_rng.nextDouble() - 0.5) * 24,
-            value: e.kind == SpaceEnemyKind.shielded || e.kind == SpaceEnemyKind.ufo
+            value:
+                e.kind == SpaceEnemyKind.shielded ||
+                    e.kind == SpaceEnemyKind.ufo
                 ? 5
                 : 3,
           ),
@@ -1221,6 +1728,10 @@ class SpaceInvadersGame {
       return;
     }
     lives = math.max(0, lives - 1);
+    shake = 1;
+    hurtFlash = hurtSeconds;
+    combo = 0;
+    _ring(playerX, playerY, 60, 0xffff788a);
     _invulnerable = 1.5;
     _spawnSparks(playerX, playerY, 0xffff788a, count: 12);
     pendingEvents.add(SpaceEvent.hurt);
@@ -1237,7 +1748,7 @@ class SpaceInvadersGame {
           (d.x - playerX).abs() <= 24 && (d.y - playerY).abs() <= 20;
       final caughtPartner =
           duoActive &&
-          (d.x - partnerX).abs() <= 22 &&
+          (d.x - partnerX).abs() <= _partnerReach &&
           (d.y - playerY).abs() <= 20;
       if (caughtMain || caughtPartner) {
         applyPower(d.type);
@@ -1273,7 +1784,7 @@ class SpaceInvadersGame {
           (c.x - playerX).abs() <= 24 && (c.y - playerY).abs() <= 20;
       final caughtPartner =
           duoActive &&
-          (c.x - partnerX).abs() <= 22 &&
+          (c.x - partnerX).abs() <= _partnerReach &&
           (c.y - playerY).abs() <= 20;
       if (caughtMain || caughtPartner) {
         coinsCollected += c.value;
@@ -1281,9 +1792,9 @@ class SpaceInvadersGame {
           SpacePopup(
             x: c.x,
             y: c.y - 14,
-            text: '+${c.value}🪙',
-            colorHex: 0xffffe566,
-            life: 0.7,
+            text: '+${c.value}',
+            colorHex: 0xffffd34d,
+            life: 0.6,
           ),
         );
         _spawnSparks(c.x, c.y, 0xffffe566, count: 6);
@@ -1301,6 +1812,10 @@ class SpaceInvadersGame {
       p.life -= dt;
     }
     particles.removeWhere((p) => p.life <= 0);
+    for (final ring in rings) {
+      ring.life -= dt;
+    }
+    rings.removeWhere((ring) => ring.life <= 0);
     for (final pop in popups) {
       pop.y -= 24 * dt;
       pop.life -= dt;
@@ -1308,7 +1823,32 @@ class SpaceInvadersGame {
     popups.removeWhere((p) => p.life <= 0);
   }
 
+  void _burst(double x, double y, int color, int count, SpaceSpark shape) {
+    // Many things may burst at once; old bits give way to new ones.
+    if (particles.length > 160) particles.removeRange(0, 40);
+    for (var i = 0; i < count; i++) {
+      final angle = _rng.nextDouble() * math.pi * 2;
+      final speed = 50 + _rng.nextDouble() * 120;
+      final life = .45 + _rng.nextDouble() * .35;
+      particles.add(
+        SpaceParticle(
+          x: x,
+          y: y,
+          vx: math.cos(angle) * speed,
+          vy: math.sin(angle) * speed,
+          life: life,
+          maxLife: life,
+          colorHex: color,
+          size: 3 + _rng.nextDouble() * 3,
+          shape: shape,
+          spin: (_rng.nextDouble() - .5) * 14,
+        ),
+      );
+    }
+  }
+
   void _spawnSparks(double x, double y, int colorHex, {int count = 6}) {
+    if (particles.length >= 160) return;
     for (var i = 0; i < count; i++) {
       final angle = _rng.nextDouble() * math.pi * 2;
       final speed = 40 + _rng.nextDouble() * 90;

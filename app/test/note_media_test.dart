@@ -9,7 +9,7 @@ void main() {
       final source = StreamController<NoteRows>();
       final old = Completer<NoteRows>(), recent = Completer<NoteRows>();
       final seen = <NoteRows>[];
-      final sub = latestNoteMedia(source.stream, (rows, isCurrent) {
+      final sub = latestNoteMedia(source.stream, (rows, isCurrent, _) {
         final first = rows.single['scale'] == 1;
         return (first ? old.future : recent.future).then((value) {
           expect(isCurrent(), !first);
@@ -53,7 +53,7 @@ void main() {
       final seen = <NoteRows>[];
       final sub = latestNoteMedia(
         source.stream,
-        (_, isCurrent) => download.future.then((value) {
+        (_, isCurrent, _) => download.future.then((value) {
           expect(isCurrent(), isFalse);
           return value;
         }),

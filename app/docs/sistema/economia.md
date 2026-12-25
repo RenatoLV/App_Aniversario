@@ -14,7 +14,7 @@ Hay dos monedas, ambas sin valor real y calculadas en el dispositivo. La app no 
 | Candy Churu Cat | 5 por premio de explosión y 100 al ganar |
 | Ascenso Maruzon y Miau Invaders | las recogidas; Miau Invaders suma además 25 por oleada y 60 por jefe; completar la campaña paga 1.000 la primera vez (logro `space:campaign`) y 150 las siguientes |
 | Fútbol | 40 por gol; 20 y luego 10 si repites la zona del tiro anterior (`FootballGame.goalPay`). El arquero recuerda tus últimos 16 tiros mientras la app está abierta (`GameStore.footballKeeperMemory`, no se guarda) |
-| Bomber Miau | 5 por moneda y 150 al ganar |
+| Bomber Miau | 5 por moneda y 150 al ganar, con un solo registro por partida |
 | Marus vs Zombies | 2 por zombie, 100 la primera victoria del nivel, 25 las repetidas, más premio por mundo |
 | Logros | 300 a 2.000, en `GameStore.achievementRewards` |
 

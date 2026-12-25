@@ -1,10 +1,14 @@
 # La casita de Maru y Lady
 
-Toca dos veces la casita de Inicio para entrar. También funciona sobre un gato.
-El selector superior cambia entre Maru y Lady; cada uno tiene sus propios cuidados
-y su conjunto de ropa y dormitorio. Los cuatro botones de habitación permanecen
-visibles al desplazarse. Cocina, baño y armario tienen un escenario más amplio,
+> Ficha técnica de la decoración compartida y mapa de archivos en [docs/sistema/casita.md](docs/sistema/casita.md).
+
+Toca dos veces la casita de Inicio (o un gato) para entrar, o usa el botón de la brocha para abrir directo el modo **Decorar**.
+El selector superior cambia entre Maru y Lady; cada uno tiene sus propios cuidados,
+su conjunto de ropa y su dormitorio. Las cinco pestañas (**Sala**, **Comida**, **Baño**, **Ropa** y **Dormitorio**) permanecen
+visibles al desplazarse y comparten la luz del día y la decoración elegida. Cocina, baño y armario tienen un escenario más amplio,
 muebles propios y fondos separados de las animaciones del gato.
+
+- **Decorar (`house_decor*.dart`):** entra desde la brocha en Inicio o con «Decorar» en cualquier cuarto para cambiar colores, ventana, pared, cojín, rincón y alfombra (según lo disponible en cada sala). Los cambios se ven y se guardan al instante en `catCare.house`. La puerta al patio no se quita y adopta la paleta de la sala.
 
 - **Comida:** abre el refri y elige entre diez alimentos. La puerta se abre con
   animación y muestra sus estantes. Desliza la fila de alimentos; mantén uno
@@ -65,7 +69,7 @@ cuerpo; añadir ropa a una ranura incompatible se ignora al cargar los datos.
 ## Verificación
 
 `test/cat_care_test.dart` comprueba guardado, migración, respaldo y separación entre
-gatos, incluyendo dormitorios y pósteres. `test/cat_bedroom_test.dart` comprueba
+gatos, incluyendo dormitorios y pósteres. `test/house_decor_test.dart` prueba la decoración de los cuartos, incluyendo 320 × 640 con texto al 200 %. `test/cat_bedroom_test.dart` comprueba
 personalización a 320 píxeles y las transiciones de refri y ropa.
 `test/cat_care_screen_test.dart` prueba doble toque, botones, arrastre de comida,
 baño con el dedo y una pantalla de 320 píxeles. `test/cat_clothing_test.dart` verifica

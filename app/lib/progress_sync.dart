@@ -112,7 +112,16 @@ class ProgressSync extends ChangeNotifier {
   String? _user;
   bool _busy = false;
   bool _remoteChanged = true;
+
+  /// Última revisión ya leída o escrita aquí: su eco no obliga a releerla.
+  int? _seenRevision;
+  DateTime? _lastUpload;
+  DateTime? _scoresRetryAt;
+  Future<void>? _starting;
   bool _stopping = false;
+
+  /// Jugando, el guardado cambia a cada momento; se sube agrupado.
+  static const uploadInterval = Duration(minutes: 1);
   bool allowRestore = true;
   Completer<void>? _idle;
   String status = 'Guardado en este dispositivo';
@@ -172,14 +181,25 @@ class ProgressSync extends ChangeNotifier {
     await prefs.setString('firebase.owner', uid);
   }
 
-  Future<void> start() async {
+  Future<void> start() =>
+      _starting ??= _start().whenComplete(() => _starting = null);
+
+  Future<void> _start() async {
     final uid = Backend.uid;
     if (uid == null || _user == uid) return;
+    _timer?.cancel();
+    await _subscription?.cancel();
     await prepareLocalAccount(uid);
+    if (Backend.uid != uid) return;
     _user = uid;
     _stopping = false;
+    _remoteChanged = true;
+    _seenRevision = null;
+    _lastUpload = null;
+    _scoresRetryAt = null;
     _subscription = _ref.snapshots().listen(
-      (_) {
+      (doc) {
+        if ((doc.data()?['revision'] ?? 0) == _seenRevision) return;
         _remoteChanged = true;
         sync();
       },
@@ -188,8 +208,18 @@ class ProgressSync extends ChangeNotifier {
         notifyListeners();
       },
     );
-    _timer = Timer.periodic(const Duration(seconds: 8), (_) => sync());
+    _timer = Timer.periodic(const Duration(seconds: 8), (_) => _tick());
     unawaited(sync());
+  }
+
+  void _tick() {
+    final last = _lastUpload;
+    if (!_remoteChanged &&
+        last != null &&
+        DateTime.now().difference(last) < uploadInterval) {
+      return;
+    }
+    sync();
   }
 
   Future<bool> sync() async {
@@ -203,10 +233,17 @@ class ProgressSync extends ChangeNotifier {
     try {
       final local = snapshot();
       final base = prefs.getString('firebase.base.$user');
-      try {
-        await _syncScores();
-      } catch (_) {
+      final retryAt = _scoresRetryAt;
+      if (retryAt != null && DateTime.now().isBefore(retryAt)) {
         scoresPending = true;
+      } else {
+        try {
+          await _syncScores();
+          _scoresRetryAt = null;
+        } catch (_) {
+          scoresPending = true;
+          _scoresRetryAt = DateTime.now().add(uploadInterval);
+        }
       }
       if (!_currentAccount(user)) return false;
       if (_review?.localPayload == local && !_remoteChanged) return false;
@@ -226,6 +263,7 @@ class ProgressSync extends ChangeNotifier {
         _remoteChanged = true;
         return false;
       }
+      _seenRevision = remote?['revision'] as int? ?? 0;
       final payload = remote?['payload'] as String?;
       switch (compareProgress(local, base, payload)) {
         case ProgressDecision.conflict:
@@ -304,6 +342,26 @@ class ProgressSync extends ChangeNotifier {
     if (utf8.encode(payload).length >= 850000) {
       throw StateError('Guardado demasiado grande');
     }
+    // El eco puede llegar antes de que termine la transacción.
+    _seenRevision = revision + 1;
+    try {
+      await _commit(ref, user, payload, revision);
+    } catch (_) {
+      _seenRevision = null;
+      rethrow;
+    }
+    _lastUpload = DateTime.now();
+    if (rememberBase && _currentAccount(user)) {
+      await _confirmed(prefs.setString('firebase.base.$user', payload));
+    }
+  }
+
+  Future<void> _commit(
+    DocumentReference<Map<String, dynamic>> ref,
+    String user,
+    String payload,
+    int revision,
+  ) async {
     await Backend.db.runTransaction(
       (tx) async {
         final current = (await tx.get(ref)).data();
@@ -320,9 +378,6 @@ class ProgressSync extends ChangeNotifier {
       timeout: const Duration(seconds: 12),
       maxAttempts: 3,
     );
-    if (rememberBase && _currentAccount(user)) {
-      await _confirmed(prefs.setString('firebase.base.$user', payload));
-    }
   }
 
   Future<void> _confirmed(Future<bool> write) async {

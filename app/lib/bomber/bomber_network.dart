@@ -16,10 +16,17 @@ class BomberNetwork {
   DatabaseReference get room =>
       FirebaseDatabase.instance.ref('bomberRooms/$id');
   Timer? timer;
-  bool writing = false, syncing = false, connected = false, closed = false;
-  int lastWrite = 0, lastSync = 0;
+  bool syncing = false, connected = false, closed = false;
+  int lastWrite = 0, lastSync = 0, inFlight = 0, rejected = 0;
+  int? rivalGoneAt;
   Offset? lastPosition, lastVelocity;
-  Future<void>? pendingMotion;
+
+  /// Round trip to Firebase in ms, averaged; 0 until the first answer.
+  final latency = ValueNotifier<int>(0);
+
+  /// One kept-alive connection: a new one costs two extra round trips.
+  static const _checking = 'Comprobando conexión…';
+  static final _http = http.Client();
   Future<void>? _closing;
   final pendingPowers = <String>{};
   static Future<Map<String, dynamic>> request(
@@ -29,7 +36,7 @@ class BomberNetwork {
   }) async {
     final token = await Backend.auth.currentUser?.getIdToken();
     if (token == null) throw Exception('Conecta Google para jugar en línea.');
-    final response = await http
+    final response = await _http
         .post(
           Backend.functionUrl('bomberMatch'),
           headers: {
@@ -77,58 +84,73 @@ class BomberNetwork {
           if (closed) return;
           final snapshot = await room.get();
           if (!closed) {
-            sim.receive(
-              objectMap(jsonDecode(jsonEncode(snapshot.value))),
-              resync: true,
-            );
+            sim.receive(objectMap(snapshot.value), resync: true);
           }
         } catch (_) {
           if (!closed) connection.value = 'No pudimos reconectar esta partida.';
         }
       }),
     );
-    subscriptions.add(
-      room.onValue.listen(
-        (event) {
-          if (!closed && event.snapshot.exists) {
-            sim.receive(
-              objectMap(jsonDecode(jsonEncode(event.snapshot.value))),
-            );
-          }
-        },
-        onError: (_) {
-          if (!closed) {
-            connection.value = 'Sin acceso a esta sala. Vuelve al menú.';
-          }
-        },
-      ),
-    );
-    timer = Timer.periodic(const Duration(milliseconds: 100), (_) => pump());
+    // Separate branches, so a step of the rival does not resend the arena.
+    for (final branch in ['members', 'state', 'motion', 'presence']) {
+      subscriptions.add(
+        room
+            .child(branch)
+            .onValue
+            .listen(
+              (event) {
+                if (closed || !event.snapshot.exists) return;
+                if (branch == 'presence') {
+                  _presence(objectMap(event.snapshot.value));
+                } else {
+                  sim.receive({branch: event.snapshot.value});
+                }
+              },
+              onError: (_) {
+                if (!closed) {
+                  connection.value = 'Sin acceso a esta sala. Vuelve al menú.';
+                }
+              },
+            ),
+      );
+    }
+    timer = Timer.periodic(const Duration(milliseconds: 40), (_) => pump());
   }
 
-  Future<void> sendMotion() {
-    if (writing) return pendingMotion ?? Future.value();
-    return pendingMotion = _writeMotion();
+  void _presence(Map<String, dynamic> presence) {
+    final rival = objectMap(presence[sim.rival]);
+    rivalGoneAt = rival['online'] == false
+        ? valueNum(rival['at']).toInt()
+        : null;
+    if (connected && !sim.finished) {
+      connection.value = rivalGoneAt == null
+          ? ''
+          : 'Tu rival perdió la conexión. Lo esperamos 10 segundos.';
+    }
   }
 
-  Future<void> _writeMotion() async {
+  /// Sends a turn or stop at once and a steady run every 100 ms. Writes do not
+  /// wait for each other: Firebase applies them in order.
+  Future<void> sendMotion() async {
     if (closed ||
         !connected ||
+        inFlight >= 6 ||
         (!sim.playing && sim.status != 'settling') ||
-        !sim.alive(sim.localId) ||
-        writing) {
+        !sim.alive(sim.localId)) {
       return;
     }
-    writing = true;
+    final p = sim.local,
+        velocity = sim.velocities[sim.localId] ?? Offset.zero,
+        now = DateTime.now().millisecondsSinceEpoch;
+    final turned =
+        lastVelocity == null || (velocity - lastVelocity!).distance > .2;
+    if (!turned && now - lastWrite < (lastPosition == p ? 1000 : 100)) return;
+    lastPosition = p;
+    lastVelocity = velocity;
+    lastWrite = now;
+    inFlight++;
+    final clock = Stopwatch()..start();
     try {
-      final p = sim.local,
-          velocity = sim.velocities[sim.localId] ?? Offset.zero;
-      final now = DateTime.now().millisecondsSinceEpoch;
-      if (lastPosition == p &&
-          lastVelocity == velocity &&
-          now - lastWrite < 1000) {
-        return;
-      }
       await room.child('motion/${sim.localId}').set({
         'x': p.dx,
         'y': p.dy,
@@ -139,69 +161,92 @@ class BomberNetwork {
         'vy': velocity.dy,
         'at': ServerValue.timestamp,
       });
-      lastPosition = p;
-      lastVelocity = velocity;
-      lastWrite = now;
-      if (!closed) connection.value = '';
+      rejected = 0;
+      if (closed) return;
+      final ms = clock.elapsedMilliseconds;
+      latency.value = latency.value == 0
+          ? ms
+          : (latency.value * .8 + ms * .2).round();
     } catch (_) {
-      if (!closed) {
-        sim.input = Offset.zero;
-        try {
-          final snapshot = await room.child('motion/${sim.localId}').get();
-          final m = objectMap(snapshot.value);
-          if (!closed && m.isNotEmpty) {
-            sim.positions[sim.localId] = Offset(
-              valueNum(m['x']),
-              valueNum(m['y']),
-            );
-          }
-        } catch (_) {}
-        if (!closed) connection.value = 'Ajustando la posición…';
-      }
+      // Two writes that arrive together can look like a jump, and the next one
+      // fixes it. Only a run of refusals means the server disagrees.
+      if (++rejected >= 5) await _recover();
     } finally {
-      writing = false;
+      inFlight--;
     }
+  }
+
+  Future<void> _recover() async {
+    rejected = 0;
+    if (closed) return;
+    try {
+      final snapshot = await room.child('motion/${sim.localId}').get();
+      if (!closed && snapshot.exists) {
+        sim.receive({
+          'motion': {sim.localId: snapshot.value},
+        }, resync: true);
+      }
+    } catch (_) {}
   }
 
   Future<void> pump() async {
     if (closed || !connected || sim.finished) return;
     unawaited(sendMotion());
-    final now = DateTime.now().millisecondsSinceEpoch;
-    if (!syncing && now - lastSync > 2000) {
-      syncing = true;
-      lastSync = now;
-      try {
-        await request('sync', room: id);
-      } catch (_) {
-        if (!closed) connection.value = 'Comprobando conexión…';
-      } finally {
-        syncing = false;
-      }
-    }
+    unawaited(_sync());
     final k = cellKey(sim.local.dx.floor(), sim.local.dy.floor());
-    if (sim.playing && sim.powers.containsKey(k) && pendingPowers.add(k)) {
+    final item = objectMap(sim.powers[k]);
+    if (sim.playing &&
+        item.isNotEmpty &&
+        valueNum(item['availableAt']) <= sim.now &&
+        (sim.local - Offset(valueNum(item['x']) + .5, valueNum(item['y']) + .5))
+                .distance <
+            .35 &&
+        pendingPowers.add(k)) {
+      sim.takePower(k);
       try {
         await request('pickup', room: id, extra: {'cell': k});
       } catch (_) {
+        sim.returnPower(k);
       } finally {
         pendingPowers.remove(k);
       }
     }
   }
 
+  /// Firebase pushes changes by itself; asking is only for what is late.
+  Future<void> _sync() async {
+    final now = DateTime.now().millisecondsSinceEpoch,
+        urgent = sim.overdue(sim.now) || rivalGoneAt != null;
+    if (syncing || now - lastSync < (urgent ? 1000 : 8000)) return;
+    syncing = true;
+    lastSync = now;
+    try {
+      await request('sync', room: id);
+      if (!closed && connection.value == _checking) connection.value = '';
+    } catch (_) {
+      if (!closed) connection.value = _checking;
+    } finally {
+      syncing = false;
+    }
+  }
+
+  /// The bomb is on the board before the server answers; a refusal removes it.
   Future<void> bomb() async {
-    if (!connected || !sim.canBomb(sim.localId)) return;
-    final position = sim.local;
-    final cell = cellKey(position.dx.floor(), position.dy.floor());
-    if (writing) await pendingMotion;
-    if (closed || !connected || !sim.canBomb(sim.localId)) return;
-    await sendMotion();
+    if (!connected) throw Exception('Sin conexión. Espera a reconectar.');
+    final cell = cellKey(sim.local.dx.floor(), sim.local.dy.floor());
     final random = Random.secure(),
         nonce = List.generate(
           16,
           (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
         ).join();
-    await request('bomb', room: id, extra: {'id': nonce, 'cell': cell});
+    if (!sim.predictBomb(nonce)) return;
+    unawaited(sendMotion());
+    try {
+      await request('bomb', room: id, extra: {'id': nonce, 'cell': cell});
+    } catch (_) {
+      if (!closed) sim.dropBomb(nonce);
+      rethrow;
+    }
   }
 
   Future<void> close() => _closing ??= _close();
@@ -220,5 +265,6 @@ class BomberNetwork {
       await room.child('presence/${sim.localId}').onDisconnect().cancel();
     } catch (_) {}
     connection.dispose();
+    latency.dispose();
   }
 }

@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'cat_character.dart';
 import 'christmas_decor.dart';
-import 'card_media.dart';
+import 'house_decor_art.dart';
 import 'store.dart';
 import 'house_day_cycle.dart';
 import 'paw_background.dart';
@@ -18,11 +18,13 @@ class CatBedroomScene extends StatelessWidget {
   final GameStore store;
   final CatKind cat;
   final DateTime Function()? clock;
+  final Widget? overlay;
   const CatBedroomScene({
     super.key,
     required this.store,
     required this.cat,
     this.clock,
+    this.overlay,
   });
 
   @override
@@ -64,22 +66,20 @@ class CatBedroomScene extends StatelessWidget {
                   Positioned(
                     left: 8,
                     bottom: height * .10,
-                    child: IgnorePointer(
-                      child: ExcludeSemantics(
-                        child: ChristmasTreeWidget(
-                          key: const ValueKey('bedroom-christmas-tree'),
-                          width: 64,
-                          height: 92,
-                          light: light,
-                        ),
-                      ),
+                    child: HouseCorner(
+                      kind: room.decoration,
+                      accent: bedroomColor(room.palette),
+                      width: width * .2,
+                      height: height * .34,
+                      light: light,
+                      treeKey: const ValueKey('bedroom-christmas-tree'),
                     ),
                   ),
                   Positioned(
                     left: 18,
                     top: 18,
                     child: Text(
-                      'El dormitorio de $name',
+                      name,
                       style: TextStyle(
                         fontWeight: FontWeight.w800,
                         fontSize: 18,
@@ -92,32 +92,10 @@ class CatBedroomScene extends StatelessWidget {
                     top: height * .23,
                     width: width * .21,
                     height: height * .30,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: const Color(0xfffff5dd),
-                        border: Border.all(
-                          color: const Color(0xffae886a),
-                          width: 5,
-                        ),
-                        borderRadius: BorderRadius.circular(8),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x26382b28),
-                            blurRadius: 8,
-                            offset: Offset(2, 4),
-                          ),
-                        ],
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(4),
-                        child: poster != null && (store.cards[poster] ?? 0) > 0
-                            ? CardMedia(cardId: poster, thumbnail: true)
-                            : const Icon(
-                                Icons.pets_rounded,
-                                color: Color(0xffbb8c78),
-                                size: 38,
-                              ),
-                      ),
+                    child: HouseWallArt(
+                      kind: poster == null ? 'paw' : 'card',
+                      poster: poster,
+                      ownsPoster: (store.cards[poster] ?? 0) > 0,
                     ),
                   ),
                   Positioned(
@@ -151,6 +129,11 @@ class CatBedroomScene extends StatelessWidget {
                     bottom: 14,
                     child: FilledButton.icon(
                       key: const ValueKey('bedroom-light-toggle'),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        backgroundColor: const Color(0xe631594c),
+                        foregroundColor: Colors.white,
+                      ),
                       onPressed: () => store.catCare.decorateBedroom(
                         cat,
                         room.copyWith(lamp: !room.lamp),
@@ -163,173 +146,13 @@ class CatBedroomScene extends StatelessWidget {
                       label: Text(room.lamp ? 'Apagar luz' : 'Encender luz'),
                     ),
                   ),
+                  if (overlay != null) Positioned.fill(child: overlay!),
                 ],
               ),
             ),
           );
         },
       ),
-    );
-  }
-}
-
-class CatBedroomControls extends StatelessWidget {
-  final GameStore store;
-  final CatKind cat;
-  const CatBedroomControls({super.key, required this.store, required this.cat});
-
-  @override
-  Widget build(BuildContext context) {
-    final care = store.catCare, room = care.bedroom(cat);
-    void choose(CatBedroom next) => care.decorateBedroom(cat, next);
-    Widget options(
-      String label,
-      Map<String, String> values,
-      String selected,
-      ValueChanged<String> onSelect,
-    ) => Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: const TextStyle(fontWeight: FontWeight.w800)),
-          const SizedBox(height: 7),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              for (final option in values.entries)
-                ChoiceChip(
-                  key: ValueKey('room-${option.key}'),
-                  label: Text(option.value),
-                  selected: selected == option.key,
-                  onSelected: (_) => onSelect(option.key),
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-    final cards =
-        store.cards.entries.where((e) => e.value > 0).map((e) => e.key).toList()
-          ..sort();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Text(
-          'Un rincón a su gusto',
-          style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 4),
-        const Text(
-          'La decoración se guarda por separado para Maru y Lady.',
-          style: TextStyle(color: Color(0xff63796d)),
-        ),
-        const SizedBox(height: 16),
-        options(
-          'Colores del dormitorio',
-          {
-            'forest': 'Bosque',
-            'rose': 'Rosita',
-            'lavender': 'Lavanda',
-            'sunset': 'Atardecer',
-          },
-          room.palette,
-          (v) => choose(room.copyWith(palette: v)),
-        ),
-        options(
-          'Camita',
-          {'basket': 'Canastita', 'cloud': 'Nube suave', 'star': 'Estrellitas'},
-          room.bed,
-          (v) => choose(room.copyWith(bed: v)),
-        ),
-        options(
-          'Alfombra',
-          {'round': 'Redondita', 'paw': 'Patitas', 'none': 'Sin alfombra'},
-          room.rug,
-          (v) => choose(room.copyWith(rug: v)),
-        ),
-        options(
-          'Un detalle especial',
-          {'plant': 'Plantita', 'books': 'Libritos', 'toys': 'Juguetes'},
-          room.decoration,
-          (v) => choose(room.copyWith(decoration: v)),
-        ),
-        SwitchListTile(
-          key: const ValueKey('room-lamp'),
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Luz del dormitorio'),
-          subtitle: Text(
-            room.lamp
-                ? 'Apágala para que descanse.'
-                : 'Descansando: hambre y suciedad en pausa, incluso con la app cerrada.',
-          ),
-          value: room.lamp,
-          onChanged: (v) => choose(room.copyWith(lamp: v)),
-        ),
-        const SizedBox(height: 10),
-        const Text(
-          'Póster de tu colección',
-          style: TextStyle(fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 8),
-        SizedBox(
-          height: 126,
-          child: ListView.builder(
-            scrollDirection: Axis.horizontal,
-            itemCount: cards.length + 1,
-            itemBuilder: (context, i) {
-              final id = i == 0 ? null : cards[i - 1];
-              return Padding(
-                padding: const EdgeInsets.only(right: 10),
-                child: SizedBox(
-                  width: 86,
-                  child: Material(
-                    color: room.poster == id
-                        ? const Color(0xffdcefe5)
-                        : Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    child: InkWell(
-                      key: ValueKey('room-poster-${id ?? 'paw'}'),
-                      borderRadius: BorderRadius.circular(14),
-                      onTap: () => choose(
-                        room.copyWith(poster: id, clearPoster: id == null),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: Column(
-                          children: [
-                            Expanded(
-                              child: id == null
-                                  ? const Icon(
-                                      Icons.pets_rounded,
-                                      color: Color(0xffba9387),
-                                    )
-                                  : CardMedia(cardId: id, thumbnail: true),
-                            ),
-                            const SizedBox(height: 7),
-                            Text(
-                              id == null ? 'Patitas' : cardName(id),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 11),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-        if (cards.isEmpty)
-          const Padding(
-            padding: EdgeInsets.only(top: 8),
-            child: Text('Al conseguir cartas podrás usarlas como póster.'),
-          ),
-      ],
     );
   }
 }
@@ -493,52 +316,6 @@ class _BedroomPainter extends CustomPainter {
     }
     box(const Rect.fromLTWH(322, 224, 61, 58), const Color(0xffa27b63), 9);
     box(const Rect.fromLTWH(317, 216, 71, 14), const Color(0xffd1b094), 5);
-    if (room.decoration == 'plant') {
-      box(const Rect.fromLTWH(28, 252, 41, 40), const Color(0xffd7967c), 10);
-      for (var i = 0; i < 5; i++) {
-        final x = 33 + i * 8.0, y = 209 + (i % 2) * 15.0;
-        c.drawLine(
-          const Offset(49, 256),
-          Offset(x, y),
-          ink(const Color(0xff57826b), 3),
-        );
-        c.drawOval(
-          Rect.fromCenter(center: Offset(x, y), width: 17, height: 31),
-          ink(const Color(0xff7fa68c)),
-        );
-      }
-    } else if (room.decoration == 'books') {
-      for (var i = 0; i < 4; i++) {
-        box(
-          Rect.fromLTWH(22, 278 - i * 11.0, 57 - i * 3.0, 9),
-          [
-            accent,
-            const Color(0xffb5ccce),
-            const Color(0xffe3bd79),
-            const Color(0xff8798b7),
-          ][i],
-          3,
-        );
-      }
-    } else {
-      c.drawCircle(const Offset(48, 279), 16, ink(accent));
-      c.drawArc(
-        const Rect.fromLTWH(32, 263, 32, 32),
-        0,
-        math.pi,
-        false,
-        ink(const Color(0xffffe2c2), 2),
-      );
-      c.drawOval(
-        const Rect.fromLTWH(73, 280, 27, 16),
-        ink(const Color(0xffaaa0bd)),
-      );
-      c.drawLine(
-        const Offset(99, 287),
-        const Offset(112, 279),
-        ink(const Color(0xffaaa0bd), 2),
-      );
-    }
     c.drawLine(
       const Offset(352, 214),
       const Offset(352, 181),

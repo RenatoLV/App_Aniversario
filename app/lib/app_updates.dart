@@ -15,18 +15,29 @@ class AvailableUpdate {
   final String version, url, notes;
   final int code;
   final String? sha256;
+
+  /// Tamaño del APK completo, en bytes. Es nulo en versiones antiguas.
+  final int? size;
+
+  /// Descarga con solo los cambios desde la versión instalada, si existe.
+  final String? patchUrl;
+  final int? patchSize;
   const AvailableUpdate(
     this.version,
     this.code,
     this.url,
     this.notes, {
     this.sha256,
+    this.size,
+    this.patchUrl,
+    this.patchSize,
   });
 
   static AvailableUpdate parse(
     Map<String, dynamic> release,
-    Map<String, dynamic> metadata,
-  ) {
+    Map<String, dynamic> metadata, {
+    int installedCode = 0,
+  }) {
     if (release['draft'] == true || release['prerelease'] == true) {
       throw const FormatException('Versión no estable');
     }
@@ -45,13 +56,44 @@ class AvailableUpdate {
     if (!url.startsWith(releasePrefix) || code < 1 || !url.endsWith('.apk')) {
       throw const FormatException('Descarga no válida');
     }
+    final hasSha = rawSha != null && rawSha.isNotEmpty;
+    final patch = hasSha ? _patchFor(assets, metadata, installedCode) : null;
     return AvailableUpdate(
       metadata['versionName'] as String,
       code,
       url,
       release['body'] as String? ?? '',
-      sha256: (rawSha != null && rawSha.isNotEmpty) ? rawSha.toLowerCase() : null,
+      sha256: hasSha ? rawSha.toLowerCase() : null,
+      size: metadata['size'] as int?,
+      patchUrl: patch?.$1,
+      patchSize: patch?.$2,
     );
+  }
+
+  /// Un parche mal descrito se ignora: siempre queda la descarga completa.
+  static (String, int)? _patchFor(
+    List assets,
+    Map<String, dynamic> metadata,
+    int installedCode,
+  ) {
+    final patches = metadata['patches'];
+    if (patches is! List) return null;
+    for (final patch in patches) {
+      if (patch is! Map || patch['from'] != installedCode) continue;
+      final size = patch['size'];
+      for (final asset in assets) {
+        final url = asset is Map && asset['name'] == patch['file']
+            ? asset['browser_download_url']
+            : null;
+        if (size is int &&
+            url is String &&
+            url.startsWith(releasePrefix) &&
+            url.endsWith('.patch')) {
+          return (url, size);
+        }
+      }
+    }
+    return null;
   }
 }
 
@@ -59,6 +101,7 @@ enum _UpdateStage {
   idle,
   connecting,
   downloading,
+  building,
   verifying,
   needsPermission,
   ready,
@@ -140,6 +183,7 @@ class _AppUpdateButtonState extends State<AppUpdateButton> {
       final remote = AvailableUpdate.parse(
         release,
         jsonDecode(metadata.body) as Map<String, dynamic>,
+        installedCode: local?['code'] as int? ?? 0,
       );
       update = remote.code > (local?['code'] as int? ?? 0) ? remote : null;
       status = update == null
@@ -229,6 +273,9 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog>
   int _totalBytes = -1;
   String? _errorMessage;
   bool _checkingPermission = false;
+  bool _patchFailed = false;
+
+  bool get _usePatch => widget.update?.patchUrl != null && !_patchFailed;
   StreamSubscription<dynamic>? _sub;
 
   late final AnimationController _catsMotion = AnimationController(
@@ -280,6 +327,18 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog>
           );
           _indeterminate = raw['indeterminate'] == true || _totalBytes <= 0;
           _errorMessage = null;
+        case 'building':
+          _stage = _UpdateStage.building;
+          _progress = ((raw['progress'] as num?)?.toDouble() ?? 0.0).clamp(
+            0.0,
+            1.0,
+          );
+          _indeterminate = false;
+        case 'patchFailed':
+          _patchFailed = true;
+          _stage = _UpdateStage.error;
+          _errorMessage =
+              'No pudimos armar la actualización liviana. Puedes descargar la versión completa.';
         case 'verifying':
           _stage = _UpdateStage.verifying;
           _progress = 1.0;
@@ -312,11 +371,18 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog>
       _errorMessage = null;
     });
     try {
-      await widget.channel.invokeMethod<void>('startDownload', {
-        'url': target.url,
-        'sha256': target.sha256 ?? '',
-        'apkName': 'Anivermaru-${target.version}.apk',
-      });
+      if (_usePatch) {
+        await widget.channel.invokeMethod<void>('startPatch', {
+          'url': target.patchUrl,
+          'sha256': target.sha256,
+        });
+      } else {
+        await widget.channel.invokeMethod<void>('startDownload', {
+          'url': target.url,
+          'sha256': target.sha256 ?? '',
+          'apkName': 'Anivermaru-${target.version}.apk',
+        });
+      }
     } on MissingPluginException {
       await _openFallbackBrowser();
     } catch (_) {
@@ -406,6 +472,17 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog>
     return '${mb.toStringAsFixed(1)} MB';
   }
 
+  String _downloadHint(AvailableUpdate target) {
+    final patch = target.patchSize, full = target.size;
+    if (_usePatch && patch != null) {
+      return 'Solo descargas los cambios: ${_formatBytes(patch)}.';
+    }
+    if (full != null) {
+      return 'Es una descarga completa de ${_formatBytes(full)}. Conviene usar wifi.';
+    }
+    return 'Toca descargar para actualizar sin salir al navegador.';
+  }
+
   String get _catDialogue {
     final target = widget.update;
     return switch (_stage) {
@@ -414,6 +491,8 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog>
         _indeterminate
             ? 'Descargando paquete (${_formatBytes(_receivedBytes)})...'
             : 'Trayendo la versión ${target?.version ?? ''} · ${(_progress * 100).round()} % (${_formatBytes(_receivedBytes)} / ${_formatBytes(_totalBytes)})',
+      _UpdateStage.building =>
+        'Maru y Lady están armando la nueva versión · ${(_progress * 100).round()} %',
       _UpdateStage.verifying =>
         'Verificando firma SHA-256 para que todo venga sanito...',
       _UpdateStage.needsPermission =>
@@ -424,7 +503,7 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog>
         _errorMessage ?? 'Ocurrió un problema con la descarga.',
       _UpdateStage.idle =>
         target != null
-            ? '¡Llegó la v${target.version}! Toca descargar para actualizar sin salir al navegador.'
+            ? '¡Llegó la v${target.version}! ${_downloadHint(target)}'
             : widget.status,
     };
   }
@@ -438,6 +517,7 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog>
     final downloading =
         _stage == _UpdateStage.connecting ||
         _stage == _UpdateStage.downloading ||
+        _stage == _UpdateStage.building ||
         _stage == _UpdateStage.verifying;
 
     return AlertDialog(
@@ -659,7 +739,7 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog>
             ),
             onPressed: _startDownload,
             icon: const Icon(Icons.refresh_rounded),
-            label: const Text('Reintentar'),
+            label: Text(_patchFailed ? 'Descargar completa' : 'Reintentar'),
           ),
         ] else if (!downloading)
           FilledButton.icon(

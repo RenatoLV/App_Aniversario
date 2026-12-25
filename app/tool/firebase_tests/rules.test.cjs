@@ -119,7 +119,7 @@ async function main(){
   await doc(a,'game_scores/'+a.id+'_blocks-v1',{...score,score:50},false);
   await doc(a,'game_scores/'+a.id+'_blocks-v1',{...score,score:200});
   await doc(a,'game_scores/'+a.id+'_blocks-v1',{...score,score:200,nickname:'Nuevo nombre'});
-  for (const game of ['wordlady','candy-churu-cat','ascenso-maruzon']) {
+  for (const game of ['wordlady','candy-churu-cat','ascenso-maruzon','miau-invaders','marus-zombies','football','bomber-miau']) {
     await doc(c,'game_scores/'+c.id+'_'+game,{...score,user_id:c.id,nickname:'C',game});
     await doc(b,'game_scores/'+c.id+'_'+game);
   }

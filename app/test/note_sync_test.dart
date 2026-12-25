@@ -22,7 +22,10 @@ class FakeNotes implements NoteCloud {
   @override
   String newId() => 'note-${++ids}';
   @override
-  Stream<List<Map<String, dynamic>>> watch(String spaceId) {
+  Stream<List<Map<String, dynamic>>> watch(
+    String spaceId, {
+    bool Function(String mediaPath)? hasImage,
+  }) {
     watches++;
     return rows.stream;
   }

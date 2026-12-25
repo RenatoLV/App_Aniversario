@@ -103,6 +103,14 @@ class MainActivity : FlutterActivity() {
                             result.error("url", "Descarga no válida", null)
                         }
                     }
+                    "startPatch" -> {
+                        try {
+                            updater.startPatch(call.argument<String>("url") ?: "", call.argument<String>("sha256") ?: "")
+                            result.success(null)
+                        } catch (_: Exception) {
+                            result.error("url", "Descarga no válida", null)
+                        }
+                    }
                     "cancelDownload" -> {
                         updater.cancelDownload()
                         result.success(null)

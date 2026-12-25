@@ -1,0 +1,22 @@
+# Anivermaru 1.14.0
+
+- **Bomber Miau renovado:**
+  - Arena más ágil de **11 × 13** con vista previa viva en el menú y Maru y Lady usando el mismo modelo y ropa de la casita (con Milo y Nube como variantes de pelaje).
+  - **Tres niveles de IA** sin conexión: *Fácil*, *Normal* y *Difícil*.
+  - Controles más precisos: giro anticipado en esquinas, palanca flotante donde apoyas el pulgar, opción de flechas fijas y **modo zurdo** en Opciones.
+  - Partidas en línea más fluidas (escuchas por rama, respuesta inmediata de tu gato y reconexión más estable) y premios compactados en un solo registro por partida.
+- **Miau Invaders rediseñado:**
+  - Arte propio por mundo, marcador y botones separados de la arena para mejor rendimiento, entradas y fase de enojo de jefes, **Zarpazo** recargable y rachas de derribo.
+- **La casita decorable:**
+  - Botón de brocha en Inicio y modo **Decorar** dentro de Sala, Comida, Baño, Ropa y Dormitorio para personalizar colores, ventanas, paredes, cojines, rincones y alfombras, guardado junto a tu progreso.
+- **Apertura de sobres y escenas celestiales:**
+  - Cinco animaciones para sobres individuales, cinco para lotes de diez (con mesa de cartas boca abajo) y cinco escenas celestiales con 14 efectos de sonido nuevos, sin repetirse seguidas.
+- **Nuestro bloc y búsqueda de personas:**
+  - Carga progresiva de fotos y dibujos con reintento manual en tarjetas faltantes, limpieza local de imágenes sin uso y búsqueda de jugadores más fluida compartida entre Nuestro bloc, intercambios y Bomber Miau.
+- **Clasificaciones globales en los 8 juegos:**
+  - Se suman **Miau Invaders**, **Marus vs Zombies**, **Fútbol de patitas** y **Bomber Miau** al ranking global.
+- **Actualizaciones más livianas en Android:**
+  - El actualizador descarga parches pequeños (`.patch`) desde las últimas tres versiones cuando están disponibles y verifica el SHA-256 antes de instalar.
+- **Versión web en GitHub Pages y prueba local en PC:**
+  - Publicación automática en `https://renatolv.github.io/App_Aniversario/` con tu misma cuenta y progreso (Uncanny Cat Golf, cámara 3D, inclinación y actualizador siguen siendo exclusivos de Android).
+  - Nuevo `probar-en-pc.ps1` para probar cambios en el computador sin tocar tu progreso real.

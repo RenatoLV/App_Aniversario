@@ -62,6 +62,10 @@ Future<void> chooseShower(WidgetTester tester) async {
   await tester.pump();
 }
 
+final _vertical = find.byWidgetPredicate(
+  (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+);
+
 void main() {
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -152,6 +156,11 @@ void main() {
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('wear-shirt_star')),
         160,
+        scrollable: find
+            .byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            )
+            .first,
       );
       store.coins = 1000;
       await tester.tap(find.byKey(const ValueKey('wear-shirt_star')));
@@ -160,7 +169,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(store.coins, 850);
       final scroll = tester.state<ScrollableState>(
-        find.byType(Scrollable).first,
+        _vertical.first,
       );
       scroll.position.jumpTo(0);
       await tester.pump(const Duration(milliseconds: 300));
@@ -205,6 +214,11 @@ void main() {
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('care-feed')),
         100,
+        scrollable: find
+            .byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            )
+            .first,
       );
       await tester.tap(find.byKey(const ValueKey('care-feed')));
       await tester.pump();
@@ -234,12 +248,17 @@ void main() {
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('wear-collar_heart')),
         100,
+        scrollable: find
+            .byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            )
+            .first,
       );
       await tester.tap(find.byKey(const ValueKey('wear-collar_heart')));
       await tester.pump();
       expect(store.catCare.outfit(CatKind.maru).neck, 'collar_heart');
       tester
-          .state<ScrollableState>(find.byType(Scrollable).first)
+          .state<ScrollableState>(_vertical.first)
           .position
           .jumpTo(0);
       await tester.pump();
@@ -365,13 +384,13 @@ void main() {
         findsNWidgets(10),
       );
       tester
-          .state<ScrollableState>(find.byType(Scrollable).first)
+          .state<ScrollableState>(_vertical.first)
           .position
           .jumpTo(240);
       await tester.pump();
       await capture(tester, boundary, 'cat-care-fridge');
       tester
-          .state<ScrollableState>(find.byType(Scrollable).first)
+          .state<ScrollableState>(_vertical.first)
           .position
           .jumpTo(0);
       await tester.pump();

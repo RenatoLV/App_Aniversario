@@ -5,6 +5,7 @@ import 'care_space_art.dart';
 import 'cat_character.dart';
 import 'cat_clothing.dart';
 import 'house_day_cycle.dart';
+import 'house_decor_art.dart';
 import 'motion_accents.dart';
 import 'store.dart';
 
@@ -74,6 +75,8 @@ class WardrobeStudio extends StatelessWidget {
   final VoidCallback onUndress;
   final VoidCallback onPetCat;
   final bool embedInOuterScroll;
+  final VoidCallback? onDecorate;
+  final Widget? overlay;
 
   const WardrobeStudio({
     super.key,
@@ -105,6 +108,8 @@ class WardrobeStudio extends StatelessWidget {
     required this.onUndress,
     required this.onPetCat,
     this.embedInOuterScroll = false,
+    this.onDecorate,
+    this.overlay,
   });
 
   CatCare get _care => store.catCare;
@@ -136,6 +141,7 @@ class WardrobeStudio extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _FittingRoomPanel(
+ decor: _care.decor(HouseRoom.wardrobe), overlay: overlay,
             stageKey: stageKey,
             cat: cat,
             catName: _catName,
@@ -242,6 +248,7 @@ class WardrobeStudio extends StatelessWidget {
                 WardrobeTopBar(
                   needs: needs,
                   onBack: onBackToHouse,
+                  onDecorate: onDecorate,
                 ),
                 Expanded(
                   child: LayoutBuilder(
@@ -262,6 +269,7 @@ class WardrobeStudio extends StatelessWidget {
                                   children: [
                                     Expanded(
                                       child: _FittingRoomPanel(
+ decor: _care.decor(HouseRoom.wardrobe), overlay: overlay,
                                         stageKey: stageKey,
                                         cat: cat,
                                         catName: _catName,
@@ -358,7 +366,13 @@ class WardrobeStudio extends StatelessWidget {
 class WardrobeTopBar extends StatelessWidget {
   final CatNeeds needs;
   final VoidCallback onBack;
-  const WardrobeTopBar({super.key, required this.needs, required this.onBack});
+  final VoidCallback? onDecorate;
+  const WardrobeTopBar({
+    super.key,
+    required this.needs,
+    required this.onBack,
+    this.onDecorate,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -383,6 +397,7 @@ class WardrobeTopBar extends StatelessWidget {
             const SizedBox(width: 8),
           ],
           Flexible(
+            flex: 4,
             child: Tooltip(
               message: 'Volver a La casita',
               child: Material(
@@ -464,6 +479,21 @@ class WardrobeTopBar extends StatelessWidget {
             ),
           ],
           const Spacer(),
+          if (onDecorate != null) ...[
+            Material(
+              color: Colors.white.withValues(alpha: .88),
+              shape: const CircleBorder(),
+              child: IconButton(
+                key: const ValueKey('care-decorate'),
+                tooltip: 'Decorar el ropero',
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                color: const Color(0xff4a3d58),
+                onPressed: onDecorate,
+                icon: const Icon(Icons.format_paint_rounded),
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
           Material(
             color: Colors.white.withValues(alpha: .88),
             shape: const CircleBorder(),
@@ -554,6 +584,8 @@ class _TopNeedPill extends StatelessWidget {
 }
 
 class _FittingRoomPanel extends StatelessWidget {
+  final RoomDecor decor;
+  final Widget? overlay;
   final GlobalKey stageKey;
   final CatKind cat;
   final String catName;
@@ -571,6 +603,8 @@ class _FittingRoomPanel extends StatelessWidget {
   final VoidCallback onPetCat;
 
   const _FittingRoomPanel({
+    required this.decor,
+    this.overlay,
     required this.stageKey,
     required this.cat,
     required this.catName,
@@ -612,7 +646,10 @@ class _FittingRoomPanel extends StatelessWidget {
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [bgTop, bgBottom],
+            colors: [
+              decorWall(bgTop, decor.palette),
+              decorWall(bgBottom, decor.palette),
+            ],
           ),
           borderRadius: BorderRadius.circular(28),
           border: Border.all(color: Colors.white, width: 1.8),
@@ -658,6 +695,17 @@ class _FittingRoomPanel extends StatelessWidget {
                   child: Stack(
                     alignment: Alignment.center,
                     children: [
+                      Positioned(
+                        left: 0,
+                        bottom: 6,
+                        child: HouseCorner(
+                          kind: decor.corner,
+                          accent: decorAccent(decor.palette),
+                          width: (bounds.maxWidth - catSize) * .42,
+                          height: catSize * .56,
+                          light: light,
+                        ),
+                      ),
                       // Soft ambient spotlight behind the cat.
                       Container(
                         width: catSize * 1.15,
@@ -799,6 +847,7 @@ class _FittingRoomPanel extends StatelessWidget {
                           },
                         ),
                       ),
+                      if (overlay != null) Positioned.fill(child: overlay!),
                     ],
                   ),
                 );

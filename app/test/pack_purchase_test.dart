@@ -6,6 +6,7 @@ import 'package:nuestro_rincon/cat_character.dart';
 import 'package:nuestro_rincon/home.dart';
 import 'package:nuestro_rincon/celestial_reveal.dart';
 import 'package:nuestro_rincon/store.dart';
+import 'package:nuestro_rincon/ten_pack_table.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _MixedRolls implements Random {
@@ -180,12 +181,20 @@ void main() {
         await tester.tap(button);
         await tester.pump(const Duration(milliseconds: 3200));
         await tester.pump();
+        await tester.pump(const Duration(milliseconds: 800));
+        await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         expect(store.coins, celestial ? 0 : 4575);
         expect(store.totalCards, celestial ? 1 : 10);
         if (celestial) {
           expect(store.cards.keys.every(isCelestialCard), isTrue);
         } else {
+          // The purchase is already saved while the ten cards are on the table.
+          expect(find.byType(CardRevealDialog), findsNothing);
+          await tester.tap(find.byKey(const ValueKey('ten-table-continue')));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(find.byType(TenPackTable), findsNothing);
           final drawn = <int, int>{};
           for (var i = 1; i <= 10; i++) {
             final reveal = tester.widget<CardRevealDialog>(
@@ -246,6 +255,12 @@ void main() {
       await t.pump();
       await t.pump(const Duration(seconds: 4));
       await t.pump(const Duration(milliseconds: 400));
+      // Left alone, the table gives way to the first card by itself.
+      expect(find.byType(TenPackTable), findsOneWidget);
+      await t.pump(const Duration(milliseconds: 4500));
+      await t.pump(const Duration(milliseconds: 400));
+      await t.pump(const Duration(milliseconds: 400));
+      expect(find.byType(TenPackTable), findsNothing);
       final skip = find.text('Ver las 10');
       await t.ensureVisible(skip);
       await t.tap(skip);

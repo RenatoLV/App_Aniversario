@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_database/firebase_database.dart';
+import 'package:firebase_database/firebase_database.dart' hide Query;
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show PlatformException;
@@ -30,7 +30,8 @@ enum AccessFailure {
       _ => null,
     };
     // Only emit a provider identifier. Messages and exception details can contain credentials.
-    final safeCode = code != null && RegExp(r'^[a-zA-Z][a-zA-Z0-9_-]{0,63}$').hasMatch(code)
+    final safeCode =
+        code != null && RegExp(r'^[a-zA-Z][a-zA-Z0-9_-]{0,63}$').hasMatch(code)
         ? ' code=$code'
         : '';
     debugPrint('Acceso $operation type=${error.runtimeType}$safeCode');
@@ -64,10 +65,15 @@ enum AccessFailure {
 
 class Backend {
   static bool configured = false;
-  static Uri functionUrl(String name) => Uri.https(
-    '${const String.fromEnvironment('FUNCTIONS_REGION', defaultValue: 'us-central1')}-${AppFirebaseOptions.current.projectId}.cloudfunctions.net',
-    '/$name',
-  );
+
+  /// Local emulator address, only for `tool/firebase_tests`.
+  static Uri? functionsEmulator;
+  static Uri functionUrl(String name) =>
+      functionsEmulator?.resolve(name) ??
+      Uri.https(
+        '${const String.fromEnvironment('FUNCTIONS_REGION', defaultValue: 'us-central1')}-${AppFirebaseOptions.current.projectId}.cloudfunctions.net',
+        '/$name',
+      );
 
   static (String, String)? _publishedNickname;
   static Map<String, dynamic> _directoryEntry(String name) => {
@@ -132,8 +138,10 @@ class Backend {
   static bool _googleReady = false;
   static String? _nickname;
 
-  static String loginErrorMessage(Object error, {String operation = 'iniciar-sesion'}) =>
-      AccessFailure.capture(operation, error).message;
+  static String loginErrorMessage(
+    Object error, {
+    String operation = 'iniciar-sesion',
+  }) => AccessFailure.capture(operation, error).message;
 
   static Future<Map<String, dynamic>?> authorizeSharing(
     bool needsRoom,
@@ -279,13 +287,15 @@ class Backend {
       throw ArgumentError('Usa entre 2 y 24 caracteres.');
     }
     if (uid == null) throw StateError('Inicia sesión primero.');
-    final batch = db.batch();
-    batch.update(profile, {'nickname': name});
-    batch.set(db.collection('user_directory').doc(uid), _directoryEntry(name));
+    // Leer del servidor primero: sin red, un commit quedaría esperando siempre.
     final publicScores = await db
         .collection('game_scores')
         .where('user_id', isEqualTo: uid)
-        .get();
+        .get(const GetOptions(source: Source.server))
+        .timeout(const Duration(seconds: 12));
+    final batch = db.batch();
+    batch.update(profile, {'nickname': name});
+    batch.set(db.collection('user_directory').doc(uid), _directoryEntry(name));
     for (final score in publicScores.docs) {
       batch.update(score.reference, {'nickname': name});
     }
@@ -294,20 +304,17 @@ class Backend {
         db.collection('spaces').doc(space).collection('members').doc(uid),
         {'nickname': name},
       );
-      final scores = await db
-          .collection('spaces')
-          .doc(space)
-          .collection('scores')
-          .where('user_id', isEqualTo: uid)
-          .get();
-      for (final score in scores.docs) {
-        batch.update(score.reference, {'nickname': name});
-      }
     }
-    await batch.commit();
+    await batch.commit().timeout(const Duration(seconds: 12));
     _nickname = name;
     _publishedNickname = (uid!, name);
     if (space != null) await startPresence(space!);
+  }
+
+  /// Usa el perfil recordado mientras llega el del servidor.
+  static void rememberProfile(Map<String, dynamic> member) {
+    if (member['user_id'] != uid) return;
+    if (member['nickname'] case final String name) _nickname ??= name;
   }
 
   static Future<void> joinSpace(String invitation) async {
@@ -317,7 +324,10 @@ class Backend {
       throw StateError('Código inválido.');
     }
     final room = db.collection('spaces').doc(code);
-    if (!(await room.get(const GetOptions(source: Source.server))).exists) {
+    if (!(await room
+            .get(const GetOptions(source: Source.server))
+            .timeout(const Duration(seconds: 12)))
+        .exists) {
       throw StateError('No encontramos ese espacio.');
     }
     final batch = db.batch();
@@ -419,47 +429,62 @@ class Backend {
   static CollectionReference<Map<String, dynamic>> notesRef(String spaceId) =>
       db.collection('spaces').doc(spaceId).collection('notes');
 
-  static Stream<List<Map<String, dynamic>>> notes(String spaceId) =>
-      latestNoteMedia(
-        notesRef(spaceId)
-            .snapshots(includeMetadataChanges: true)
-            .where((s) => !(s.metadata.isFromCache && s.docs.isEmpty))
-            .map(
-              (snapshot) => snapshot.docs
-                  .map(
-                    (doc) => {
-                      ...doc.data(),
-                      'id': doc.id,
-                      'fromCache': snapshot.metadata.isFromCache,
-                      if (!doc.metadata.hasPendingWrites &&
-                          doc.data()['updatedAt'] is Timestamp)
-                        'revisionMicros': (doc.data()['updatedAt'] as Timestamp)
-                            .microsecondsSinceEpoch,
-                    },
-                  )
-                  .toList(),
-            ),
-        (rows, isCurrent) async {
-          final result = [...rows];
-          var next = 0;
-          Future<void> hydrate() async {
-            while (isCurrent() && next < rows.length) {
-              final i = next++;
-              final row = rows[i];
-              final path = row['mediaPath'];
-              if (path is! String || row['deleted'] == true) continue;
-              try {
-                result[i] = {...row, 'imageBase64': await _readImage(path)};
-              } catch (error) {
-                result[i] = {...row, 'mediaLoadError': noteErrorMessage(error)};
-              }
-            }
+  static Stream<List<Map<String, dynamic>>> notes(
+    String spaceId, {
+    bool Function(String mediaPath)? hasImage,
+  }) => latestNoteMedia(
+    notesRef(spaceId)
+        .snapshots(includeMetadataChanges: true)
+        .where((s) => !(s.metadata.isFromCache && s.docs.isEmpty))
+        .map(
+          (snapshot) => snapshot.docs
+              .map(
+                (doc) => {
+                  ...doc.data(),
+                  'id': doc.id,
+                  'fromCache': snapshot.metadata.isFromCache,
+                  if (!doc.metadata.hasPendingWrites &&
+                      doc.data()['updatedAt'] is Timestamp)
+                    'revisionMicros': (doc.data()['updatedAt'] as Timestamp)
+                        .microsecondsSinceEpoch,
+                },
+              )
+              .toList(),
+        ),
+    (rows, isCurrent, emit) async {
+      final wanted = [
+        for (final (i, row) in rows.indexed)
+          if (row['deleted'] != true)
+            if (row['mediaPath'] case final String path
+                when hasImage?.call(path) != true)
+              (i, path),
+      ];
+      if (wanted.isEmpty) return rows;
+      final result = [...rows];
+      var next = 0;
+      Future<void> hydrate() async {
+        while (isCurrent() && next < wanted.length) {
+          final (i, path) = wanted[next++];
+          try {
+            result[i] = {...rows[i], 'imageBase64': await _readImage(path)};
+          } catch (error) {
+            result[i] = {
+              ...rows[i],
+              'mediaLoadError': noteErrorMessage(error),
+              // Volver a pedirla no la hará aparecer.
+              if (error is FirebaseException &&
+                  error.code == 'object-not-found')
+                'mediaMissing': true,
+            };
           }
+          emit([...result]);
+        }
+      }
 
-          await Future.wait(List.generate(3, (_) => hydrate()));
-          return result;
-        },
-      );
+      await Future.wait(List.generate(3, (_) => hydrate()));
+      return rows;
+    },
+  );
 
   static Future<void> putNote(
     String spaceId,
@@ -496,7 +521,7 @@ class Backend {
           .putData(
             bytes,
             SettableMetadata(
-              contentType: note['mediaKind'] == 'drawing'
+              contentType: bytes.length > 1 && bytes[0] == 0x89
                   ? 'image/png'
                   : 'image/jpeg',
             ),
@@ -576,80 +601,87 @@ class Backend {
     return '${prefix}La sincronización está pendiente y se reintentará automáticamente.';
   }
 
+  static Query<Map<String, dynamic>> _scoresOf(String gameId) =>
+      db.collection('game_scores').where('game', isEqualTo: gameId);
+
   static Stream<List<Map<String, dynamic>>> watchHighscores({
     required String gameId,
-  }) => db
-      .collection('game_scores')
-      .where('game', isEqualTo: gameId)
+  }) => _scoresOf(gameId)
       .orderBy('score', descending: true)
       .limit(50)
-      .snapshots()
-      .map((s) => s.docs.map((d) => d.data()).toList());
+      .snapshots(includeMetadataChanges: true)
+      .map((s) {
+        // Sin red, una caché vacía no significa que nadie haya jugado.
+        if (s.metadata.isFromCache && s.docs.isEmpty) {
+          throw AccessFailure.offline;
+        }
+        return s.docs.map((d) => d.data()).toList();
+      });
 
-  static Future<int?> personalScore(String gameId) async {
+  /// Récord propio y su puesto entre todos los jugadores.
+  static Future<({int score, int place})?> personalRank(String gameId) async {
     if (uid == null) return null;
-    return (await db.collection('game_scores').doc('${uid}_$gameId').get())
-            .data()?['score']
-        as int?;
+    final score =
+        (await db.collection('game_scores').doc('${uid}_$gameId').get())
+                .data()?['score']
+            as int?;
+    if (score == null) return null;
+    final above = await _scoresOf(
+      gameId,
+    ).where('score', isGreaterThan: score).count().get();
+    return (score: score, place: (above.count ?? 0) + 1);
+  }
+
+  /// Récord del mural antiguo, anterior a la clasificación global.
+  static Future<int> _legacyScore(
+    String author,
+    String game,
+    Object? room,
+  ) async {
+    if (!validSpaceId(room)) return 0;
+    try {
+      final old = await db
+          .collection('spaces')
+          .doc(room as String)
+          .collection('scores')
+          .doc('${author}_$game')
+          .get();
+      return old.data()?['score'] as int? ?? 0;
+    } on FirebaseException catch (error) {
+      if (error.code != 'permission-denied') rethrow;
+      return 0;
+    }
   }
 
   static Future<void> submitHighscore(String game, int score) async {
     final author = uid;
     if (author == null || score <= 0) return;
     final ref = db.collection('game_scores').doc('${author}_$game');
-    final legacy = space == null
-        ? null
-        : db
-              .collection('spaces')
-              .doc(space)
-              .collection('scores')
-              .doc('${author}_$game');
-    var legacyBest = 0;
-    if (legacy != null) {
-      try {
-        legacyBest = (await legacy.get()).data()?['score'] as int? ?? 0;
-      } on FirebaseException catch (error) {
-        if (error.code != 'permission-denied') rethrow;
-      }
-    }
-    final record = await db.runTransaction(
+    final player = db.collection('players').doc(author);
+    await db.runTransaction(
       (tx) async {
         final current = (await tx.get(ref)).data();
-        final best = [
-          score,
-          current?['score'] as int? ?? 0,
-          legacyBest,
-        ].reduce((a, b) => a > b ? a : b);
-        final name = _nickname ?? auth.currentUser!.displayName ?? 'Jugador';
-        final data = {
+        final account = (await tx.get(player)).data();
+        final name = account?['nickname'];
+        // Nunca publicar el nombre de Google: el récord espera al apodo.
+        if (name is! String || name.isEmpty) {
+          throw StateError('Falta elegir un nombre de usuario.');
+        }
+        final before = current == null
+            ? await _legacyScore(author, game, account?['spaceId'])
+            : current['score'] as int? ?? 0;
+        final best = score > before ? score : before;
+        if (current?['score'] == best && current?['nickname'] == name) return;
+        tx.set(ref, {
           'user_id': author,
           'nickname': name,
           'game': game,
           'score': best,
           'updated_at': FieldValue.serverTimestamp(),
-        };
-        if (current?['score'] != best || current?['nickname'] != name) {
-          tx.set(ref, data);
-        }
-        return data;
+        });
       },
       timeout: const Duration(seconds: 12),
       maxAttempts: 3,
     );
-    if (legacy != null) {
-      try {
-        await db.runTransaction((tx) async {
-          final old = (await tx.get(legacy)).data();
-          final best = old?['score'] as int? ?? 0;
-          if (best <= (record['score'] as int) &&
-              (best != record['score'] ||
-                  old?['nickname'] != record['nickname'])) {
-            tx.set(legacy, record);
-          }
-        });
-      } on FirebaseException catch (error) {
-        if (error.code != 'permission-denied') rethrow;
-      }
-    }
   }
 }

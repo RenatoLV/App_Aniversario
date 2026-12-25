@@ -444,16 +444,153 @@ class LadyPainter extends CatPainter {
   CatKind get kind => CatKind.lady;
 }
 
-/// The opening scene draws the working foreleg at the wrapper's actual grip.
+/// A foreleg from the shoulder to whatever the paw is holding, with the same
+/// fur, stripes and pads as the body. [size] is the width of the cat's box.
+void paintCatForeleg(
+  Canvas canvas, {
+  required CatKind cat,
+  required Offset shoulder,
+  required Offset paw,
+  required double size,
+  bool leg = true,
+  bool pads = false,
+}) {
+  final unit = size / 100;
+  final along = paw - shoulder;
+  final length = along.distance;
+  final way = length < 1 ? const Offset(0, 1) : along / length;
+  final side = Offset(-way.dy, way.dx);
+  final painter = _CatPainter(
+    cat: cat,
+    action: CatAction.idle,
+    active: false,
+    phase: 0,
+    pet: 0,
+    focus: 0,
+    sleeping: false,
+    reaction: _CatGesture.heart,
+    feeding: false,
+    munching: false,
+    digging: false,
+    crying: false,
+    packProgress: 0,
+    showShadow: false,
+  );
+  // Close to the body only the paw shows, resting on what it holds.
+  if (leg && length > 34 * unit) {
+    // The elbow gives a little, less the further the paw reaches.
+    final bend = side * (math.max(0.0, 46 * unit - length) * .5 * way.dy.sign);
+    Offset at(double k) =>
+        Offset.lerp(shoulder, paw, k)! + bend * math.sin(k * math.pi);
+    final wide = 9.4 * unit, slim = 7.2 * unit;
+    final shape = Path()..moveTo((at(0) + side * wide).dx, (at(0) + side * wide).dy);
+    for (var i = 1; i <= 8; i++) {
+      final p = at(i / 8) + side * (wide + (slim - wide) * i / 8);
+      shape.lineTo(p.dx, p.dy);
+    }
+    for (var i = 8; i >= 0; i--) {
+      final p = at(i / 8) - side * (wide + (slim - wide) * i / 8);
+      shape.lineTo(p.dx, p.dy);
+    }
+    shape.close();
+    painter.shadedPath(
+      canvas,
+      shape,
+      shape.getBounds(),
+      top: painter.furLight,
+      mid: painter.fur,
+      bottom: painter.furShade,
+      border: painter.furOutline,
+      borderWidth: 1.1 * unit,
+    );
+    if (painter.maru) {
+      canvas.save();
+      canvas.clipPath(shape);
+      for (final k in const [.3, .52, .74]) {
+        canvas.drawLine(
+          at(k) - side * wide,
+          at(k) + side * wide,
+          Paint()
+            ..color = painter.dark
+            ..strokeWidth = 3.4 * unit,
+        );
+      }
+      canvas.restore();
+    }
+  }
+  canvas.save();
+  canvas.translate(paw.dx, paw.dy);
+  canvas.rotate((way.dx * .5).clamp(-.45, .45));
+  canvas.scale(unit);
+  painter._paintPaw(canvas, 0, 0, showPads: pads, rx: 10.5, ry: 7.4);
+  canvas.restore();
+}
+
+/// The same cat on its feet, for games where it walks around.
+/// [step] swings between -1 and 1 and lifts one paw or the other; 0 is still.
+/// A [turn] of 1 shows the back.
+class WalkingCatPainter extends CustomPainter {
+  const WalkingCatPainter({
+    required this.cat,
+    this.outfit = const CatOutfit(),
+    this.phase = 0,
+    this.turn = 0,
+    this.step = 0,
+    this.joy = 0,
+    this.blink = false,
+  });
+  final CatKind cat;
+  final CatOutfit outfit;
+  final double phase, turn, step, joy;
+  final bool blink;
+  @override
+  void paint(Canvas canvas, Size size) => _CatPainter(
+    cat: cat,
+    outfit: outfit,
+    action: CatAction.idle,
+    active: false,
+    phase: phase,
+    pet: joy,
+    focus: 0,
+    sleeping: false,
+    reaction: _CatGesture.heart,
+    feeding: false,
+    munching: false,
+    digging: false,
+    crying: false,
+    packProgress: 0,
+    showShadow: false,
+    forcedBlink: blink,
+    turn: turn,
+    step: step,
+  ).paint(canvas, size);
+  @override
+  bool shouldRepaint(WalkingCatPainter old) =>
+      old.cat != cat ||
+      old.outfit != outfit ||
+      old.phase != phase ||
+      old.turn != turn ||
+      old.step != step ||
+      old.joy != joy ||
+      old.blink != blink;
+}
+
+/// The opening scene draws both forelegs at the wrapper's actual grip.
 class PackOpeningCatPainter extends CustomPainter {
   final CatKind cat;
   final double progress;
   final CatOutfit outfit;
   final double cleanliness;
-  final double turn;
+  final double turn, gaze;
+  final double? joy;
+  final bool blink, showRestingPaws;
   const PackOpeningCatPainter({
     required this.cat,
     required this.progress,
+    this.gaze = 1,
+    this.joy,
+    this.blink = false,
+    this.showRestingPaws = false,
     this.outfit = const CatOutfit(),
     this.cleanliness = 100,
     this.turn = 0,
@@ -467,8 +604,8 @@ class PackOpeningCatPainter extends CustomPainter {
     action: CatAction.pack,
     active: false,
     phase: (progress * 2) % 1,
-    pet: ((progress - .76) / .24).clamp(0.0, 1.0),
-    focus: 1,
+    pet: joy ?? ((progress - .76) / .24).clamp(0.0, 1.0),
+    focus: gaze,
     sleeping: false,
     reaction: _CatGesture.heart,
     feeding: false,
@@ -477,13 +614,18 @@ class PackOpeningCatPainter extends CustomPainter {
     crying: false,
     packProgress: 0,
     showShadow: false,
-    forcedBlink: progress > .45 && progress < .52,
-    hideWorkingPaw: true,
+    forcedBlink: blink,
+    hideWorkingPaw: !showRestingPaws,
+    hideRestingPaw: !showRestingPaws,
     turn: turn,
   ).paint(canvas, size);
 
   @override
   bool shouldRepaint(PackOpeningCatPainter old) =>
+      old.gaze != gaze ||
+      old.joy != joy ||
+      old.blink != blink ||
+      old.showRestingPaws != showRestingPaws ||
       old.cat != cat ||
       old.progress != progress ||
       old.outfit != outfit ||
@@ -509,9 +651,10 @@ class _CatPainter extends CustomPainter {
   final double packProgress;
   final bool showShadow;
   final bool forcedBlink;
-  final bool hideWorkingPaw;
+  final bool hideWorkingPaw, hideRestingPaw;
   final double turn;
   final double anger;
+  final double step;
 
   const _CatPainter({
     required this.cat,
@@ -534,8 +677,10 @@ class _CatPainter extends CustomPainter {
     required this.showShadow,
     this.forcedBlink = false,
     this.hideWorkingPaw = false,
+    this.hideRestingPaw = false,
     this.turn = 0,
     this.anger = 0,
+    this.step = 0,
   });
 
   bool get maru => cat == CatKind.maru;
@@ -1272,25 +1417,31 @@ class _CatPainter extends CustomPainter {
     // Paws: in front/3-4 views, one foreleg reaches toward the current activity;
     // in back view, the haunches rest at the base and the tail wags in front.
     if (!isBack) {
+      if (!hideRestingPaw) {
       _paintPaw(
-        canvas,
-        37 + bodyShift * .25 - 6 * stretch,
-        86.5 + 2 * stretch,
-        showPads: !maru && sleeping,
-      );
+          canvas,
+          37 + bodyShift * .25 - 6 * stretch + clampedTurn * step * 9,
+          86.5 + 2 * stretch - math.max(0.0, step) * 7,
+          showPads: !maru && sleeping,
+        );
+      }
       if (!hideWorkingPaw && groom == 0) {
         canvas.save();
         canvas.translate(-reach * 9, -reach * 12);
         canvas.rotate(-reach * .15);
         _paintPaw(
           canvas,
-          65 + bodyShift * .25 + 6 * stretch,
-          86.5 + 2 * stretch,
+          65 + bodyShift * .25 + 6 * stretch - clampedTurn * step * 9,
+          86.5 + 2 * stretch + math.min(0.0, step) * 7,
           showPads: reach > .3 || (!maru && sleeping),
         );
         canvas.restore();
       }
     } else {
+      if (step != 0) {
+        _paintPaw(canvas, 38, 91 - math.max(0.0, step) * 6, showPads: step > .5);
+        _paintPaw(canvas, 62, 91 + math.min(0.0, step) * 6, showPads: step < -.5);
+      }
       // Back view: tail wags prominently over the lower back!
       _paintTail(
         canvas,
@@ -2342,6 +2493,7 @@ class _CatPainter extends CustomPainter {
       old.showShadow != showShadow ||
       old.forcedBlink != forcedBlink ||
       old.hideWorkingPaw != hideWorkingPaw ||
+      old.hideRestingPaw != hideRestingPaw ||
       old.turn != turn ||
       old.anger != anger;
 }
