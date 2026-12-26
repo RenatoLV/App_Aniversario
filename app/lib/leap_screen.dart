@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'bloc_stickers.dart';
 import 'cat_character.dart';
 import 'christmas_season.dart';
 import 'daily_goals.dart';
@@ -22,6 +23,16 @@ import 'coin_badge.dart';
 import 'game_pause_sheet.dart';
 import 'pc_controls.dart';
 import 'motion_accents.dart';
+
+/// Where the cat is drawn: once, or on both sides while it wraps around.
+List<double> leapCatSpots(double x, double half) => [
+  x,
+  if (x < half) x + LeapGame.width,
+  if (x > LeapGame.width - half) x - LeapGame.width,
+];
+
+/// Dark enough for white text over the brightest sky.
+const leapHudColor = Color(0xc217234d);
 
 class LeapScreen extends StatefulWidget {
   final GameStore store;
@@ -634,6 +645,14 @@ class _LeapScreenState extends State<LeapScreen>
             child: Image.memory(bytes, fit: BoxFit.contain),
           ),
           actions: [
+            KeepMemoryButton(
+              onKeep: () => widget.store.pinNote(
+                widget.store.newNote(
+                  'Mi salto en Ascenso Maruzon',
+                  imageBase64: base64Encode(bytes),
+                ),
+              ),
+            ),
             TextButton(
               onPressed: () => Navigator.pop(context),
               child: const Text('Volver al juego'),
@@ -1048,12 +1067,28 @@ class _LeapScreenState extends State<LeapScreen>
                                 },
                               ),
                             ),
-                            builder: (context, child) => Positioned(
-                              left: _game.x * scale - catSize / 2,
-                              top:
-                                  (_height - (_game.y - _game.camera)) * scale -
-                                  catSize * .94,
-                              child: child!,
+                            builder: (context, child) => Positioned.fill(
+                              child: IgnorePointer(
+                                child: Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    // Crossing a side shows half on each one.
+                                    for (final x in leapCatSpots(
+                                      _game.x,
+                                      catSize / scale / 2,
+                                    ))
+                                      Positioned(
+                                        left: x * scale - catSize / 2,
+                                        top:
+                                            (_height -
+                                                    (_game.y - _game.camera)) *
+                                                scale -
+                                            catSize * .94,
+                                        child: child!,
+                                      ),
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
                           AnimatedBuilder(
@@ -1145,6 +1180,9 @@ class _LeapScreenState extends State<LeapScreen>
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 IconButton(
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: leapHudColor,
+                                  ),
                                   onPressed: () => Navigator.pop(context),
                                   icon: const Icon(
                                     Icons.arrow_back,
@@ -1153,76 +1191,106 @@ class _LeapScreenState extends State<LeapScreen>
                                   tooltip: 'Volver',
                                 ),
                                 Expanded(
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(top: 6),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        // One line each: wrapping would cover
-                                        // the sky and the zone banner.
-                                        FittedBox(
-                                          fit: BoxFit.scaleDown,
-                                          child: Text(
-                                            'Puntos: ${_game.points}',
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.w900,
-                                              fontSize: 21,
-                                              color: Colors.white,
-                                              shadows: [
-                                                Shadow(
-                                                  color: Color(0xff184e75),
-                                                  blurRadius: 3,
-                                                  offset: Offset(0, 2),
-                                                ),
-                                              ],
+                                  child: Align(
+                                    alignment: Alignment.topLeft,
+                                    child: Container(
+                                      key: const ValueKey('leap-score'),
+                                      margin: const EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: leapHudColor,
+                                        borderRadius: BorderRadius.circular(16),
+                                      ),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          // One line each: wrapping would cover
+                                          // the sky and the zone banner.
+                                          FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            child: Text(
+                                              'Puntos: ${_game.points}',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w900,
+                                                fontSize: 21,
+                                                color: Colors.white,
+                                                shadows: [
+                                                  Shadow(
+                                                    color: Color(0xff184e75),
+                                                    blurRadius: 3,
+                                                    offset: Offset(0, 2),
+                                                  ),
+                                                ],
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                        FittedBox(
-                                          fit: BoxFit.scaleDown,
-                                          child: Text(
-                                            '${coinsText(_game.coins)} · récord $_best',
-                                            style: const TextStyle(
-                                              fontSize: 12,
-                                              color: Colors.white,
-                                              fontWeight: FontWeight.w700,
+                                          FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            child: Text(
+                                              '${coinsText(_game.coins)} · récord $_best',
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                color: Colors.white,
+                                                fontWeight: FontWeight.w700,
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
-                                AudioSettingsButton(
-                                  color: Colors.white,
-                                  onOpen: _running ? () => _pause(true) : null,
-                                  onClose: _running
-                                      ? () => _pause(false)
-                                      : null,
-                                ),
-                                IconButton(
-                                  onPressed: _started && !_capturing
-                                      ? _camera
-                                      : null,
-                                  tooltip: 'Capturar salto',
-                                  icon: const Icon(
-                                    Icons.photo_camera_outlined,
-                                    color: Colors.white,
+                                DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: leapHudColor,
+                                    borderRadius: BorderRadius.circular(24),
                                   ),
-                                ),
-                                IconButton(
-                                  onPressed: _started
-                                      ? _game.over
-                                            ? null
-                                            : () => _pause(!_paused)
-                                      : null,
-                                  tooltip: _paused ? 'Reanudar' : 'Pausar',
-                                  icon: Icon(
-                                    _paused
-                                        ? Icons.play_arrow_rounded
-                                        : Icons.pause_rounded,
-                                    color: Colors.white,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      AudioSettingsButton(
+                                        color: Colors.white,
+                                        onOpen: _running
+                                            ? () => _pause(true)
+                                            : null,
+                                        onClose: _running
+                                            ? () => _pause(false)
+                                            : null,
+                                      ),
+                                      IconButton(
+                                        onPressed: _started && !_capturing
+                                            ? _camera
+                                            : null,
+                                        tooltip: 'Capturar salto',
+                                        icon: const Icon(
+                                          Icons.photo_camera_outlined,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                      IconButton(
+                                        onPressed: _started
+                                            ? _game.over
+                                                  ? null
+                                                  : () => _pause(!_paused)
+                                            : null,
+                                        tooltip: _paused
+                                            ? 'Reanudar'
+                                            : 'Pausar',
+                                        icon: Icon(
+                                          _paused
+                                              ? Icons.play_arrow_rounded
+                                              : Icons.pause_rounded,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],

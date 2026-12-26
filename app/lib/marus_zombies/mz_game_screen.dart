@@ -5,6 +5,8 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import '../game_audio.dart';
 import '../game_pause_sheet.dart';
+import '../house_day_cycle.dart';
+import '../patio_weather.dart';
 import '../pc_controls.dart';
 import '../store.dart';
 import 'mz_catalog.dart';
@@ -29,10 +31,12 @@ class MzGameScreen extends StatefulWidget {
     required this.sim,
     required this.progress,
     this.store,
+    this.weather,
   });
   final MzSimulation sim;
   final MzProgress progress;
   final GameStore? store;
+  final PatioWeather? weather;
   @override
   State<MzGameScreen> createState() => _MzGameScreenState();
 }
@@ -365,17 +369,14 @@ class _MzGameScreenState extends State<MzGameScreen>
     if (next) await _worldTransition();
     if (!mounted) return;
     final level = next ? mzNextLevel(sim.level)! : sim.level;
-    final deck = sim.deck.where(level.allowed.contains).toList();
+    final cards = level.choices(widget.progress.highest);
+    final deck = sim.deck.where(cards.contains).toList();
     // A full team stays as it was chosen; the new card is announced instead.
     MzCat? left;
     if (next) {
-      final newest = level.allowed.last;
-      if (!deck.contains(newest)) {
-        if (deck.length < 6) {
-          deck.add(newest);
-        } else if (receipt?.newCards.contains(newest) ?? false) {
-          left = newest;
-        }
+      final newest = receipt?.newCards.lastOrNull;
+      if (newest != null && !deck.contains(newest)) {
+        deck.length < 6 ? deck.add(newest) : left = newest;
       }
     }
     setState(() {
@@ -869,6 +870,16 @@ class _MzGameScreenState extends State<MzGameScreen>
                                                   focusCell:
                                                       preview ??
                                                       (_arrows ? cursor : null),
+                                                  light: mzPatioLight(
+                                                    sim.level.world,
+                                                    HouseLight.at(
+                                                      DateTime.now(),
+                                                    ),
+                                                    widget
+                                                        .weather
+                                                        ?.conditions
+                                                        ?.sky,
+                                                  ),
                                                   reducedMotion: _still,
                                                   repaint: _boardFrame,
                                                 ),
@@ -975,6 +986,14 @@ class _MzGameScreenState extends State<MzGameScreen>
               ),
             ),
           ),
+          if (!survival) ...[
+            const SizedBox(width: 6),
+            MzStarGoals(
+              roombas: sim.roombasStar,
+              objective: sim.objectiveStar,
+              goal: sim.level.objective,
+            ),
+          ],
           const SizedBox(width: 8),
           Expanded(
             flex: 2,

@@ -9,6 +9,7 @@ import 'audio_settings_panel.dart';
 import 'cat_selector.dart';
 import 'coin_badge.dart';
 import 'game_pause_sheet.dart';
+import 'game_result.dart';
 import 'pc_controls.dart';
 import 'football_game.dart';
 import 'game_audio.dart';
@@ -45,9 +46,17 @@ class _FootballScreenState extends State<FootballScreen>
   Offset _start = Offset.zero, _end = Offset.zero;
   final List<Offset> _path = [];
   CatKind keeper = CatKind.maru;
+  CatKind get kicker => keeper == CatKind.maru ? CatKind.lady : CatKind.maru;
+  String get _keeperName => CatSelector.nameOf(keeper);
+  String get _kickerName => CatSelector.nameOf(kicker);
   bool _manualPaused = false, _backgrounded = false;
   bool get _paused => _manualPaused || _backgrounded;
   bool _wasReady = true;
+
+  /// The shots of the running shoot-out; null while playing freely.
+  List<bool>? _round;
+  static const roundShots = 5, roundWin = 3;
+  bool get _roundOver => (_round?.length ?? 0) >= roundShots;
   String _message = 'Desliza la pelota hacia el arco';
   @override
   void initState() {
@@ -90,12 +99,54 @@ class _FootballScreenState extends State<FootballScreen>
     _syncTicker();
     if (game.ready == _wasReady) return;
     _wasReady = game.ready;
-    if (game.ready && mounted) {
+    if (game.ready && _roundOver) {
+      unawaited(_finishRound());
+    } else if (game.ready && mounted) {
       setState(
         () => _message =
             'Cambia de esquina o curva tu trazo · hasta +$_best'
             '${game.target == null ? '' : ' · ¡Diana dorada: +${FootballGame.targetCoins}!'}',
       );
+    }
+  }
+
+  void _setRound(bool on) {
+    if (!game.ready || _pointer != null || on == (_round != null)) return;
+    setState(() {
+      _round = on ? [] : null;
+      _message = on
+          ? 'Tanda de $roundShots: marca $roundWin o más para ganarle a $_keeperName'
+          : 'Desliza la pelota hacia el arco';
+    });
+  }
+
+  bool _showingResult = false;
+  Future<void> _finishRound() async {
+    if (_showingResult || !mounted) return;
+    _showingResult = true;
+    final goals = _round!.where((v) => v).length, won = goals >= roundWin;
+    final again = await showGameResult(
+      context,
+      game: ResultTheme.football,
+      victory: won,
+      title: won
+          ? '¡$_kickerName ganó la tanda!'
+          : '¡$_keeperName ganó la tanda!',
+      detail: 'Fútbol de patitas · Duelo de $_kickerName contra $_keeperName',
+      stat: '$goals de $roundShots ${goals == 1 ? 'gol' : 'goles'}',
+      caption:
+          'Récord de racha: ${widget.store.footballBestStreak}\nLas monedas de cada gol ya están guardadas.',
+      again: 'Otra tanda',
+    );
+    _showingResult = false;
+    if (!mounted) return;
+    if (again == true) {
+      setState(() {
+        _round = [];
+        _message = 'Tanda nueva: marca $roundWin o más';
+      });
+    } else {
+      Navigator.pop(context);
     }
   }
 
@@ -124,6 +175,7 @@ class _FootballScreenState extends State<FootballScreen>
   }
 
   void _result(FootballResult result, int streak, int attempt) {
+    if (!_roundOver) _round?.add(result == FootballResult.goal);
     if (result == FootballResult.goal) {
       unawaited(
         widget.store.recordFootballGoal(
@@ -153,9 +205,8 @@ class _FootballScreenState extends State<FootballScreen>
                 ? '¡Gol! +${game.goalCoins} · Cambia de esquina y gana más'
                 : '¡Gol! +${game.goalCoins} monedas',
           FootballResult.save when game.anticipated =>
-            '¡${keeper == CatKind.maru ? 'Maru' : 'Lady'} te leyó! Cambia de esquina o usa curva',
-          FootballResult.save =>
-            '¡${keeper == CatKind.maru ? 'Maru' : 'Lady'} atajó! Intenta a una esquina',
+            '¡$_keeperName te leyó! Cambia de esquina o usa curva',
+          FootballResult.save => '¡$_keeperName atajó! Intenta a una esquina',
           FootballResult.weak => 'Un poco más de fuerza en el próximo tiro',
           FootballResult.wide =>
             game.touchedPost
@@ -175,6 +226,7 @@ class _FootballScreenState extends State<FootballScreen>
         content: const Text(
           'Tiro: toca la pelota o cerca de ella, desliza hacia el arco y suelta. La línea muestra hasta dónde llega.\n\n'
           'Curva: dibuja una curva y la línea cambia a naranja. Engaña al arquero si no se la espera.\n\n'
+          'Duelo: uno ataja y el otro patea, con la ropa que llevan en la casita. En la tanda de 5, ganas con 3 goles o más.\n\n'
           'Arquero: recuerda tus esquinas y también tus curvas. Un «!» avisa que te leyó y un «?!» que lo sorprendiste.\n\n'
           'Monedas: un gol da 25. Si repites la esquina de tu último gol da 12 y después 6. Los tiros atajados no bajan el premio.\n\n'
           'Diana dorada: aparece cada cuatro tiros. Si la pelota entra por ella, ganas 15 más.',
@@ -276,13 +328,39 @@ class _FootballScreenState extends State<FootballScreen>
                                 textKey: const ValueKey('goal-coins'),
                               ),
                             ),
-                            Text(
-                              'Racha: ${game.streak} · Récord: ${widget.store.footballBestStreak}',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
+                            if (_round case final List<bool> shots)
+                              Semantics(
+                                label:
+                                    'Tanda: ${shots.where((v) => v).length} goles en ${shots.length} de $roundShots tiros',
+                                child: Row(
+                                  key: const ValueKey('goal-round'),
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    for (var i = 0; i < roundShots; i++)
+                                      Icon(
+                                        i >= shots.length
+                                            ? Icons.circle_outlined
+                                            : shots[i]
+                                            ? Icons.sports_soccer_rounded
+                                            : Icons.cancel_rounded,
+                                        size: 18,
+                                        color: i >= shots.length
+                                            ? const Color(0xff63776c)
+                                            : shots[i]
+                                            ? const Color(0xff2f7a4f)
+                                            : const Color(0xffb3492c),
+                                      ),
+                                  ],
+                                ),
+                              )
+                            else
+                              Text(
+                                'Racha: ${game.streak} · Récord: ${widget.store.footballBestStreak}',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
-                            ),
                           ],
                         ),
                       ),
@@ -301,10 +379,21 @@ class _FootballScreenState extends State<FootballScreen>
                             selected: keeper,
                             keyPrefix: 'goal-keeper-',
                             onSelected: (cat) {
-                              if (game.ready && _pointer == null) {
+                              // In a shoot-out the duel is already set.
+                              if (game.ready &&
+                                  _pointer == null &&
+                                  (_round?.isEmpty ?? true)) {
                                 setState(() => keeper = cat);
                               }
                             },
+                          ),
+                          const SizedBox(width: 8),
+                          ChoiceChip(
+                            key: const ValueKey('goal-round-toggle'),
+                            materialTapTargetSize: MaterialTapTargetSize.padded,
+                            label: const Text('Tanda de 5'),
+                            selected: _round != null,
+                            onSelected: _setRound,
                           ),
                         ],
                       ),
@@ -338,6 +427,7 @@ class _FootballScreenState extends State<FootballScreen>
                                     behavior: HitTestBehavior.opaque,
                                     onPointerDown: (event) {
                                       if (_paused ||
+                                          _roundOver ||
                                           _pointer != null ||
                                           (position(event.localPosition) -
                                                       FootballGame.origin)
@@ -416,6 +506,8 @@ class _FootballScreenState extends State<FootballScreen>
                                           outfit: widget.store.catCare.outfit(
                                             keeper,
                                           ),
+                                          kickerOutfit: widget.store.catCare
+                                              .outfit(kicker),
                                           reducedMotion:
                                               MediaQuery.disableAnimationsOf(
                                                 context,
@@ -539,6 +631,7 @@ class FootballPainter extends CustomPainter {
     required this.clouds,
     required this.keeper,
     required this.outfit,
+    this.kickerOutfit = const CatOutfit(),
     this.reducedMotion = false,
   }) : super(repaint: Listenable.merge([game, weather, breeze, clouds]));
   final FootballGame game;
@@ -547,7 +640,7 @@ class FootballPainter extends CustomPainter {
   final Animation<double> breeze;
   final Animation<double> clouds;
   final CatKind keeper;
-  final CatOutfit outfit;
+  final CatOutfit outfit, kickerOutfit;
   final bool reducedMotion;
   @override
   void paint(Canvas c, Size size) {
@@ -677,7 +770,9 @@ class FootballPainter extends CustomPainter {
             outfit: outfit,
           );
     painter.paint(c, const Size(110, 110));
+    _reach(c, dive * .42, dive.abs() * 9);
     c.restore();
+    _kicker(c);
     // What he makes of the shot, for as long as it flies.
     final thought = !game.flying || game.result != null
         ? null
@@ -791,14 +886,15 @@ class FootballPainter extends CustomPainter {
     }
     c.drawOval(
       Rect.fromCenter(
-        center: game.ball + const Offset(2, 19),
-        width: 33,
-        height: 10,
+        center: game.ball + Offset(2, 19 * game.ballScale),
+        width: (33 - game.ballLift * .5) * game.ballScale,
+        height: (10 - game.ballLift * .16) * game.ballScale,
       ),
       Paint()..color = const Color(0x30304636),
     );
     c.save();
-    c.translate(game.ball.dx, game.ball.dy);
+    c.translate(game.ball.dx, game.ball.dy - game.ballLift);
+    c.scale(game.ballScale);
     c.rotate(game.rotation);
     const ballRect = Rect.fromLTWH(-18, -18, 36, 36);
     c.drawCircle(
@@ -905,6 +1001,71 @@ class FootballPainter extends CustomPainter {
     c.restore();
   }
 
+  /// Both paws go for the ball while it can still be stopped. The canvas is
+  /// already in the 110 × 110 box of the keeper, leaning with him.
+  void _reach(Canvas c, double lean, double hop) {
+    if (!game.flying || game.result != null || game.age < .08) return;
+    final gap = game.ball.dy - FootballGame.keeperFeet;
+    final near = (1 - gap / 170).clamp(0.0, 1.0);
+    if (near <= 0) return;
+    final from =
+        game.ball -
+        Offset(0, game.ballLift) -
+        Offset(game.keeperX, FootballGame.keeperY + 24 - hop);
+    final ball =
+        Offset(
+          from.dx * math.cos(-lean) - from.dy * math.sin(-lean),
+          from.dx * math.sin(-lean) + from.dy * math.cos(-lean),
+        ) +
+        const Offset(55, 100);
+    for (final side in [-1.0, 1.0]) {
+      final shoulder = Offset(55 + side * 15, 70);
+      final way = ball + Offset(side * 9, 0) - shoulder;
+      final length = math.min(way.distance, 20 + 30 * near);
+      if (way.distance < 1) continue;
+      paintCatForeleg(
+        c,
+        cat: keeper,
+        shoulder: shoulder,
+        paw: shoulder + way / way.distance * length,
+        size: 88,
+        pads: true,
+      );
+    }
+  }
+
+  /// The other cat of the couple takes the shot, seen from behind.
+  void _kicker(Canvas c) {
+    final cat = keeper == CatKind.maru ? CatKind.lady : CatKind.maru;
+    // It runs to the ball with the kick and goes back to its place.
+    final run = reducedMotion || !game.flying || game.age > .55
+        ? 0.0
+        : math.sin((game.age / .55) * math.pi);
+    final scored = game.result == FootballResult.goal;
+    final hop = scored && !reducedMotion
+        ? math.sin(game.resultAge * math.pi * 3).abs() *
+              14 *
+              (1 - (game.resultAge / 1.25).clamp(0.0, 1.0))
+        : 0.0;
+    final feet = Offset(88 + run * 50, 556 - run * 14 - hop);
+    c.drawOval(
+      Rect.fromCenter(center: feet.translate(0, hop), width: 66, height: 12),
+      Paint()..color = const Color(0x2e304636),
+    );
+    c.save();
+    c.translate(feet.dx - 50, feet.dy - 94);
+    WalkingCatPainter(
+      cat: cat,
+      outfit: kickerOutfit,
+      phase: breeze.value,
+      // After the shot it turns round to share the result.
+      turn: game.result == null ? .86 : 0,
+      step: run > 0 ? math.sin(game.age * 26) : 0,
+      joy: scored && !reducedMotion ? 1 : 0,
+    ).paint(c, const Size(100, 100));
+    c.restore();
+  }
+
   @override
   bool shouldRepaint(covariant FootballPainter old) =>
       old.game != game ||
@@ -912,5 +1073,6 @@ class FootballPainter extends CustomPainter {
       old.light != light ||
       old.keeper != keeper ||
       old.outfit != outfit ||
+      old.kickerOutfit != kickerOutfit ||
       old.reducedMotion != reducedMotion;
 }

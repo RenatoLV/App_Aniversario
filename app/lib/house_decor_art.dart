@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'paw_art.dart';
 import 'card_media.dart';
 import 'christmas_decor.dart';
 import 'house_day_cycle.dart';
@@ -16,32 +17,8 @@ Paint _ink(Color color, [double? width]) => Paint()
   ..strokeWidth = width ?? 1
   ..strokeCap = StrokeCap.round;
 
-void paintPaw(Canvas c, Offset at, double size, Color color) {
-  final p = _ink(color);
-  c.drawOval(
-    Rect.fromCenter(
-      center: at + Offset(0, size * .18),
-      width: size * .62,
-      height: size * .5,
-    ),
-    p,
-  );
-  for (final (x, y) in const [
-    (-.38, -.08),
-    (-.14, -.34),
-    (.14, -.34),
-    (.38, -.08),
-  ]) {
-    c.drawOval(
-      Rect.fromCenter(
-        center: at + Offset(size * x, size * y),
-        width: size * .2,
-        height: size * .27,
-      ),
-      p,
-    );
-  }
-}
+void paintPaw(Canvas c, Offset at, double size, Color color) =>
+    paintPawMark(c, at, size * .96, color);
 
 void paintRug(Canvas c, Rect at, String kind, Color? accent) {
   if (kind == 'none') return;
@@ -89,12 +66,7 @@ void paintSeat(Canvas c, Rect at, String kind, Color? accent) {
     }
     c.restore();
     c.drawOval(
-      Rect.fromLTWH(
-        at.left + at.width * .05,
-        at.top,
-        at.width * .9,
-        h * .56,
-      ),
+      Rect.fromLTWH(at.left + at.width * .05, at.top, at.width * .9, h * .56),
       _ink(soft),
     );
     return;
@@ -189,9 +161,7 @@ class CornerPainter extends CustomPainter {
               ..moveTo(0, 20)
               ..cubicTo(-16, 8, -12, -12, 0, -22)
               ..cubicTo(12, -12, 16, 8, 0, 20),
-            _ink(
-              i.isEven ? const Color(0xff6f9f80) : const Color(0xff87b594),
-            ),
+            _ink(i.isEven ? const Color(0xff6f9f80) : const Color(0xff87b594)),
           );
           c.drawLine(
             const Offset(0, 16),

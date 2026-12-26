@@ -31,7 +31,8 @@ La esencia es la del Space Invaders clásico: formación ordenada, piezas peque�
 | --- | --- |
 | Nave | 60–64 de ancho (15–18 %). `shipHalfW` es su mitad y define hasta dónde puede moverse |
 | Compañera en Dúo | A `partnerGap` de distancia y más pequeña (`partnerScale`), para no taparse |
-| Jefe | 20–25 % del ancho (`bossScale`), parejo con su caja de golpe de 78 |
+| Jefe | 20–25 % del ancho (`bossScale`) |
+| Golpe a un jefe | `SpaceEnemy.hitBoxes`: cajas propias que siguen la silueta de cada jefe. Un disparo que pasa por un hueco no cuenta |
 | Pantalla | Marcador cerca del 7 %, combate más del 76 %, controles cerca del 10 % |
 
 `SpaceInvadersPainter.viewOf` decide qué se ve: la arena se apoya abajo y lo que sobra en pantallas altas es cielo. No cambia las reglas ni la dificultad. La compañera apunta un poco hacia adentro para que separarla no haga el juego más fácil.
@@ -77,6 +78,8 @@ Medido con 150 partidas simuladas por nivel, empezando cada uno con 3 corazones,
 | 3 | 62 % → 75 % | 55 % → 24 % | 22 s → 11 s |
 | 4 | 44 % → 49 % | 64 % → 31 % | 19 s → 11 s |
 | 5 | 28 % → 19 % | 65 % → 32 % | 21 s → 11 s |
+
+Al ajustar el golpe a la silueta de los jefes, los niveles 3 y 4 bajaron unos 5 puntos (70 % → 65 % y 49 % → 44 %); los demás se movieron 2 puntos o menos. Se comparó con el mismo simulador, el mismo día.
 
 Con `pawShots` en 35 el Zarpazo tarda unos 25 s, pero los niveles 3 a 5 casi no se pasan (9 %, 2 % y 0 %).
 

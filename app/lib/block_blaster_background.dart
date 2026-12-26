@@ -93,7 +93,11 @@ class _BlockBlasterWallpaper extends CustomPainter {
         }
       }
     }
-    const ChristmasSnowPainter(.35, count: 20, opacity: .38).paint(canvas, size);
+    const ChristmasSnowPainter(
+      .35,
+      count: 20,
+      opacity: .38,
+    ).paint(canvas, size);
   }
 
   @override

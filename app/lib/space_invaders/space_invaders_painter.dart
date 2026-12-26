@@ -30,7 +30,7 @@ class SpaceInvadersPainter extends CustomPainter {
 
   /// Boss drawings are about 105 wide: this leaves them near the 78 of their
   /// hit box, between a fifth and a quarter of the arena.
-  static const bossScale = .8;
+  static const bossScale = SpaceEnemy.bossScale;
 
   /// The partner flies a little smaller, so both ships fit side by side.
   static const partnerScale = .78;

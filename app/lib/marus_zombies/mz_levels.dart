@@ -46,6 +46,18 @@ class MzLevel {
           },
         ]
       : mzUnlockedCats(world == MzWorld.cemetery ? 10 : id);
+
+  /// What the player can bring: every card already won, also to the first
+  /// missions. Only the daily challenge lends a closed team.
+  List<MzCat> choices(int highest) =>
+      mode == MzMode.challenge ? allowed : mzUnlockedCats(highest);
+
+  /// Mummies carried in by each sandstorm of Egypt.
+  int get stormSize => world != MzWorld.egypt
+      ? 0
+      : number >= 5
+      ? 2
+      : 1;
   List<MzEnemy> get enemies => [
     MzEnemy.common,
     if (id >= 2) MzEnemy.cone,

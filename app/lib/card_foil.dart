@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import 'pack_opening.dart' show paintPackPaw;
+import 'paw_art.dart';
 import 'store.dart';
 
 /// Colour that names a foil on buttons, frames and labels.
@@ -120,13 +120,13 @@ class FoilPainter extends CustomPainter {
         final along = (at.dx / size.width + at.dy / size.height) / 2;
         final near = (1 - (along - band).abs() * 4).clamp(0.0, 1.0);
         final edge = _edge(at, size);
-        paintPackPaw(
+        paintPawMark(
           canvas,
           at + const Offset(.8, 1),
           cell * .5,
           const Color(0xff6b3f00).withValues(alpha: .28 * edge),
         );
-        paintPackPaw(
+        paintPawMark(
           canvas,
           at,
           cell * .5,
@@ -180,7 +180,7 @@ class _NextCardPainter extends CustomPainter {
           ..strokeWidth = 2
           ..color = color,
       );
-      if (paw) paintPackPaw(canvas, Offset.zero, 11, color);
+      if (paw) paintPawMark(canvas, Offset.zero, 11, color);
       canvas.restore();
     }
 

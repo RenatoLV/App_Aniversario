@@ -2,6 +2,8 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
+import '../house_day_cycle.dart';
+import '../patio_weather.dart';
 import '../text_cache.dart';
 import 'mz_catalog.dart';
 import 'mz_simulation.dart';
@@ -205,6 +207,28 @@ class _Portrait extends CustomPainter {
   bool shouldRepaint(_Portrait oldDelegate) => cat != oldDelegate.cat;
 }
 
+/// The first garden is the patio of the house: a hint of its hour and sky.
+/// Faint on purpose, so that tiles and cats read the same all day.
+Color? mzPatioLight(MzWorld world, HouseLight light, PatioSky? sky) {
+  if (world != MzWorld.patio) return null;
+  final hour = light.night > .02
+      ? Color.lerp(
+          const Color(0x00ff9d5c),
+          const Color(0x2e1b2a66),
+          light.night,
+        )!
+      : const Color(0x001b2a66);
+  final warm = const Color(0xffff9d5c).withValues(alpha: .13 * light.warmth);
+  final weather = switch (sky) {
+    PatioSky.cloudy || PatioSky.fog => const Color(0x12607a88),
+    PatioSky.rain || PatioSky.storm => const Color(0x1e3f5a78),
+    PatioSky.snow => const Color(0x1affffff),
+    _ => const Color(0x00000000),
+  };
+  final mixed = Color.alphaBlend(weather, Color.alphaBlend(warm, hour));
+  return mixed.a < .01 ? null : mixed;
+}
+
 class MzBoardPainter extends CustomPainter {
   MzBoardPainter(
     this.sim, {
@@ -218,6 +242,7 @@ class MzBoardPainter extends CustomPainter {
     this.secondStagePowers = true,
     this.finalDefenderPowers = true,
     this.refinedBoss = true,
+    this.light,
     super.repaint,
   });
   final MzSimulation sim;
@@ -230,6 +255,9 @@ class MzBoardPainter extends CustomPainter {
   final bool secondStagePowers;
   final bool finalDefenderPowers;
   final bool refinedBoss;
+
+  /// The hour and the weather outside, over the ground and under everyone.
+  final Color? light;
   final MzSceneryCache? scenery;
   final MzVisualFeedback? visuals;
   final MzThreatFeedback? threats;
@@ -409,6 +437,7 @@ class MzBoardPainter extends CustomPainter {
         );
       }
     }
+    if (light != null) c.drawRect(Offset.zero & size, Paint()..color = light!);
     if (focusCell != null) {
       final (r, col) = focusCell!;
       final rect = Rect.fromLTWH(
@@ -556,13 +585,16 @@ class MzBoardPainter extends CustomPainter {
                 : visuals?.performance(e.id, sim.time) ?? 0,
             hurt: reducedMotion ? 0 : visuals?.hurt(e.id, sim.time) ?? 0,
           );
-          _health(
-            c,
-            pos.translate(0, -g.ch * .8),
-            g.cw * 1.5,
-            e.hp / e.kind.health,
-            false,
-          );
+          // Its bar is the one on top of the garden: one is enough.
+          if (threats == null) {
+            _health(
+              c,
+              pos.translate(0, -g.ch * .8),
+              g.cw * 1.5,
+              e.hp / e.kind.health,
+              false,
+            );
+          }
         } else {
           _actor(
             c,
@@ -651,6 +683,18 @@ class MzBoardPainter extends CustomPainter {
     }
     for (final w in sim.warnings) {
       final pos = g.point(w.row, w.col + .5);
+      if (w.type == 'sand') {
+        mzPaintSandstorm(
+          c,
+          b,
+          pos,
+          g.cw,
+          g.ch,
+          1 - ((w.at - sim.time) / 4).clamp(0.0, 1.0),
+          reducedMotion ? 0 : sim.time,
+        );
+        continue;
+      }
       // A sight that closes in on the tile about to be hit.
       final pulse = reducedMotion ? .5 : (sim.time * 2) % 1;
       final spot = Rect.fromCenter(

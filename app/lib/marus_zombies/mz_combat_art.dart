@@ -793,3 +793,62 @@ void mzPaintTunaResource(
     c.translate(-pos.dx, -pos.dy);
   }
 }
+
+/// It crosses the garden from the right and stops on the tile where the
+/// mummy will come out. [progress] goes from 0, just seen, to 1, landing.
+void mzPaintSandstorm(
+  Canvas c,
+  Rect board,
+  Offset landing,
+  double cw,
+  double ch,
+  double progress,
+  double time,
+) {
+  final spot = Rect.fromCenter(
+    center: landing.translate(0, ch * .2),
+    width: cw * .92,
+    height: ch * .42,
+  );
+  c.drawOval(spot, Paint()..color = const Color(0x66d9822b));
+  c.drawOval(
+    spot,
+    Paint()
+      ..color = const Color(0xffa24d12)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.5,
+  );
+  final x =
+      board.right +
+      cw * .4 +
+      (landing.dx - board.right - cw * .4) *
+          Curves.easeOutCubic.transform(progress);
+  final height = ch * 1.15, foot = landing.dy + ch * .36;
+  for (var i = 0; i < 9; i++) {
+    final up = i / 8;
+    final width = cw * (.24 + up * .72);
+    final sway = math.sin(time * 7 + i * .8) * cw * .07;
+    final ring = Rect.fromCenter(
+      center: Offset(x + sway, foot - up * height),
+      width: width,
+      height: ch * .2,
+    );
+    c.drawOval(
+      ring,
+      Paint()
+        ..color = (i.isEven ? const Color(0xffe2b36a) : const Color(0xffc99246))
+            .withValues(alpha: .74),
+    );
+    c.drawArc(
+      ring,
+      time * 9 + i,
+      2.2,
+      false,
+      Paint()
+        ..color = const Color(0xffffeec4)
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = 2,
+    );
+  }
+}

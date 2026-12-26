@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'app_theme.dart';
 import 'cat_character.dart';
 import 'christmas_decor.dart';
+import 'christmas_season.dart';
 
 const releasePrefix =
     'https://github.com/RenatoLV/App_Aniversario/releases/download/';
@@ -56,8 +57,7 @@ class AvailableUpdate {
     final url = apk['browser_download_url'] as String;
     final code = metadata['versionCode'] as int;
     final rawSha = metadata['sha256'] as String?;
-    if (rawSha == null ||
-        !RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(rawSha)) {
+    if (rawSha == null || !RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(rawSha)) {
       throw const FormatException('SHA-256 inválido');
     }
     if (code < 1 || !isReleaseUrl(url, '.apk')) {
@@ -91,9 +91,7 @@ class AvailableUpdate {
         final url = asset is Map && asset['name'] == patch['file']
             ? asset['browser_download_url']
             : null;
-        if (size is int &&
-            url is String &&
-            isReleaseUrl(url, '.patch')) {
+        if (size is int && url is String && isReleaseUrl(url, '.patch')) {
           return (url, size);
         }
       }
@@ -111,6 +109,114 @@ enum _UpdateStage {
   needsPermission,
   ready,
   error,
+}
+
+/// The newer version found, if any. The menu shows a dot while there is one.
+final availableUpdate = ValueNotifier<AvailableUpdate?>(null);
+
+/// Looks for a new version when the app starts and marks [child] with a dot.
+class AppUpdateDot extends StatefulWidget {
+  const AppUpdateDot({
+    super.key,
+    required this.child,
+    this.channel,
+    this.client,
+  });
+  final Widget child;
+  final MethodChannel? channel;
+  final http.Client Function()? client;
+  @override
+  State<AppUpdateDot> createState() => _AppUpdateDotState();
+}
+
+class _AppUpdateDotState extends State<AppUpdateDot> {
+  @override
+  void initState() {
+    super.initState();
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      unawaited(
+        _lookForUpdate(
+          widget.channel ?? _AppUpdateButtonState._defaultChannel,
+          widget.client,
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: availableUpdate,
+    child: widget.child,
+    builder: (context, update, child) => Badge(
+      key: const ValueKey('update-dot'),
+      isLabelVisible: update != null,
+      smallSize: 10,
+      backgroundColor: const Color(0xffc93b46),
+      child: child,
+    ),
+  );
+}
+
+Future<({String installed, AvailableUpdate? update, String status})>
+_lookForUpdate(
+  MethodChannel channel,
+  http.Client Function()? clientFactory,
+) async {
+  var installed = '';
+  http.Client? client;
+  try {
+    final local = await channel.invokeMapMethod<String, dynamic>('version');
+    if (local == null) throw const FormatException('Sin versión local');
+    client = clientFactory?.call() ?? http.Client();
+    installed = local['name'] as String? ?? '';
+    final code = local['code'] as int? ?? 0;
+    final response = await client
+        .get(
+          Uri.parse(
+            'https://api.github.com/repos/RenatoLV/App_Aniversario/releases/latest',
+          ),
+          headers: {'Accept': 'application/vnd.github+json'},
+        )
+        .timeout(const Duration(seconds: 12));
+    if (response.statusCode != 200) {
+      throw Exception('GitHub ${response.statusCode}');
+    }
+    final release = jsonDecode(response.body) as Map<String, dynamic>;
+    final asset = (release['assets'] as List)
+        .cast<Map<String, dynamic>>()
+        .firstWhere((a) => a['name'] == 'update.json');
+    final metadataUrl = asset['browser_download_url'] as String;
+    if (!isReleaseUrl(metadataUrl, '.json')) throw const FormatException();
+    final metadata = await client
+        .get(Uri.parse(metadataUrl))
+        .timeout(const Duration(seconds: 12));
+    if (metadata.statusCode != 200) {
+      throw Exception('Metadatos no disponibles');
+    }
+    final remote = AvailableUpdate.parse(
+      release,
+      jsonDecode(metadata.body) as Map<String, dynamic>,
+      installedCode: code,
+    );
+    final update = remote.code > code ? remote : null;
+    availableUpdate.value = update;
+    return (
+      installed: installed,
+      update: update,
+      status: update == null
+          ? 'Ya tienes la última versión.'
+          : 'Nueva versión ${remote.version} disponible',
+    );
+  } catch (_) {
+    return (
+      installed: installed,
+      update: availableUpdate.value,
+      status:
+          'No pudimos consultar las versiones. Revisa tu conexión y vuelve a intentarlo.',
+    );
+  } finally {
+    client?.close();
+  }
 }
 
 class AppUpdateButton extends StatefulWidget {
@@ -139,7 +245,8 @@ class _AppUpdateButtonState extends State<AppUpdateButton> {
 
   MethodChannel get _channel => widget.channelOverride ?? _defaultChannel;
   Stream<dynamic> get _progressStream =>
-      widget.progressStreamOverride ?? _defaultProgress.receiveBroadcastStream();
+      widget.progressStreamOverride ??
+      _defaultProgress.receiveBroadcastStream();
 
   bool busy = false;
   AvailableUpdate? update;
@@ -158,49 +265,14 @@ class _AppUpdateButtonState extends State<AppUpdateButton> {
   Future<void> _check() async {
     if (busy) return;
     setState(() => busy = true);
-    final client = widget.clientFactory?.call() ?? http.Client();
-    try {
-      final local = await _channel.invokeMapMethod<String, dynamic>('version');
-      installed = local?['name'] as String? ?? '';
-      final response = await client
-          .get(
-            Uri.parse(
-              'https://api.github.com/repos/RenatoLV/App_Aniversario/releases/latest',
-            ),
-            headers: {'Accept': 'application/vnd.github+json'},
-          )
-          .timeout(const Duration(seconds: 12));
-      if (response.statusCode != 200) {
-        throw Exception('GitHub ${response.statusCode}');
-      }
-      final release = jsonDecode(response.body) as Map<String, dynamic>;
-      final asset = (release['assets'] as List)
-          .cast<Map<String, dynamic>>()
-          .firstWhere((a) => a['name'] == 'update.json');
-      final metadataUrl = asset['browser_download_url'] as String;
-      if (!isReleaseUrl(metadataUrl, '.json')) throw const FormatException();
-      final metadata = await client
-          .get(Uri.parse(metadataUrl))
-          .timeout(const Duration(seconds: 12));
-      if (metadata.statusCode != 200) {
-        throw Exception('Metadatos no disponibles');
-      }
-      final remote = AvailableUpdate.parse(
-        release,
-        jsonDecode(metadata.body) as Map<String, dynamic>,
-        installedCode: local?['code'] as int? ?? 0,
-      );
-      update = remote.code > (local?['code'] as int? ?? 0) ? remote : null;
-      status = update == null
-          ? 'Ya tienes la última versión.'
-          : 'Nueva versión ${remote.version} disponible';
-    } catch (_) {
-      status =
-          'No pudimos consultar las versiones. Revisa tu conexión y vuelve a intentarlo.';
-    } finally {
-      client.close();
-      if (mounted) setState(() => busy = false);
-    }
+    final found = await _lookForUpdate(_channel, widget.clientFactory);
+    if (!mounted) return;
+    setState(() {
+      busy = false;
+      installed = found.installed;
+      update = found.update;
+      status = found.status;
+    });
   }
 
   Future<void> _show() async {
@@ -460,7 +532,8 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog>
       } else if (result == 'missing') {
         setState(() {
           _stage = _UpdateStage.error;
-          _errorMessage = 'El archivo descargado no se encontró. Intenta de nuevo.';
+          _errorMessage =
+              'El archivo descargado no se encontró. Intenta de nuevo.';
         });
       }
     } catch (_) {
@@ -572,29 +645,34 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog>
               Container(
                 padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(
+                  gradient: LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                     colors: [
-                      Color(0xff1e4d39),
-                      Color(0xff295f49),
-                      Color(0xff741c2c),
+                      const Color(0xff1e4d39),
+                      const Color(0xff295f49),
+                      isChristmasSeason
+                          ? const Color(0xff741c2c)
+                          : const Color(0xff2f6f78),
                     ],
                   ),
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(
-                    color: ChristmasPalette.gold.withValues(alpha: 0.7),
+                    color: isChristmasSeason
+                        ? ChristmasPalette.gold.withValues(alpha: 0.7)
+                        : const Color(0x55ffffff),
                   ),
                 ),
                 child: Column(
                   children: [
-                    SizedBox(
-                      height: 14,
-                      width: double.infinity,
-                      child: CustomPaint(
-                        painter: const ChristmasGarlandPainter(swags: 3),
+                    if (isChristmasSeason)
+                      const SizedBox(
+                        height: 14,
+                        width: double.infinity,
+                        child: CustomPaint(
+                          painter: ChristmasGarlandPainter(swags: 3),
+                        ),
                       ),
-                    ),
                     const SizedBox(height: 4),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -603,16 +681,14 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog>
                           cat: CatKind.maru,
                           outfit: maruOutfit,
                           animation: _catsMotion,
-                          excited:
-                              downloading || _stage == _UpdateStage.ready,
+                          excited: downloading || _stage == _UpdateStage.ready,
                         ),
                         const SizedBox(width: 8),
                         _UpdaterCatAvatar(
                           cat: CatKind.lady,
                           outfit: ladyOutfit,
                           animation: _catsMotion,
-                          excited:
-                              downloading || _stage == _UpdateStage.ready,
+                          excited: downloading || _stage == _UpdateStage.ready,
                         ),
                       ],
                     ),
@@ -681,7 +757,9 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog>
                           minHeight: 8,
                           value: _indeterminate ? null : _progress,
                           color: AppColors.green,
-                          backgroundColor: AppColors.green.withValues(alpha: 0.16),
+                          backgroundColor: AppColors.green.withValues(
+                            alpha: 0.16,
+                          ),
                         ),
                       ),
                     ],
@@ -782,8 +860,12 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog>
           FilledButton.icon(
             key: const ValueKey('update-download-btn'),
             style: FilledButton.styleFrom(
-              backgroundColor: ChristmasPalette.gold,
-              foregroundColor: ChristmasPalette.forestInk,
+              backgroundColor: isChristmasSeason
+                  ? ChristmasPalette.gold
+                  : AppColors.green,
+              foregroundColor: isChristmasSeason
+                  ? ChristmasPalette.forestInk
+                  : Colors.white,
               minimumSize: const Size(48, 48),
             ),
             onPressed: _startDownload,

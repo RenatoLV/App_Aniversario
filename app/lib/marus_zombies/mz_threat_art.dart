@@ -1,32 +1,15 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
+import '../paw_art.dart';
 import '../text_cache.dart';
 import 'mz_threat_feedback.dart';
 import 'mz_catalog.dart';
 
 const _ink = Color(0xff292c30);
 
-void _paw(Canvas c, Offset p, double size, Color color) {
-  final paint = Paint()..color = color;
-  c.drawOval(
-    Rect.fromCenter(center: p, width: size, height: size * .65),
-    paint,
-  );
-  for (var i = 0; i < 4; i++) {
-    c.drawOval(
-      Rect.fromCenter(
-        center: p.translate(
-          (i - 1.5) * size * .29,
-          -size * (.5 + (i == 1 || i == 2 ? .12 : 0)),
-        ),
-        width: size * .26,
-        height: size * .36,
-      ),
-      paint,
-    );
-  }
-}
+void _paw(Canvas c, Offset p, double size, Color color) =>
+    paintPawMark(c, p.translate(0, -size * .24), size * 1.13, color);
 
 void _caption(Canvas c, String label, Rect box, Color fill, double opacity) {
   final font = math.max(

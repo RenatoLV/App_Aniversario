@@ -1,9 +1,10 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'paw_art.dart';
 import 'cat_character.dart';
 import 'motion_accents.dart';
 
-enum ResultTheme { blocks, sweet, wordle, leap }
+enum ResultTheme { blocks, sweet, wordle, leap, football }
 
 int _computeResultVariant({
   required ResultTheme game,
@@ -67,6 +68,7 @@ class GameResultCard extends StatelessWidget {
       ResultTheme.sweet => const Color(0xffad5183),
       ResultTheme.wordle => const Color(0xff258066),
       ResultTheme.leap => const Color(0xff365f99),
+      ResultTheme.football => const Color(0xff2f7a4f),
     };
     final accentTint = switch (v) {
       0 => const Color(0xff1f2246),
@@ -89,6 +91,7 @@ class GameResultCard extends StatelessWidget {
       (ResultTheme.leap, 0) => MotionMotif.paw,
       (ResultTheme.leap, 1) => MotionMotif.glint,
       (ResultTheme.leap, _) => MotionMotif.bubble,
+      (ResultTheme.football, _) => MotionMotif.leaf,
     };
     final revealDuration = switch ((game, victory)) {
       (_, false) => 240,
@@ -96,19 +99,22 @@ class GameResultCard extends StatelessWidget {
       (ResultTheme.sweet, true) => 460,
       (ResultTheme.wordle, true) => 380,
       (ResultTheme.leap, true) => 430,
+      (ResultTheme.football, true) => 400,
     };
     final maruAction = switch ((game, v)) {
       (ResultTheme.sweet, _) =>
         v.isEven ? CatAction.blocks : CatAction.collection,
       (ResultTheme.wordle, _) => v.isEven ? CatAction.notes : CatAction.pack,
-      (ResultTheme.leap, _) => v.isEven ? CatAction.blocks : CatAction.idle,
+      (ResultTheme.leap || ResultTheme.football, _) =>
+        v.isEven ? CatAction.blocks : CatAction.idle,
       (ResultTheme.blocks, _) => v.isEven ? CatAction.blocks : CatAction.pack,
     };
     final ladyAction = switch ((game, v)) {
       (ResultTheme.sweet, _) => v.isEven ? CatAction.pack : CatAction.blocks,
       (ResultTheme.wordle, _) =>
         v.isEven ? CatAction.collection : CatAction.notes,
-      (ResultTheme.leap, _) => v.isEven ? CatAction.collection : CatAction.pack,
+      (ResultTheme.leap || ResultTheme.football, _) =>
+        v.isEven ? CatAction.collection : CatAction.pack,
       (ResultTheme.blocks, _) => v.isEven ? CatAction.notes : CatAction.blocks,
     };
     final maruTurn = switch (v) {
@@ -176,10 +182,7 @@ class GameResultCard extends StatelessWidget {
                     gradient: LinearGradient(
                       begin: beginAlign,
                       end: endAlign,
-                      colors: [
-                        color,
-                        Color.lerp(color, accentTint, .48)!,
-                      ],
+                      colors: [color, Color.lerp(color, accentTint, .48)!],
                     ),
                   ),
                   child: Stack(
@@ -420,7 +423,7 @@ class GameResultCard extends StatelessWidget {
         offset: Offset(-12 * remaining, 0),
         child: Opacity(opacity: 1 - .7 * remaining, child: emblem),
       ),
-      ResultTheme.leap => Transform.translate(
+      ResultTheme.leap || ResultTheme.football => Transform.translate(
         offset: Offset(0, 20 * (1 - Curves.easeOutBack.transform(t))),
         child: emblem,
       ),
@@ -561,7 +564,9 @@ class _ResultEmblem extends StatelessWidget {
         child: CustomPaint(painter: _SweetEmblem(variant: variant)),
       );
     }
-    final leapIcon = victory
+    final leapIcon = game == ResultTheme.football
+        ? Icons.sports_soccer_rounded
+        : victory
         ? switch (variant) {
             1 => Icons.stars_rounded,
             2 => Icons.cloud_done_rounded,
@@ -679,12 +684,15 @@ class _ResultBackdropPainter extends CustomPainter {
       center,
       size.width * .36,
       Paint()
-        ..shader = RadialGradient(
-          colors: [
-            Colors.white.withValues(alpha: .14),
-            accent.withValues(alpha: 0),
-          ],
-        ).createShader(Rect.fromCircle(center: center, radius: size.width * .36)),
+        ..shader =
+            RadialGradient(
+              colors: [
+                Colors.white.withValues(alpha: .14),
+                accent.withValues(alpha: 0),
+              ],
+            ).createShader(
+              Rect.fromCircle(center: center, radius: size.width * .36),
+            ),
     );
 
     if (variant == 0) {
@@ -699,7 +707,11 @@ class _ResultBackdropPainter extends CustomPainter {
       for (var i = 0; i < stars.length; i++) {
         _drawStar(canvas, stars[i], 4.0 + (i % 2) * 2.5, sparkleGold);
       }
-      canvas.drawCircle(Offset(size.width * .5, size.height * .56), 54, ringPaint);
+      canvas.drawCircle(
+        Offset(size.width * .5, size.height * .56),
+        54,
+        ringPaint,
+      );
     } else if (variant == 1) {
       // Huellitas de patitas diagonales
       final paws = [
@@ -709,7 +721,13 @@ class _ResultBackdropPainter extends CustomPainter {
         Offset(size.width * .82, size.height * .78),
       ];
       for (var i = 0; i < paws.length; i++) {
-        _drawMiniPaw(canvas, paws[i], i.isEven ? -.32 : .32, softWhite);
+        paintPawMark(
+          canvas,
+          paws[i],
+          18,
+          softWhite.color,
+          angle: i.isEven ? -.32 : .32,
+        );
       }
     } else if (variant == 2) {
       // Serpentinas / gotitas suaves
@@ -754,7 +772,11 @@ class _ResultBackdropPainter extends CustomPainter {
     } else {
       // Aura prismatica y rombos
       for (var r = 34.0; r <= 78.0; r += 22.0) {
-        canvas.drawCircle(Offset(size.width * .5, size.height * .58), r, ringPaint);
+        canvas.drawCircle(
+          Offset(size.width * .5, size.height * .58),
+          r,
+          ringPaint,
+        );
       }
       final diamonds = [
         Offset(size.width * .14, size.height * .32),
@@ -790,25 +812,6 @@ class _ResultBackdropPainter extends CustomPainter {
     canvas.drawPath(p, paint);
   }
 
-  void _drawMiniPaw(Canvas canvas, Offset at, double angle, Paint paint) {
-    canvas.save();
-    canvas.translate(at.dx, at.dy);
-    canvas.rotate(angle);
-    canvas.drawOval(
-      Rect.fromCenter(center: Offset.zero, width: 11, height: 9),
-      paint,
-    );
-    for (final toe in const [
-      Offset(-6.5, -7),
-      Offset(-2.2, -9),
-      Offset(2.2, -9),
-      Offset(6.5, -7),
-    ]) {
-      canvas.drawCircle(toe, 2.3, paint);
-    }
-    canvas.restore();
-  }
-
   @override
   bool shouldRepaint(_ResultBackdropPainter old) =>
       old.variant != variant || old.victory != victory || old.accent != accent;
@@ -832,7 +835,10 @@ class _SweetEmblem extends CustomPainter {
     final bagDark = Color.lerp(bagColor, const Color(0xff422959), .32)!;
     c.drawOval(
       const Rect.fromLTWH(2, 7, 30, 22),
-      ink..color = variant == 2 ? const Color(0xffff9a76) : const Color(0xffffb764),
+      ink
+        ..color = variant == 2
+            ? const Color(0xffff9a76)
+            : const Color(0xffffb764),
     );
     c.drawPath(
       Path()

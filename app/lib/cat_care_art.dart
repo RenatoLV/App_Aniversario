@@ -714,11 +714,7 @@ class BathScenePainter extends CustomPainter {
   });
   @override
   void paint(Canvas c, Size size) {
-    const tints = [
-      Color(0xffe5f9ff),
-      Color(0xffffeff7),
-      Color(0xffe8fff6),
-    ];
+    const tints = [Color(0xffe5f9ff), Color(0xffffeff7), Color(0xffe8fff6)];
     for (var n = 0; n < patches.length; n++) {
       final patch = patches[n];
       for (var i = 0; i < 7; i++) {

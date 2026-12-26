@@ -6,11 +6,18 @@ import 'house_decor_art.dart';
 
 enum CareSpace { kitchen, bath, wardrobe }
 
+/// Glass of the kitchen window, in the 400 × 330 drawing of the room.
+const kitchenGlass = Rect.fromLTWH(28, 96, 56, 62);
+
 class CareSpacePainter extends CustomPainter {
   final CareSpace space;
   final HouseLight light;
   final RoomDecor decor;
-  const CareSpacePainter(this.space, this.light, [this.decor = const RoomDecor()]);
+  const CareSpacePainter(
+    this.space,
+    this.light, [
+    this.decor = const RoomDecor(),
+  ]);
   @override
   void paint(Canvas c, Size size) {
     c.save();
@@ -72,19 +79,9 @@ class CareSpacePainter extends CustomPainter {
         10,
       );
       box(
-        const Rect.fromLTWH(28, 96, 56, 62),
+        kitchenGlass,
         light.tint(const Color(0xffbce2e8), const Color(0xff364e72)),
         7,
-      );
-      c.drawLine(
-        const Offset(56, 96),
-        const Offset(56, 158),
-        ink(const Color(0xfffff0d7), 3),
-      );
-      c.drawLine(
-        const Offset(28, 128),
-        const Offset(84, 128),
-        ink(const Color(0xfffff0d7), 3),
       );
       box(
         const Rect.fromLTWH(296, 184, 95, 75),

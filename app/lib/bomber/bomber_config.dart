@@ -6,6 +6,8 @@ class BomberConfig {
   static const fuse = 2800,
       fire = 650,
       duration = 180000,
+      suddenDeath = 45000,
+      closeWarning = 1500,
       reconnectGrace = 10000;
   static const networkInterval = 100,
       maxRange = 5,

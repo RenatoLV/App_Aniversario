@@ -28,7 +28,7 @@ No uses el emoji de moneda ni `Icons.monetization_on`. Las tres piezas con monto
 | Marus vs Zombies | Pide confirmar, paga lo ganado, cierra la partida (`abandon`) y abre el mismo nivel |
 | Bomber | Solo sin conexión. En línea el juego no se detiene |
 | Block Blaster, Candy | Desde Opciones (`Esc`) |
-| Fútbol, Wordlady | No hay: Fútbol no termina y Wordlady cambiaría la palabra gratis |
+| Fútbol, Wordlady | No hay: Fútbol libre no termina, la tanda se repite desde su resultado y Wordlady cambiaría la palabra gratis |
 
 Un reinicio desde la pausa debe llamar `GameAudio.pauseGame(false)`; si no, la música queda detenida.
 
@@ -39,6 +39,17 @@ Un reinicio desde la pausa debe llamar `GameAudio.pauseGame(false)`; si no, la m
 ## Elegir gato (`lib/cat_selector.dart`)
 
 `CatSelector` muestra a Maru y Lady con la ropa y limpieza de `CatCareScope`. `big` pone el retrato arriba, `dark` es para fondos oscuros y `portrait` cambia el dibujo (Miau Invaders los muestra en su nave). `onSelected` nulo bloquea la elección.
+
+## Otras piezas
+
+| Pieza | Uso |
+| --- | --- |
+| `paintPawMark` (`paw_art.dart`) | Toda huella dibujada en un `Canvas` |
+| `CardMedia(framed: true)` | Una carta suelta, con borde de foto |
+| `HouseWindowView`, `WindowLandscape` (`cat_room.dart`) | Ventana con la hora y el clima reales |
+| `casinoOutfit` | Ropa de la casita con el traje VIP de respaldo |
+| `KeepMemoryButton` (`bloc_stickers.dart`) | «Guardar recuerdo en Nuestro bloc» |
+| `AppUpdateDot` (`app_updates.dart`) | Punto sobre `⋮` cuando hay una versión nueva |
 
 ## Teclado y pantallas anchas (`lib/pc_controls.dart`)
 

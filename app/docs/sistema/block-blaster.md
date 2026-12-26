@@ -3,7 +3,7 @@
 | Archivo | Contenido |
 | --- | --- |
 | `lib/game.dart` | Reglas: piezas, líneas, puntos y monedas |
-| `lib/home.dart` (`BlockScreen`) | Pantalla, arrastre y guardado |
+| `lib/block_blaster_screen.dart` (`BlockScreen`) | Pantalla, arrastre y guardado |
 | `lib/block_blaster_stage.dart` | Tablero, efectos, gatos y puntaje animado |
 
 ## Reglas
@@ -28,6 +28,10 @@
 - Al recargar la bandeja (`refill()`), si existe alguna pieza jugable para el tablero actual, se garantiza al menos una colocable.
 - En pantallas anchas (>= `minimumSplitWidth`) abre directo en vista extendida salvo preferencia guardada.
 
+- El área que recibe la pieza es más grande que el tablero, para poder llegar a las filas y columnas del borde.
+
 ## Cuidado
 
 Las piezas se guardan por su posición en `BlockGame.shapes`. Una versión anterior rechaza una partida guardada con una pieza que no conoce, así que las formas nuevas van al final de la lista. Las piezas 7 a 15 llegaron después de la 1.16.0: si alguien sigue con esa versión y recibe una partida con ellas, solo se reinicia ese tablero; monedas y récord se conservan.
+
+`BlockGame.beaten` guarda si la partida ya superó el récord. Así, cerrarla y volver no repite ni pierde ese aviso.

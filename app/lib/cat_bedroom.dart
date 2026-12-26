@@ -1,10 +1,12 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'cat_character.dart';
+import 'cat_room.dart';
 import 'christmas_decor.dart';
 import 'house_decor_art.dart';
 import 'store.dart';
 import 'house_day_cycle.dart';
+import 'patio_weather.dart';
 import 'paw_background.dart';
 
 Color bedroomColor(String palette) => switch (palette) {
@@ -19,12 +21,14 @@ class CatBedroomScene extends StatelessWidget {
   final CatKind cat;
   final DateTime Function()? clock;
   final Widget? overlay;
+  final PatioWeather? weather;
   const CatBedroomScene({
     super.key,
     required this.store,
     required this.cat,
     this.clock,
     this.overlay,
+    this.weather,
   });
 
   @override
@@ -48,6 +52,22 @@ class CatBedroomScene extends StatelessWidget {
                   Positioned.fill(
                     child: RepaintBoundary(
                       child: CustomPaint(painter: _BedroomPainter(room, light)),
+                    ),
+                  ),
+                  // The glass of the window that _BedroomPainter frames.
+                  Positioned(
+                    left: width * 278 / 400,
+                    top: height * 70 / 340,
+                    width: width * 81 / 400,
+                    height: height * 110 / 340,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(9),
+                      child: HouseWindowView(
+                        key: const ValueKey('bedroom-window'),
+                        light: light,
+                        weather: weather,
+                        scene: store.prefs.getInt('home.windowScene') ?? 0,
+                      ),
                     ),
                   ),
                   const Positioned(
@@ -219,31 +239,6 @@ class _BedroomPainter extends CustomPainter {
       light.tint(const Color(0xffb8dfea), const Color(0xff303b63)),
       9,
     );
-    c.drawLine(
-      const Offset(318, 70),
-      const Offset(318, 181),
-      ink(const Color(0xfff4e4cd), 4),
-    );
-    c.drawLine(
-      const Offset(278, 123),
-      const Offset(360, 123),
-      ink(const Color(0xfff4e4cd), 4),
-    );
-    c.drawCircle(
-      const Offset(340, 87),
-      9,
-      ink(light.night > .5 ? const Color(0xffffeed3) : const Color(0xffffd776)),
-    );
-    if (light.night > .5) {
-      for (final point in [
-        const Offset(290, 95),
-        const Offset(306, 83),
-        const Offset(336, 145),
-        const Offset(294, 164),
-      ]) {
-        c.drawCircle(point, 1.5, ink(const Color(0xfffff4d6)));
-      }
-    }
     for (final x in [263.0, 359.0]) {
       box(Rect.fromLTWH(x, 58, 13, 137), accent, 5);
     }

@@ -643,6 +643,37 @@ class _ToolArt extends CustomPainter {
 }
 
 /// How far the invasion has come, with its flags, as in the original garden.
+/// The three stars as they stand: winning, the Roombas and the objective.
+/// The ones already lost go out in the middle of the mission.
+class MzStarGoals extends StatelessWidget {
+  const MzStarGoals({
+    super.key,
+    required this.roombas,
+    required this.objective,
+    required this.goal,
+  });
+  final bool roombas, objective;
+  final String goal;
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label:
+        'Estrellas al ganar: ${1 + (roombas ? 1 : 0) + (objective ? 1 : 0)} de 3. '
+        'Roombas ${roombas ? 'completas' : 'gastadas'}. '
+        '$goal ${objective ? 'Vas bien.' : 'Ya no se cumple.'}',
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final on in [true, roombas, objective])
+          Icon(
+            on ? Icons.star_rounded : Icons.star_outline_rounded,
+            size: 15,
+            color: on ? const Color(0xffffcf5e) : const Color(0x99d6e8bd),
+          ),
+      ],
+    ),
+  );
+}
+
 class MzWaveBar extends StatelessWidget {
   const MzWaveBar({super.key, required this.progress, this.flags = const []});
   final double progress;

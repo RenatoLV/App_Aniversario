@@ -104,6 +104,48 @@ void mzPaintContactShadow(Canvas c, {MzCat? cat, MzEnemy? enemy}) {
   );
 }
 
+/// Maru and Lady out of the garden, in the clothes they wear at home. Their
+/// feet land on [ground]; [t], from 0 to 1, is how far the celebration goes.
+void mzPaintCouple(
+  Canvas c,
+  double centerX,
+  double ground,
+  double size, {
+  required CatOutfit maru,
+  required CatOutfit lady,
+  double t = 1,
+  bool happy = true,
+}) {
+  for (final (i, cat, outfit) in [
+    (0, CatKind.maru, maru),
+    (1, CatKind.lady, lady),
+  ]) {
+    final hop = happy
+        ? math.sin((t * 4 + i * .5) * math.pi).abs() * (1 - t) * size * .12
+        : 0.0;
+    final x = centerX + (i == 0 ? -.44 : .44) * size;
+    c.drawOval(
+      Rect.fromCenter(
+        center: Offset(x, ground),
+        width: size * .62,
+        height: size * .1,
+      ),
+      Paint()..color = const Color(0x3a14241c),
+    );
+    c.save();
+    c.translate(x - size / 2, ground - size * .94 - hop);
+    WalkingCatPainter(
+      cat: cat,
+      outfit: outfit,
+      phase: (t * 2 + i * .4) % 1,
+      joy: happy ? math.sin(t * math.pi) : 0,
+      turn: i == 0 ? .12 : -.12,
+      blink: !happy,
+    ).paint(c, Size.square(size));
+    c.restore();
+  }
+}
+
 /// Maru's mythical form appears only during the real summon effect.
 void mzPaintAncestral(
   Canvas c,

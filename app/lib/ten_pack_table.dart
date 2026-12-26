@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'paw_art.dart';
 import 'game_audio.dart';
 import 'pack_opening.dart';
 import 'pack_styles.dart';
@@ -222,7 +223,7 @@ class _TablePainter extends CustomPainter {
         ..strokeWidth = 3
         ..color = Color.lerp(const Color(0xffead19a), light, lit)!,
     );
-    paintPackPaw(canvas, Offset.zero, width * .5, const Color(0xffffedc6));
+    paintPawMark(canvas, Offset.zero, width * .5, const Color(0xffffedc6));
     canvas.restore();
   }
 

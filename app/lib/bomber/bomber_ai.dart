@@ -88,6 +88,12 @@ class BomberAi {
     for (var i = 0; i < bombs.length; i++) {
       burn(cells[i], at[i], at[i] + BomberConfig.fire);
     }
+    // Squares about to become walls never open again.
+    for (final e in sim.closing.entries) {
+      if (e.value - sim.now < 5000 && !sim.walls.contains(e.key)) {
+        burn([e.key], e.value, 1 << 52);
+      }
+    }
     for (final v in sim.events.values) {
       final e = objectMap(v), until = valueNum(e['until']).toInt();
       if (until > sim.now) {

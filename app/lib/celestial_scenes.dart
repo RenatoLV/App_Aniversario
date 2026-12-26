@@ -3,8 +3,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import 'paw_art.dart';
 import 'game_audio.dart';
-import 'pack_opening.dart';
 import 'pack_styles.dart';
 
 /// The moment the card appears, as a fraction of the whole reveal.
@@ -268,7 +268,7 @@ class CelestialScenePainter extends CustomPainter {
           fade,
         );
       } else if (scene == CelestialScene.constellation && i % 3 == 0) {
-        paintPackPaw(canvas, at, 15, _light.withValues(alpha: fade * .7));
+        paintPawMark(canvas, at, 15, _light.withValues(alpha: fade * .7));
       } else {
         _star(
           canvas,
@@ -427,7 +427,7 @@ class CelestialScenePainter extends CustomPainter {
       final k = (part(t, .12, .6) * 1.3 - i * .06).clamp(0.0, 1.0);
       if (k <= 0 || k >= 1) continue;
       for (final side in const [-1.0, 1.0]) {
-        paintPackPaw(
+        paintPawMark(
           canvas,
           Offset(
             side * wide * (1 - k) * .9,
@@ -470,7 +470,7 @@ class CelestialScenePainter extends CustomPainter {
       final a = i * math.pi / 6 - math.pi / 2;
       final at = Offset(math.cos(a), math.sin(a)) * r * .77;
       final lit = part(back, i / 13, i / 13 + .1);
-      paintPackPaw(
+      paintPawMark(
         canvas,
         at,
         (i % 3 == 0 ? r * .15 : r * .1) * (1 + .25 * lit),
@@ -1038,7 +1038,7 @@ class CelestialScenePainter extends CustomPainter {
           carve,
         );
       }
-      paintPackPaw(
+      paintPawMark(
         canvas,
         Offset(-w * .51, -h * .21),
         w * .34,
@@ -1099,7 +1099,7 @@ class CelestialScenePainter extends CustomPainter {
             Paint()..color = const Color(0xff7a4b22).withValues(alpha: alpha),
           );
         }
-        paintPackPaw(
+        paintPawMark(
           canvas,
           Offset.zero,
           40,

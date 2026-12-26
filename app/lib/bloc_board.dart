@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'bloc_stickers.dart';
+import 'cat_character.dart';
 import 'store.dart';
 import 'paw_background.dart';
 import 'motion_accents.dart';
@@ -10,6 +13,14 @@ class BlocBoard extends StatefulWidget {
   final VoidCallback onAdd, onDraw, onPhoto, onShare;
   final ValueChanged<PocketNote> onEdit;
   final String? status;
+  final VoidCallback? onSticker;
+
+  /// Who is connected now, in words; empty hides the badge.
+  final ValueListenable<String>? presence;
+
+  /// Nicknames by account and the account of this phone, to sign the notes.
+  final Map<String, String> people;
+  final String? me;
   const BlocBoard({
     super.key,
     required this.store,
@@ -19,6 +30,10 @@ class BlocBoard extends StatefulWidget {
     required this.onShare,
     required this.onEdit,
     this.status,
+    this.onSticker,
+    this.presence,
+    this.people = const {},
+    this.me,
   });
   @override
   State<BlocBoard> createState() => BlocBoardState();
@@ -72,9 +87,172 @@ class BlocBoardState extends State<BlocBoard> {
       widget.onEdit(note);
       return;
     }
+    if (!moving && _isLong(note)) {
+      _read(note);
+      return;
+    }
     _tapped = note;
     _tapWindow = Timer(const Duration(milliseconds: 300), () {});
   }
+
+  static const papers = [
+    Color(0xffffe4a7),
+    Color(0xffd2eadc),
+    Color(0xffffd8df),
+  ];
+
+  static bool _hasMedia(PocketNote n) =>
+      n.imageBase64 != null || n.mediaPath != null || n.sticker != null;
+
+  TextStyle _ink(double scale) => TextStyle(
+    fontSize: 14 * scale,
+    height: 1.4,
+    color: const Color(0xff33493f),
+  );
+
+  /// Whether the card cuts its text.
+  bool _isLong(PocketNote n) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: n.text,
+        style: DefaultTextStyle.of(context).style.merge(_ink(n.scale)),
+      ),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: _hasMedia(n) ? 1 : 6,
+    )..layout(maxWidth: 160 * n.scale - 2);
+    final cut =
+        painter.didExceedMaxLines ||
+        !_hasMedia(n) && painter.height > 118 * n.scale;
+    painter.dispose();
+    return cut;
+  }
+
+  /// "Tú · 21/12": the last person who changed the note, and when.
+  String? _signature(PocketNote n) {
+    final editor = n.editor, at = n.updatedAt;
+    final who = editor == null
+        ? null
+        : editor == widget.me
+        ? 'Tú'
+        : widget.people[editor];
+    final day = at == null ? null : DateTime.fromMillisecondsSinceEpoch(at);
+    final parts = [?who, if (day != null) '${day.day}/${day.month}'];
+    return parts.isEmpty ? null : parts.join(' · ');
+  }
+
+  void _read(PocketNote n) {
+    final signature = _signature(n);
+    showDialog<void>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        key: const ValueKey('bloc-reader'),
+        backgroundColor: _hasMedia(n)
+            ? const Color(0xfffffcf6)
+            : papers[n.colorIndex],
+        scrollable: true,
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SelectableText(
+              n.text,
+              style: const TextStyle(
+                fontSize: 17,
+                height: 1.5,
+                color: Color(0xff33493f),
+              ),
+            ),
+            if (signature != null) ...[
+              const SizedBox(height: 14),
+              Text(
+                'Último cambio: $signature',
+                style: const TextStyle(fontSize: 12, color: Color(0xff4f5f55)),
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(dialog);
+              widget.onEdit(n);
+            },
+            child: const Text('Editar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('Cerrar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Only the cats and the number, for the smallest screens.
+  Widget _presenceCount() => ValueListenableBuilder(
+    valueListenable: widget.presence!,
+    builder: (context, status, _) {
+      final count = RegExp(r'^\d+').stringMatch(status);
+      return count == null
+          ? const SizedBox.shrink()
+          : Tooltip(
+              key: const ValueKey('bloc-presence'),
+              message: status,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [..._couple(context), Text(count)],
+              ),
+            );
+    },
+  );
+
+  List<Widget> _couple(BuildContext context) => [
+    for (final cat in CatKind.values)
+      CustomPaint(
+        size: const Size.square(26),
+        painter: cat == CatKind.maru
+            ? MaruPainter(outfit: CatCareScope.outfitOf(context, cat))
+            : LadyPainter(outfit: CatCareScope.outfitOf(context, cat)),
+      ),
+  ];
+
+  Widget _presenceBadge() => ValueListenableBuilder(
+    valueListenable: widget.presence!,
+    builder: (context, status, _) => status.isEmpty
+        ? const SizedBox.shrink()
+        : Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                key: const ValueKey('bloc-presence'),
+                padding: const EdgeInsets.fromLTRB(6, 3, 12, 3),
+                decoration: BoxDecoration(
+                  color: const Color(0xffe3f1e6),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ..._couple(context),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        status,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xff2b5a40),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+  );
 
   void _select(PocketNote note) {
     setState(() {
@@ -299,6 +477,11 @@ class BlocBoardState extends State<BlocBoard> {
               ),
               PopupMenuItem(value: widget.onDraw, child: const Text('Pintar')),
               PopupMenuItem(value: widget.onPhoto, child: const Text('Foto')),
+              if (widget.onSticker != null)
+                PopupMenuItem(
+                  value: widget.onSticker,
+                  child: const Text('Carta'),
+                ),
             ],
             child: landscapeRail
                 ? null
@@ -360,10 +543,14 @@ class BlocBoardState extends State<BlocBoard> {
             tooltip: [
               'Compartir / unirme al bloc',
               if (widget.status != null) widget.status!,
+              if (widget.presence?.value case final String now
+                  when now.isNotEmpty)
+                now,
             ].join(' · '),
             icon: const Icon(Icons.people_alt_outlined),
             onPressed: widget.onShare,
           ),
+          if (widget.presence != null) _presenceCount(),
         ];
         if (landscapeRail) {
           return Row(
@@ -424,6 +611,7 @@ class BlocBoardState extends State<BlocBoard> {
                 style: const TextStyle(fontSize: 11),
               ),
             ),
+          if (widget.presence != null) _presenceBadge(),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Wrap(
@@ -448,6 +636,13 @@ class BlocBoardState extends State<BlocBoard> {
                   ),
                   label: const Text('Foto'),
                 ),
+                if (widget.onSticker != null)
+                  OutlinedButton.icon(
+                    key: const ValueKey('bloc-sticker'),
+                    onPressed: widget.onSticker,
+                    icon: const Icon(Icons.style_outlined, size: 18),
+                    label: const Text('Carta'),
+                  ),
               ],
             ),
           ),
@@ -534,7 +729,8 @@ class BlocBoardState extends State<BlocBoard> {
 
   Widget _card(PocketNote n, int index) {
     final w = 180 * n.scale, h = 170 * n.scale;
-    final hasMedia = n.imageBase64 != null || n.mediaPath != null;
+    final hasMedia = _hasMedia(n);
+    final sticker = n.sticker, signature = _signature(n);
     return Positioned(
       left: n.x * (world.width - w),
       top: n.y * (world.height - h),
@@ -590,13 +786,7 @@ class BlocBoardState extends State<BlocBoard> {
           height: h,
           padding: EdgeInsets.all(10 * n.scale),
           decoration: BoxDecoration(
-            color: hasMedia
-                ? const Color(0xfffffcf6)
-                : [
-                    const Color(0xffffe4a7),
-                    const Color(0xffd2eadc),
-                    const Color(0xffffd8df),
-                  ][index % 3],
+            color: hasMedia ? const Color(0xfffffcf6) : papers[n.colorIndex],
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: selected == n
@@ -634,7 +824,12 @@ class BlocBoardState extends State<BlocBoard> {
                       flex: 5,
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(5),
-                        child: _image(n),
+                        child: sticker == null
+                            ? _image(n)
+                            : CardSticker(
+                                cardId: sticker.id,
+                                finish: sticker.finish,
+                              ),
                       ),
                     ),
                   if (hasMedia) SizedBox(height: 6 * n.scale),
@@ -644,13 +839,22 @@ class BlocBoardState extends State<BlocBoard> {
                       n.text,
                       maxLines: hasMedia ? 1 : 6,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14 * n.scale,
-                        height: 1.4,
-                        color: const Color(0xff33493f),
-                      ),
+                      style: _ink(n.scale),
                     ),
                   ),
+                  if (signature != null)
+                    Text(
+                      signature,
+                      key: ValueKey('signature-${n.cloudId}'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textScaler: TextScaler.noScaling,
+                      style: TextStyle(
+                        fontSize: 9.5 * n.scale,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xff4f5f55),
+                      ),
+                    ),
                 ],
               ),
               if (selected == n && _selectionEvent > 0)

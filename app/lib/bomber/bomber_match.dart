@@ -65,6 +65,7 @@ class _BomberGameScreenState extends State<BomberGameScreen>
   int get localTime => _localMs.floor();
   int hudAt = 0, _paidCoins = 0, _messageAt = 0;
   int? _finishedAt;
+  bool _toldSudden = false;
 
   /// Two reasons to rest: the app is behind, or the options are open.
   bool _away = false, _choosing = false;
@@ -123,6 +124,12 @@ class _BomberGameScreenState extends State<BomberGameScreen>
     if (localTime - hudAt > 180 || show) {
       _pay();
       hudAt = localTime;
+      if (sim.sudden && !_toldSudden) {
+        _toldSudden = true;
+        message = '¡Muerte súbita! Los bloques se cierran desde el borde.';
+        _messageAt = localTime;
+        HapticFeedback.heavyImpact();
+      }
       if (message.isNotEmpty && localTime - _messageAt > 3500) message = '';
       if (mounted) setState(() => _showResult = show);
       if (show) ticker.stop();
@@ -528,7 +535,7 @@ class _BomberGameScreenState extends State<BomberGameScreen>
   );
 
   Widget _hud(BomberArena arena) {
-    final low = sim.playing && sim.remaining <= 30;
+    final low = sim.sudden || sim.playing && sim.remaining <= 30;
     return Padding(
       padding: const EdgeInsets.fromLTRB(6, 2, 6, 6),
       child: Column(
@@ -777,6 +784,16 @@ class _BomberGameScreenState extends State<BomberGameScreen>
     );
   }
 
+  String _played(Map<String, dynamic> result) {
+    final seconds =
+        ((valueNum(result['at'], sim.now.toDouble()) -
+                    valueNum(sim.state['startsAt'])) /
+                1000)
+            .clamp(0, BomberConfig.duration / 1000)
+            .round();
+    return '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+  }
+
   Widget _result(BomberArena arena) {
     final result = objectMap(sim.state['result']),
         winner = result['winner'],
@@ -788,7 +805,6 @@ class _BomberGameScreenState extends State<BomberGameScreen>
             ? BomberLevel.values[level.index + 1]
             : null;
     final total = sim.coins + (won ? _winCoins : 0);
-    final winnerId = draw ? sim.localId : winner as String;
     final declined = sim.state['declined'] == true;
     final (title, detail) = declined
         ? (
@@ -820,9 +836,13 @@ class _BomberGameScreenState extends State<BomberGameScreen>
                     aspectRatio: 1,
                     child: CustomPaint(
                       painter: BomberKittenPainter(
-                        _catOf(sim, winnerId),
-                        outfit: _outfitOf(sim, winnerId),
-                        mood: draw ? CatMood.dizzy : CatMood.happy,
+                        _catOf(sim, sim.localId),
+                        outfit: _outfitOf(sim, sim.localId),
+                        mood: won
+                            ? CatMood.happy
+                            : started
+                            ? CatMood.dizzy
+                            : CatMood.calm,
                       ),
                     ),
                   ),
@@ -856,6 +876,63 @@ class _BomberGameScreenState extends State<BomberGameScreen>
                     fontWeight: FontWeight.w800,
                   ),
                 ),
+              if (started) ...[
+                const SizedBox(height: 14),
+                Wrap(
+                  key: const ValueKey('bomber-stats'),
+                  alignment: WrapAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final (icon, name, value) in [
+                      (
+                        Icons.brightness_1_rounded,
+                        'Bombas',
+                        '${sim.bombsPlaced}',
+                      ),
+                      (
+                        Icons.inventory_2_rounded,
+                        'Cajas rotas',
+                        '${sim.cratesBroken}',
+                      ),
+                      (Icons.bolt_rounded, 'Poderes', '${sim.powersTaken}'),
+                      (Icons.timer_rounded, 'Tiempo', _played(result)),
+                    ])
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white12,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Text.rich(
+                          TextSpan(
+                            children: [
+                              WidgetSpan(
+                                alignment: PlaceholderAlignment.middle,
+                                child: Icon(
+                                  icon,
+                                  size: 16,
+                                  color: arena.accent,
+                                ),
+                              ),
+                              TextSpan(text: ' $name: '),
+                              TextSpan(
+                                text: value,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ],
+                          ),
+                          style: const TextStyle(color: Colors.white),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
               if (message.isNotEmpty) _notices(),
               const SizedBox(height: 18),
               if (network != null && started && sim.rival != null) ...[
@@ -1185,7 +1262,7 @@ class _BomberOptionsSheetState extends State<BomberOptionsSheet> {
           Text('Cómo jugar', style: text.titleMedium),
           const SizedBox(height: 4),
           const Text(
-            'Rompe cajas, junta poderes y sé el último gatito en pie. La bomba explota en 2,8 segundos y las casillas rojas marcan hasta dónde llega. Las paredes frenan el fuego. Ganar entrega 90, 150 o 220 monedas según la dificultad, y 150 en línea. En el computador usa las flechas o WASD, la barra espaciadora para la bomba y Esc para estas opciones.',
+            'Rompe cajas, junta poderes y sé el último gatito en pie. La bomba explota en 2,8 segundos y las casillas rojas marcan hasta dónde llega. Las paredes frenan el fuego. Contra la IA, en los últimos 45 segundos los bloques se cierran desde el borde y ningún poder te salva de ellos. Ganar entrega 90, 150 o 220 monedas según la dificultad, y 150 en línea. En el computador usa las flechas o WASD, la barra espaciadora para la bomba y Esc para estas opciones.',
           ),
           const SizedBox(height: 10),
           const BomberPowerList(),

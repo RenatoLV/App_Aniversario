@@ -324,7 +324,8 @@ class DecorTray extends StatelessWidget {
                   },
                 ),
               ),
-              if (slot == DecorSlot.wall && options.every((o) => o.card == null))
+              if (slot == DecorSlot.wall &&
+                  options.every((o) => o.card == null))
                 const Padding(
                   padding: EdgeInsets.fromLTRB(16, 6, 16, 0),
                   child: Text(
@@ -358,7 +359,11 @@ class _TreeThumb extends CustomPainter {
       );
     }
     c.drawRect(
-      Rect.fromCenter(center: Offset(x, h * .88), width: h * .14, height: h * .14),
+      Rect.fromCenter(
+        center: Offset(x, h * .88),
+        width: h * .14,
+        height: h * .14,
+      ),
       Paint()..color = const Color(0xffb8323c),
     );
     for (final (dx, y, color) in const [

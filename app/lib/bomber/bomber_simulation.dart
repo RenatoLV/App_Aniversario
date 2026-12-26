@@ -117,6 +117,9 @@ class BomberSimulation extends ChangeNotifier {
   final Map<String, String> _exitingCrates = {};
   final Map<String, Set<String>> _walkOffBombs = {};
   Offset input = Offset.zero;
+
+  /// What this player did, for the closing card.
+  int bombsPlaced = 0, cratesBroken = 0, powersTaken = 0;
   int clockOffset = 0, now = 0, sequence = 0;
 
   /// What each cat looks like it is doing; only the painter reads these.
@@ -145,6 +148,99 @@ class BomberSimulation extends ChangeNotifier {
         brokenCrates[k] = now;
       }
     }
+  }
+
+  /// Sudden death: when each square becomes a wall. Opposite squares fall
+  /// together so neither corner is worse, and the middle stays open. Online the
+  /// server owns the arena and does not know this rule, so it stays empty.
+  late final Map<String, int> closing = online ? const {} : _closingPlan();
+
+  Map<String, int> _closingPlan() {
+    final pairs = <(String, String)>[];
+    for (var ring = 1; ring < math.min(columns, rows) ~/ 2 - 1; ring++) {
+      final right = columns - 1 - ring, bottom = rows - 1 - ring;
+      final path = [
+        for (var x = ring; x < right; x++) (x, ring),
+        for (var y = ring; y < bottom; y++) (right, y),
+        for (var x = right; x > ring; x--) (x, bottom),
+        for (var y = bottom; y > ring; y--) (ring, y),
+      ];
+      for (var i = 0; i < path.length ~/ 2; i++) {
+        final a = path[i], b = path[i + path.length ~/ 2];
+        if (walls.contains(cellKey(a.$1, a.$2))) continue;
+        pairs.add((cellKey(a.$1, a.$2), cellKey(b.$1, b.$2)));
+      }
+    }
+    final first =
+        valueNum(state['startsAt']).toInt() +
+        BomberConfig.duration -
+        BomberConfig.suddenDeath +
+        BomberConfig.closeWarning;
+    const span = BomberConfig.suddenDeath - 4000;
+    return {
+      for (final (i, pair) in pairs.indexed) ...{
+        pair.$1: first + span * i ~/ pairs.length,
+        pair.$2: first + span * i ~/ pairs.length,
+      },
+    };
+  }
+
+  bool get sudden =>
+      !online && playing && remaining * 1000 <= BomberConfig.suddenDeath;
+
+  void _close(int time) {
+    if (!sudden) return;
+    final due = [
+      for (final e in closing.entries)
+        if (e.value <= time && !walls.contains(e.key)) e.key,
+    ];
+    if (due.isEmpty) return;
+    final crates = objectMap(board['crates']),
+        stones = objectMap(board['walls']),
+        items = powers,
+        pending = bombs,
+        cats = players;
+    for (final k in due) {
+      stones[k] = true;
+      crates.remove(k);
+      items.remove(k);
+      pending.removeWhere(
+        (_, b) =>
+            cellKey(
+              valueNum(objectMap(b)['x']).toInt(),
+              valueNum(objectMap(b)['y']).toInt(),
+            ) ==
+            k,
+      );
+    }
+    state['board'] = board
+      ..['crates'] = crates
+      ..['walls'] = stones;
+    state['powers'] = items;
+    state['bombs'] = pending;
+    for (final uid in cats.keys) {
+      if (!alive(uid)) continue;
+      final p = positions[uid]!, x = p.dx.floor(), y = p.dy.floor();
+      if (due.contains(cellKey(x, y))) {
+        cats[uid] = stats(uid)..['alive'] = false;
+        _fall(uid);
+        continue;
+      }
+      // Beside a new wall: step off it, or the cat would be stuck.
+      const room = BomberConfig.radius + .001;
+      positions[uid] = Offset(
+        p.dx.clamp(
+          x + (due.contains(cellKey(x - 1, y)) ? room : 0),
+          x + 1 - (due.contains(cellKey(x + 1, y)) ? room : 0),
+        ),
+        p.dy.clamp(
+          y + (due.contains(cellKey(x, y - 1)) ? room : 0),
+          y + 1 - (due.contains(cellKey(x, y + 1)) ? room : 0),
+        ),
+      );
+    }
+    state['players'] = cats;
+    onEffect?.call('place');
   }
 
   Set<String> get walls {
@@ -231,8 +327,10 @@ class BomberSimulation extends ChangeNotifier {
   void receive(Map<String, dynamic> data, {bool resync = false}) {
     if (data.containsKey('state')) {
       final before = {for (final uid in players.keys) uid: alive(uid)};
+      final boxes = _crates;
       state = objectMap(data['state']);
       _readBoard();
+      _countCrates(boxes);
       final server = objectMap(state['bombs']),
           fires = objectMap(state['events']);
       _predictedBombs.removeWhere(
@@ -283,6 +381,17 @@ class BomberSimulation extends ChangeNotifier {
     notifyListeners();
   }
 
+  final Set<String> _countedBlasts = {};
+  void _countCrates(Set<String> boxes) {
+    for (final e in objectMap(state['events']).entries) {
+      final fire = objectMap(e.value);
+      if (fire['owner'] != localId || !_countedBlasts.add(e.key)) continue;
+      cratesBroken += (fire['cells'] as List? ?? const [])
+          .where((k) => boxes.contains(k) && !_crates.contains(k))
+          .length;
+    }
+  }
+
   void _fall(String uid) {
     deaths[uid] = (at: positions[uid] ?? const Offset(1.5, 1.5), time: now);
     onEffect?.call('hit');
@@ -305,25 +414,31 @@ class BomberSimulation extends ChangeNotifier {
     };
     (_walkOffBombs[localId] ??= {}).add(id);
     _heardBombs.add(id);
+    bombsPlaced++;
     onEffect?.call('place');
     notifyListeners();
     return true;
   }
 
   void dropBomb(String id) {
-    if (_predictedBombs.remove(id) != null) notifyListeners();
+    if (_predictedBombs.remove(id) == null) return;
+    bombsPlaced--;
+    notifyListeners();
   }
 
   void takePower(String cell) {
     final type = objectMap(powers[cell])['type'];
     if (type is! String) return;
     _takenPowers[cell] = now;
+    powersTaken++;
     lastPower = type;
     powerAt = now;
     onEffect?.call('power');
   }
 
-  void returnPower(String cell) => _takenPowers.remove(cell);
+  void returnPower(String cell) {
+    if (_takenPowers.remove(cell) != null) powersTaken--;
+  }
 
   Set<String> get bombCells => {
     for (final v in bombs.values)
@@ -624,6 +739,7 @@ class BomberSimulation extends ChangeNotifier {
         for (final bot in bots) {
           bot.act(this, dt);
         }
+        _close(time);
         resolve(time);
         for (final uid in players.keys) {
           pickup(uid, time);
@@ -662,6 +778,7 @@ class BomberSimulation extends ChangeNotifier {
     if (walls.contains(k) || crates.contains(k) || bombCells.contains(k)) {
       return false;
     }
+    if (uid == localId) bombsPlaced++;
     final bombId = id ?? '${uid}_${sequence++}';
     (_walkOffBombs[uid] ??= {}).add(bombId);
     state['bombs'] = bombs
@@ -709,6 +826,7 @@ class BomberSimulation extends ChangeNotifier {
           );
       for (final k in cells) {
         if (crates.remove(k) != null) {
+          if (b['owner'] == localId) cratesBroken++;
           final xy = cellAt(k),
               roll = bomberHash((board['seed'] as num).toInt(), xy[0], xy[1]);
           if (roll % 100 < 30) {
@@ -842,6 +960,7 @@ class BomberSimulation extends ChangeNotifier {
     if (uid == localId) {
       lastPower = type as String;
       powerAt = time;
+      powersTaken++;
       onEffect?.call('power');
     }
     return true;

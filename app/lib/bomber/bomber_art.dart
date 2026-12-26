@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../paw_art.dart';
 import 'bomber_config.dart';
 
 // Every piece is drawn in a 100 × 100 tile, so the board, the menu and the
@@ -17,20 +18,8 @@ RRect _rr(double x, double y, double w, double h, double r) =>
 Color _dark(Color c, double t) => Color.lerp(c, const Color(0xff1b1424), t)!;
 Color _light(Color c, double t) => Color.lerp(c, Colors.white, t)!;
 
-void paintPaw(Canvas c, Offset at, double r, Color color) {
-  final p = _p(color);
-  c.drawOval(
-    Rect.fromCenter(
-      center: at + Offset(0, r * .35),
-      width: r * 1.3,
-      height: r * 1.05,
-    ),
-    p,
-  );
-  for (final (x, y) in [(-.75, -.2), (-.28, -.68), (.28, -.68), (.75, -.2)]) {
-    c.drawCircle(at + Offset(x * r, y * r), r * .27, p);
-  }
-}
+void paintPaw(Canvas c, Offset at, double r, Color color) =>
+    paintPawMark(c, at, r * 2, color);
 
 Path _star(Offset at, double r, int points, double inner, [double turn = 0]) {
   final path = Path();

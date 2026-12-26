@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../cat_character.dart';
+import '../casino_outfit.dart';
 import '../lucky_palace_theme.dart';
 import '../art/lucky_reward_burst.dart';
 import 'scratch_catalog.dart';
@@ -199,10 +200,21 @@ class _ScratchTicketWidgetState extends State<ScratchTicketWidget> {
                                 ),
                                 child: CustomPaint(
                                   painter: entry.$1
-                                      ? MaruPainter(phase: p * .2, joy: joy * p)
+                                      ? MaruPainter(
+                                          phase: p * .2,
+                                          joy: joy * p,
+                                          outfit: casinoOutfit(
+                                            context,
+                                            CatKind.maru,
+                                          ),
+                                        )
                                       : LadyPainter(
                                           phase: p * .2,
                                           joy: joy * p,
+                                          outfit: casinoOutfit(
+                                            context,
+                                            CatKind.lady,
+                                          ),
                                         ),
                                 ),
                               );

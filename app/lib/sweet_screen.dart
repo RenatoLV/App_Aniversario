@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'paw_art.dart';
 import 'cat_character.dart';
 import 'christmas_decor.dart';
 import 'match3.dart';
@@ -1748,22 +1749,8 @@ class _SweetPainter extends CustomPainter {
   bool shouldRepaint(_SweetPainter old) => old._look != _look;
 }
 
-void _paintPaw(Canvas canvas, Offset center, double scale, Color color) {
-  final p = Paint()..color = color;
-  canvas.save();
-  canvas.translate(center.dx, center.dy);
-  canvas.scale(scale);
-  canvas.drawOval(const Rect.fromLTWH(-5, -1, 10, 8), p);
-  for (final offset in [
-    const Offset(-6, -4),
-    const Offset(-2, -7),
-    const Offset(3, -7),
-    const Offset(7, -3),
-  ]) {
-    canvas.drawOval(Rect.fromCenter(center: offset, width: 4, height: 5), p);
-  }
-  canvas.restore();
-}
+void _paintPaw(Canvas canvas, Offset center, double scale, Color color) =>
+    paintPawMark(canvas, center.translate(0, -scale), 17 * scale, color);
 
 class _SweetBackground extends CustomPainter {
   const _SweetBackground();

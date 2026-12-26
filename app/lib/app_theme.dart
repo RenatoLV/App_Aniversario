@@ -73,17 +73,18 @@ abstract final class AppTheme {
   );
 
   static ThemeData light() {
-    final scheme = ColorScheme.fromSeed(
-      seedColor: AppColors.green,
-      surface: AppColors.cream,
-    ).copyWith(
-      primary: AppColors.green,
-      onPrimary: Colors.white,
-      surface: AppColors.cream,
-      onSurface: AppColors.ink,
-      onSurfaceVariant: AppColors.inkMuted,
-      outlineVariant: AppColors.border,
-    );
+    final scheme =
+        ColorScheme.fromSeed(
+          seedColor: AppColors.green,
+          surface: AppColors.cream,
+        ).copyWith(
+          primary: AppColors.green,
+          onPrimary: Colors.white,
+          surface: AppColors.cream,
+          onSurface: AppColors.ink,
+          onSurfaceVariant: AppColors.inkMuted,
+          outlineVariant: AppColors.border,
+        );
 
     return ThemeData(
       useMaterial3: true,

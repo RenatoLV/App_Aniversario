@@ -38,7 +38,7 @@ class MzFieldGuide extends StatelessWidget {
           MzWorld.cemetery =>
             'Las lápidas bloquean casillas y ovillos. La Catapulta puede disparar por encima. Bumerán ya está disponible al terminar Patio.',
           MzWorld.egypt =>
-            'El Faraón tiene protección. El Ladrón, desde la quinta misión de Egipto, roba hierba que aún no recogiste.',
+            'Cada cierto rato, una tormenta de arena avisa durante cuatro segundos y deja momias en la casilla 7: ten defensas listas en esa fila. El Faraón tiene protección. El Ladrón, desde la quinta misión de Egipto, roba hierba que aún no recogiste.',
           MzWorld.pirates =>
             'El Corsario puede aterrizar dentro del jardín; el Loro puede llevarse gatos. Resorte empuja al contacto, pero no mueve al jefe.',
           MzWorld.west =>

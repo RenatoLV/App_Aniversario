@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../../paw_art.dart';
 
 /// Shared pen of Miau Invaders: flat colors with a thick plum outline, like
 /// Maru and Lady. Everything on screen is drawn through it so it looks like
@@ -104,27 +105,8 @@ class SpaceInk {
     }
   }
 
-  void paw(Offset at, double size, Color color, {double angle = 0}) {
-    canvas
-      ..save()
-      ..translate(at.dx, at.dy)
-      ..rotate(angle)
-      ..scale(size);
-    final paint = Paint()..color = color;
-    canvas.drawOval(const Rect.fromLTWH(-.55, -.1, 1.1, .85), paint);
-    for (final (x, y) in const [
-      (-.72, -.22),
-      (-.27, -.62),
-      (.27, -.62),
-      (.72, -.22),
-    ]) {
-      canvas.drawOval(
-        Rect.fromCenter(center: Offset(x, y), width: .4, height: .54),
-        paint,
-      );
-    }
-    canvas.restore();
-  }
+  void paw(Offset at, double size, Color color, {double angle = 0}) =>
+      paintPawMark(canvas, at, size * 1.84, color, angle: angle);
 
   static Path star(Offset at, double radius, {double angle = 0, int tips = 4}) {
     final path = Path();

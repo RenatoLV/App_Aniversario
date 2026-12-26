@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../paw_art.dart';
 import 'mz_art_style.dart';
 
 // All architecture is static, recorded into the existing scenery picture.
@@ -168,22 +169,8 @@ void _barrel(Canvas c, double x, double y, {Color color = _wood}) {
   _oval(c, x + 2, y - 2, 28, 8, const Color(0xffc49966));
 }
 
-void _paw(Canvas c, Offset p, double scale, Color color) {
-  c.drawOval(
-    Rect.fromCenter(center: p, width: 12 * scale, height: 9 * scale),
-    Paint()..color = color,
-  );
-  for (var i = 0; i < 3; i++) {
-    c.drawOval(
-      Rect.fromCenter(
-        center: p + Offset((i - 1) * 7 * scale, -8 * scale),
-        width: 5 * scale,
-        height: 6 * scale,
-      ),
-      Paint()..color = color,
-    );
-  }
-}
+void _paw(Canvas c, Offset p, double scale, Color color) =>
+    paintPawMark(c, p.translate(0, -3 * scale), 19 * scale, color);
 
 void _patio(Canvas c, Rect b) {
   // A rounded tree canopy and warm fence vines frame the familiar house.

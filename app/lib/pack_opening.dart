@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'paw_art.dart';
 import 'cat_character.dart';
 import 'pack_props.dart';
 import 'pack_styles.dart';
@@ -328,7 +329,7 @@ void _hiddenCard(Canvas canvas, Rect rect, List<Color> colors) {
       ..style = PaintingStyle.stroke
       ..strokeWidth = rect.width * .03,
   );
-  paintPackPaw(
+  paintPawMark(
     canvas,
     rect.topCenter + Offset(0, rect.width * .42),
     rect.width * .36,
@@ -763,7 +764,7 @@ class _MultiPackPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.4,
     );
-    paintPackPaw(canvas, const Offset(0, 9), 27, const Color(0xffffedc6));
+    paintPawMark(canvas, const Offset(0, 9), 27, const Color(0xffffedc6));
     if (p.open < 1) {
       canvas.save();
       canvas.translate(28 * p.open, rect.top - 24 * p.open);
@@ -954,7 +955,7 @@ class _MultiPackPainter extends CustomPainter {
     // Steam shaped like paws, while it moves.
     for (var i = 0; i < 4; i++) {
       final k = (t * 7 + i / 4) % 1;
-      paintPackPaw(
+      paintPawMark(
         canvas,
         at + Offset(19 - 60 * k, -70 - 46 * k),
         10 + 18 * k,
@@ -1425,36 +1426,10 @@ class _PawPainter extends CustomPainter {
   const _PawPainter(this.color);
   @override
   void paint(Canvas canvas, Size size) =>
-      paintPackPaw(canvas, size.center(Offset.zero), size.width, color);
+      paintPawMark(canvas, size.center(Offset.zero), size.width, color);
 
   @override
   bool shouldRepaint(_PawPainter oldDelegate) => oldDelegate.color != color;
-}
-
-void paintPackPaw(Canvas canvas, Offset center, double size, Color color) {
-  canvas.save();
-  canvas.translate(center.dx - size / 2, center.dy - size / 2);
-  canvas.scale(size / 64);
-  final paint = Paint()..color = color;
-  for (final oval in const [
-    Rect.fromLTWH(3, 18, 13, 19),
-    Rect.fromLTWH(17, 5, 13, 21),
-    Rect.fromLTWH(34, 5, 13, 21),
-    Rect.fromLTWH(48, 18, 13, 19),
-  ]) {
-    canvas.drawOval(oval, paint);
-  }
-  canvas.drawPath(
-    Path()
-      ..moveTo(32, 29)
-      ..cubicTo(24, 29, 19, 39, 13, 46)
-      ..cubicTo(3, 61, 20, 62, 32, 55)
-      ..cubicTo(44, 62, 61, 61, 51, 46)
-      ..cubicTo(45, 39, 40, 29, 32, 29)
-      ..close(),
-    paint,
-  );
-  canvas.restore();
 }
 
 /// Light catches the wrapper before the seal tears, then escapes along the seam.

@@ -14,6 +14,9 @@ class Achievement {
   int get coins => GameStore.achievementRewards[id]!.$2;
 
   static int _candy(GameStore s, Map<String, int> _) => s.candyLevel;
+
+  /// Finished levels: the campaign ends after the twentieth, not on arrival.
+  static int _candyDone(GameStore s, Map<String, int> _) => s.candyLevel - 1;
   static int _leap(GameStore s, Map<String, int> records) =>
       LeapGame.zoneFor(80.0 + (records['ascenso-maruzon'] ?? 0)).index;
 
@@ -24,7 +27,7 @@ class Achievement {
       Achievement('wordlady:$n', 'Wordlady', n, (_, r) => r['wordlady'] ?? 0),
     const Achievement('sweet:5', 'Candy Churu Cat', 5, _candy),
     const Achievement('sweet:10', 'Candy Churu Cat', 10, _candy),
-    const Achievement('sweet:20', 'Candy Churu Cat', 21, _candy),
+    const Achievement('sweet:20', 'Candy Churu Cat', 20, _candyDone),
     for (var i = 1; i <= 7; i++)
       Achievement('leap:$i', 'Ascenso Maruzon', i, _leap),
     Achievement(

@@ -148,9 +148,53 @@ class PocketNote {
     return data..['imageKey'] = _localImageKey;
   }
 
+  /// What it carries: `photo`, `drawing`, `color:N` for a plain note of that
+  /// paper, or `card:ID:finish` for a sticker. The rules of the shared bloc
+  /// only accept this field, so the paper travels in it.
   String? mediaKind;
   String? mediaPath;
   double scale;
+
+  /// Who changed it last (uid) and when, in milliseconds.
+  String? editor;
+  int? updatedAt;
+
+  static const papers = 3;
+  int? _paper;
+
+  /// Paper of the note. It no longer depends on its place in the list: older
+  /// shared notes take it from their id, the same on every phone.
+  int get colorIndex {
+    if (mediaKind?.startsWith('color:') ?? false) {
+      return (int.tryParse(mediaKind!.substring(6)) ?? 0).abs() % papers;
+    }
+    return _paper ??
+        (cloudId ?? '').codeUnits.fold(0, (a, b) => a + b) % papers;
+  }
+
+  static String stickerKind(int cardId, CardFinish finish) =>
+      'card:$cardId:${finish.name}';
+
+  /// The card stuck here, if it is one this version knows.
+  ({int id, CardFinish finish})? get sticker {
+    final parts = mediaKind?.split(':');
+    if (parts == null || parts.length != 3 || parts.first != 'card') {
+      return null;
+    }
+    final id = int.tryParse(parts[1]);
+    if (id == null ||
+        id < 0 ||
+        id >= sampleCardCount && cardAsset(id) == null) {
+      return null;
+    }
+    return (
+      id: id,
+      finish:
+          CardFinish.values.where((f) => f.name == parts[2]).firstOrNull ??
+          CardFinish.normal,
+    );
+  }
+
   PocketNote(
     this.text,
     this.x,
@@ -161,8 +205,13 @@ class PocketNote {
     this.mediaPath,
     this.scale = 1,
     this.deleted = false,
+    this.editor,
+    this.updatedAt,
   });
   Map<String, dynamic> toJson() => {
+    'editor': ?editor,
+    'updatedAt': ?updatedAt,
+    'colorIndex': colorIndex,
     'deleted': deleted,
     'text': text,
     'x': x,
@@ -615,28 +664,36 @@ class GameStore extends ChangeNotifier {
             ? anniversaryCollectionV2Id
             : anniversaryCollectionId;
       }
-      notes = ((mural['notes'] as List?) ?? [])
-          .map(
-            (n) =>
-                PocketNote(
-                    n['text'] as String,
-                    (n['x'] as num).toDouble(),
-                    (n['y'] as num).toDouble(),
-                    cloudId: n['cloudId'] as String?,
-                    imageBase64: n['imageKey'] is String
-                        ? this.vault.read(n['imageKey'])
-                        : n['imageBase64'] as String?,
-                    mediaKind: n['mediaKind'] as String?,
-                    mediaPath: n['mediaPath'] as String?,
-                    scale: (n['scale'] as num?)?.toDouble() ?? 1,
-                    deleted: n['deleted'] == true,
-                  )
-                  .._localImageKey = n['imageKey'] as String?
-                  .._localImage = n['imageKey'] is String
-                      ? this.vault.read(n['imageKey'])
-                      : null,
+      notes = ((mural['notes'] as List?) ?? []).indexed.map((
+        (int, dynamic) row,
+      ) {
+        final (i, n) = row;
+        return PocketNote(
+            n['text'] as String,
+            (n['x'] as num).toDouble(),
+            (n['y'] as num).toDouble(),
+            cloudId: n['cloudId'] as String?,
+            imageBase64: n['imageKey'] is String
+                ? this.vault.read(n['imageKey'])
+                : n['imageBase64'] as String?,
+            mediaKind: n['mediaKind'] as String?,
+            mediaPath: n['mediaPath'] as String?,
+            scale: (n['scale'] as num?)?.toDouble() ?? 1,
+            deleted: n['deleted'] == true,
+            editor: n['editor'] is String ? n['editor'] : null,
+            updatedAt: n['updatedAt'] is int ? n['updatedAt'] : null,
           )
-          .toList();
+          .._paper = n['cloudId'] != null
+              ? null
+              : n['colorIndex'] is int
+              ? (n['colorIndex'] as int).abs() % PocketNote.papers
+              // The color it had until now.
+              : i % PocketNote.papers
+          .._localImageKey = n['imageKey'] as String?
+          .._localImage = n['imageKey'] is String
+              ? this.vault.read(n['imageKey'])
+              : null;
+      }).toList();
       try {
         if (j['game'] != null) {
           game = BlockGame()..restore(j['game'] as Map<String, dynamic>);
@@ -738,6 +795,9 @@ class GameStore extends ChangeNotifier {
     for (final note in notes) {
       if (oldSpace == null || note.cloudId == null) {
         _dirtyNotes.remove(note.cloudId);
+        if (note.mediaKind == null && note.imageBase64 == null) {
+          note.mediaKind = 'color:${note.colorIndex}';
+        }
         note.cloudId = _noteCloud.newId();
         note.mediaPath = null;
         _dirtyNotes.add(note.cloudId!);
@@ -869,6 +929,8 @@ class GameStore extends ChangeNotifier {
               mediaPath: row['mediaPath'] as String?,
               scale: (row['scale'] as num?)?.toDouble() ?? 1,
               deleted: row['deleted'] == true,
+              editor: row['editor'] as String?,
+              updatedAt: revision == null ? local?.updatedAt : revision ~/ 1000,
             );
       if (local != null &&
           next == local &&
@@ -886,6 +948,8 @@ class GameStore extends ChangeNotifier {
         local.imageBase64 = next.imageBase64;
         local.mediaKind = next.mediaKind;
         local.mediaPath = next.mediaPath;
+        local.editor = next.editor;
+        local.updatedAt = next.updatedAt;
       }
       merged.add(local ?? next);
     }
@@ -908,12 +972,34 @@ class GameStore extends ChangeNotifier {
     save(progress: false);
   }
 
+  /// A note ready to stick, placed so that it doesn't cover the last one.
+  PocketNote newNote(String text, {String? imageBase64, String? mediaKind}) =>
+      PocketNote(
+        text,
+        .08 + (notes.length % 3) * .12,
+        .05 + (notes.length % 4) * .18,
+        imageBase64: imageBase64,
+        mediaKind:
+            mediaKind ??
+            (imageBase64 == null
+                ? 'color:${notes.length % PocketNote.papers}'
+                : 'photo'),
+      );
+
+  /// Sticks a note on the bloc from anywhere in the app.
+  Future<void> pinNote(PocketNote note) {
+    notes.add(note);
+    return saveNote(note, waitForSync: false);
+  }
+
   Future<void> saveNote(
     PocketNote note, {
     bool waitForSync = true,
     Set<String>? fields,
   }) async {
     _editingNotes.remove(note.cloudId);
+    note.editor = _noteCloud.userId;
+    note.updatedAt = DateTime.now().millisecondsSinceEpoch;
     if (_cloudSpaceId != null || note.cloudId != null) {
       if (fields != null &&
           note.cloudId != null &&
@@ -1449,6 +1535,7 @@ class GameStore extends ChangeNotifier {
     final earned = game.place(x, y);
     if (earned == null) return false;
     coins += earned;
+    if (game.score > best) game.beaten = true;
     best = max(best, game.score);
     _advance(DailyGoal.lines, game.lastClearedCount);
     // El récord sale con la sincronización, no en cada pieza.

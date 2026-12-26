@@ -7,6 +7,42 @@ import 'store.dart';
 
 bool isMaruversary(DateTime localDate) => localDate.day == 21;
 
+/// The first year was celebrated on October 21st, 2026 (version 1.10.0).
+final togetherSince = DateTime(2025, 10, 21);
+
+/// Whole months together on that day.
+int monthsTogether(DateTime day) {
+  final months =
+      (day.year - togetherSince.year) * 12 +
+      day.month -
+      togetherSince.month -
+      (day.day < togetherSince.day ? 1 : 0);
+  return months < 0 ? 0 : months;
+}
+
+/// "1 año y 2 meses".
+String togetherLabel(int months) {
+  final years = months ~/ 12, rest = months % 12;
+  return [
+    if (years > 0) '$years ${years == 1 ? 'año' : 'años'}',
+    if (rest > 0 || years == 0) '$rest ${rest == 1 ? 'mes' : 'meses'}',
+  ].join(' y ');
+}
+
+/// The next 21st, today included.
+DateTime nextMaruversary(DateTime now) =>
+    DateTime(now.year, now.month + (now.day > 21 ? 1 : 0), 21);
+
+/// Calendar days, so a daylight saving change does not lose one.
+int daysToMaruversary(DateTime now) {
+  final next = nextMaruversary(now);
+  return DateTime.utc(
+    next.year,
+    next.month,
+    next.day,
+  ).difference(DateTime.utc(now.year, now.month, now.day)).inDays;
+}
+
 /// Rechecks local dates at midnight, after clock changes and on app resume.
 class MaruversaryDay extends StatefulWidget {
   const MaruversaryDay({super.key, required this.builder, this.clock});
@@ -82,8 +118,9 @@ class _MaruversaryDayState extends State<MaruversaryDay>
 }
 
 class MaruversaryWelcome extends StatefulWidget {
-  const MaruversaryWelcome({super.key, this.store});
+  const MaruversaryWelcome({super.key, this.store, this.today});
   final GameStore? store;
+  final DateTime? today;
 
   @override
   State<MaruversaryWelcome> createState() => _MaruversaryWelcomeState();
@@ -147,10 +184,10 @@ class _MaruversaryWelcomeState extends State<MaruversaryWelcome>
               borderRadius: BorderRadius.circular(30),
               border: Border.all(color: const Color(0xffdcb57c)),
             ),
-            child: const Text(
-              'NUESTRO PRIMER AÑO',
+            child: Text(
+              'CUMPLIMOS ${togetherLabel(monthsTogether(widget.today ?? DateTime.now())).toUpperCase()}',
               textAlign: TextAlign.center,
-              style: TextStyle(
+              style: const TextStyle(
                 fontFamily: 'Nunito',
                 fontSize: 12,
                 fontWeight: FontWeight.w900,

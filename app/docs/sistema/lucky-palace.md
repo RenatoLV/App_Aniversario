@@ -54,6 +54,10 @@ Mientras giran los rodillos, el marcador, los giros gratis y el cartel «Costo»
 | Desde 20 veces la apuesta | «¡GRAN PREMIO!» y lluvia de monedas |
 | Desde 50 veces la apuesta | «¡PREMIO LEGENDARIO!» y lluvia de monedas |
 
+## Ropa de los gatos
+
+`casinoOutfit(context, cat)` usa la ropa de la casita. El traje VIP solo llena los espacios vacíos.
+
 ## Giro automático
 
 Son 10 giros. Se detiene con giros gratis, gran premio, fichas insuficientes, un error, una pausa, al girar a mano, al abrir raspes o premios y al salir de la app. No quites estos cortes: devuelven el control a la persona.

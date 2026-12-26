@@ -436,6 +436,14 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                   ? 'Maru disfruta su comidita'
                   : 'Lady disfruta su comidita',
           };
+          // On a narrow phone Lady would stand in front of the door: she waits
+          // beside it, or in Maru's place while he is busy in the middle.
+          final centred = (litter || meal) && maruTurn;
+          final ladyX = !hasDoor || width >= 300
+              ? width - catSize - 5
+              : centred
+              ? 5.0
+              : width - 14 - doorWidth - catSize + 4;
           return Column(
             children: [
               if (widget.onOpenCare != null)
@@ -500,7 +508,7 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                           : const Duration(milliseconds: 450),
                       child: Text(
                         celebrating
-                            ? '¡Un año juntitos con Maru y Lady!'
+                            ? '¡${togetherLabel(monthsTogether(DateTime.now()))} juntitos con Maru y Lady!'
                             : caption,
                         key: ValueKey(celebrating ? 'first-year' : caption),
                         textAlign: TextAlign.center,
@@ -618,7 +626,7 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                                         builder: (context, _) =>
                                             RepaintBoundary(
                                               child: CustomPaint(
-                                                painter: _WindowLandscape(
+                                                painter: WindowLandscape(
                                                   _life.value,
                                                   _clouds.value,
                                                   light,
@@ -784,6 +792,7 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                                 moment,
                                 maruTurn,
                                 _life.value,
+                                ladyX,
                               ),
                             ),
                           ),
@@ -802,7 +811,7 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                               ? width / 2 - catSize * .44
                               : cat == CatKind.maru
                               ? 5
-                              : width - catSize - 5,
+                              : ladyX,
                           bottom:
                               (litter || meal) &&
                                   (cat == CatKind.maru) == maruTurn
@@ -835,7 +844,7 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                                   ? width / 2 - catSize * .44
                                   : cat == CatKind.maru
                                   ? 5.0
-                                  : width - catSize - 5;
+                                  : ladyX;
                               final position = _positions[cat] ?? Offset.zero;
                               final hop =
                                   !resting &&
@@ -1528,7 +1537,13 @@ class _RoomBackdrop extends CustomPainter {
       decor.rug,
       accent,
     );
-    for (final x in [5.0, s.width - catSize - 5]) {
+    // The second seat goes where Lady waits (see ladyX in the room).
+    for (final x in [
+      5.0,
+      hasDoor && s.width < 300
+          ? s.width - 14 - doorWidth - catSize + 4
+          : s.width - catSize - 5,
+    ]) {
       paintSeat(
         c,
         Rect.fromLTWH(x, s.height - 10 - catSize * .3, catSize, catSize * .3),
@@ -1580,7 +1595,86 @@ class _RoomBackdrop extends CustomPainter {
       oldDelegate.catSize != catSize;
 }
 
-class _WindowLandscape extends CustomPainter {
+/// The window of any room of the house: the same sky, hour and landscape that
+/// the living room shows. Its glass only moves while it is on screen.
+class HouseWindowView extends StatefulWidget {
+  const HouseWindowView({
+    super.key,
+    required this.light,
+    this.weather,
+    this.scene = 0,
+  });
+  final HouseLight light;
+  final PatioWeather? weather;
+  final int scene;
+  @override
+  State<HouseWindowView> createState() => _HouseWindowViewState();
+}
+
+class _HouseWindowViewState extends State<HouseWindowView>
+    with TickerProviderStateMixin {
+  late final _life = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 6200),
+  );
+  late final _clouds = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 90),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _life.stop();
+      _clouds.stop();
+    } else if (!_life.isAnimating) {
+      _life.repeat();
+      _clouds.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _life.dispose();
+    _clouds.dispose();
+    super.dispose();
+  }
+
+  /// The landscape chosen in the living room, also when it was picked there
+  /// as a decoration.
+  WindowScene get scene {
+    final chosen = CatCareScope.maybeOf(
+      context,
+    )?.decor(HouseRoom.living).window;
+    return WindowScene.values.where((s) => s.name == chosen).firstOrNull ??
+        WindowScene.values[widget.scene % WindowScene.values.length];
+  }
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: ExcludeSemantics(
+      child: RepaintBoundary(
+        child: AnimatedBuilder(
+          animation: Listenable.merge([_life, _clouds, ?widget.weather]),
+          builder: (context, _) => CustomPaint(
+            size: Size.infinite,
+            painter: WindowLandscape(
+              _life.value,
+              _clouds.value,
+              widget.light,
+              reduced: MediaQuery.disableAnimationsOf(context),
+              scene: scene,
+              conditions: widget.weather?.conditions,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class WindowLandscape extends CustomPainter {
   final double t;
   final double cloudPhase;
   final HouseLight light;
@@ -1588,7 +1682,7 @@ class _WindowLandscape extends CustomPainter {
   final WindowScene scene;
   final PatioConditions? conditions;
 
-  _WindowLandscape(
+  WindowLandscape(
     this.t,
     this.cloudPhase,
     this.light, {
@@ -2267,7 +2361,7 @@ class _WindowLandscape extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _WindowLandscape old) =>
+  bool shouldRepaint(covariant WindowLandscape old) =>
       old.t != t ||
       old.cloudPhase != cloudPhase ||
       old.light != light ||
@@ -2322,7 +2416,8 @@ class _FloorShadows extends CustomPainter {
   final double catSize, t;
   final _RoomMoment moment;
   final bool maruTurn;
-  _FloorShadows(this.catSize, this.moment, this.maruTurn, this.t);
+  final double ladyX;
+  _FloorShadows(this.catSize, this.moment, this.maruTurn, this.t, this.ladyX);
   @override
   void paint(Canvas canvas, Size size) {
     for (final cat in CatKind.values) {
@@ -2335,10 +2430,7 @@ class _FloorShadows extends CustomPainter {
       final cuddle = moment == _RoomMoment.cuddle
           ? math.sin(t * math.pi) * 8 * side
           : 0.0;
-      final x =
-          (cat == CatKind.maru ? 5 : size.width - catSize - 5) +
-          actor / 2 +
-          cuddle;
+      final x = (cat == CatKind.maru ? 5 : ladyX) + actor / 2 + cuddle;
       final jumping = moment == _RoomMoment.yarn
           ? math.sin(t * math.pi * 4).abs()
           : 0.0;

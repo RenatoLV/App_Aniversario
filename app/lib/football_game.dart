@@ -163,8 +163,20 @@ class FootballGame extends ChangeNotifier {
       aim == null ? 0 : ((aim! - ball).distance / 300).clamp(0.0, 1.0);
   double get keeperSpeed => (100 + goals * 5).clamp(100, 170).toDouble();
   double get reactionDelay => (.24 - goals * .012).clamp(.12, .24);
+
+  /// The whole cat as it is drawn, ears included: before, a curved ball could
+  /// go in through its head.
+  static const keeperTop = 114.0, keeperFeet = 224.0;
   Rect get keeper =>
-      Rect.fromCenter(center: Offset(keeperX, keeperY), width: 68, height: 60);
+      Rect.fromLTRB(keeperX - 34, keeperTop, keeperX + 34, keeperFeet);
+
+  /// How far the ball has gone, from the penalty spot (0) to the net (1).
+  double get depth =>
+      ((origin.dy - ball.dy) / (origin.dy - goalY + 14)).clamp(0.0, 1.0);
+
+  /// Only for the eye: a ball looks smaller far away and flies off the grass.
+  double get ballScale => 1 - depth * .26;
+  double get ballLift => flying ? math.sin(depth * math.pi) * 20 : 0;
   bool get ready => !flying && result == null;
 
   /// The next ball can be taken this soon, without waiting for the party.
@@ -323,11 +335,21 @@ class FootballGame extends ChangeNotifier {
                     ))
                 .distance <=
             radius) {
-      ball = Offset(ball.dx, keeper.bottom + radius);
-      velocity = Offset(
-        velocity.dx + (ball.dx - keeperX) * 3,
-        velocity.dy.abs() * .65,
-      );
+      if (ball.dy > keeper.bottom - radius) {
+        ball = Offset(ball.dx, keeper.bottom + radius);
+        velocity = Offset(
+          velocity.dx + (ball.dx - keeperX) * 3,
+          velocity.dy.abs() * .65,
+        );
+      } else {
+        // Coming in from one side, it goes back out that way.
+        final out = ball.dx < keeperX ? -1.0 : 1.0;
+        ball = Offset(keeperX + out * (keeper.width / 2 + radius), ball.dy);
+        velocity = Offset(
+          out * math.max(80, velocity.dx.abs() * .6),
+          velocity.dy.abs() * .5,
+        );
+      }
       _finish(FootballResult.save);
     }
     if (result == null && old.dy > goalY && ball.dy <= goalY) {

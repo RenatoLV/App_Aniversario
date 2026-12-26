@@ -82,6 +82,9 @@ class WardrobeStudio extends StatelessWidget {
   final VoidCallback onReset;
   final VoidCallback onUndress;
   final VoidCallback onPetCat;
+
+  /// Dresses the other cat the same; null when there is nothing to copy.
+  final VoidCallback? onMatchBoth;
   final bool embedInOuterScroll;
   final VoidCallback? onDecorate;
   final Widget? overlay;
@@ -117,6 +120,7 @@ class WardrobeStudio extends StatelessWidget {
     required this.onReset,
     required this.onUndress,
     required this.onPetCat,
+    this.onMatchBoth,
     this.embedInOuterScroll = false,
     this.onDecorate,
     this.overlay,
@@ -204,6 +208,7 @@ class WardrobeStudio extends StatelessWidget {
             onOnlyOwnedChanged: onOnlyOwnedChanged,
             onTapItem: onTapItem,
             onUndress: onUndress,
+            onMatchBoth: onMatchBoth,
           ),
         ],
       ),
@@ -342,6 +347,7 @@ class WardrobeStudio extends StatelessWidget {
                                         onOnlyOwnedChanged: onOnlyOwnedChanged,
                                         onTapItem: onTapItem,
                                         onUndress: onUndress,
+                                        onMatchBoth: onMatchBoth,
                                       ),
                                     ),
                                     const SizedBox(height: 12),
@@ -1578,6 +1584,7 @@ class _ClosetInventoryPanel extends StatelessWidget {
   final ValueChanged<bool> onOnlyOwnedChanged;
   final ValueChanged<CatClothing> onTapItem;
   final VoidCallback onUndress;
+  final VoidCallback? onMatchBoth;
 
   const _ClosetInventoryPanel({
     required this.items,
@@ -1594,6 +1601,7 @@ class _ClosetInventoryPanel extends StatelessWidget {
     required this.onOnlyOwnedChanged,
     required this.onTapItem,
     required this.onUndress,
+    this.onMatchBoth,
   });
 
   @override
@@ -1726,6 +1734,17 @@ class _ClosetInventoryPanel extends StatelessWidget {
                       ),
                       label: const Text('Quitar todo'),
                     ),
+                    if (onMatchBoth != null)
+                      TextButton.icon(
+                        key: const ValueKey('care-match-both'),
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        onPressed: onMatchBoth,
+                        icon: const Icon(Icons.favorite_rounded, size: 15),
+                        label: const Text('¡Combinar a ambos!'),
+                      ),
                   ],
                 ),
               ],

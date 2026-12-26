@@ -205,15 +205,9 @@ void paintCatClothingIcon(Canvas canvas, Size size, CatClothing item) {
   canvas.restore();
 }
 
-void paintCatBodyClothing(
-  Canvas canvas,
-  CatOutfit outfit, {
-  double turn = 0,
-}) {
+void paintCatBodyClothing(Canvas canvas, CatOutfit outfit, {double turn = 0}) {
   final isBack = turn.abs() > 0.65;
-  final shift = isBack
-      ? -turn.sign * (1.0 - turn.abs()) * 18
-      : turn * 11.0;
+  final shift = isBack ? -turn.sign * (1.0 - turn.abs()) * 18 : turn * 11.0;
 
   final item = clothingById(outfit.body);
   if (item != null) {
@@ -742,7 +736,11 @@ void paintCatBodyClothing(
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [_lighten(neck.color, .16), neck.color, _darken(neck.color, .16)],
+          colors: [
+            _lighten(neck.color, .16),
+            neck.color,
+            _darken(neck.color, .16),
+          ],
         ).createShader(const Rect.fromLTWH(29, 62, 42, 20)),
     );
     canvas.save();
@@ -911,20 +909,9 @@ void paintCatBodyClothing(
       );
       _bow(canvas, cx, 71.2, 8.2, neck.color);
     case 'collar_cosmos':
-      canvas.drawCircle(
-        Offset(cx, 73.2),
-        5.2,
-        _ink(const Color(0xff6b529c)),
-      );
-      canvas.drawCircle(
-        Offset(cx, 73),
-        4.8,
-        _ink(const Color(0xffa88bdd)),
-      );
-      canvas.drawOval(
-        Rect.fromLTWH(cx - 8.2, 71, 16.4, 4.2),
-        _ink(gold, 1.5),
-      );
+      canvas.drawCircle(Offset(cx, 73.2), 5.2, _ink(const Color(0xff6b529c)));
+      canvas.drawCircle(Offset(cx, 73), 4.8, _ink(const Color(0xffa88bdd)));
+      canvas.drawOval(Rect.fromLTWH(cx - 8.2, 71, 16.4, 4.2), _ink(gold, 1.5));
     case 'collar_heart':
       canvas.drawPath(_heart(cx, 72.5, 4.5), _ink(goldDark));
       canvas.drawPath(_heart(cx, 72.2, 4.1), _ink(gold));
@@ -973,9 +960,7 @@ void paintCatHeadClothing(
   double turn = 0,
 }) {
   final isBack = turn.abs() > 0.65;
-  final headShift = isBack
-      ? -turn.sign * (1.0 - turn.abs()) * 14
-      : turn * 9.0;
+  final headShift = isBack ? -turn.sign * (1.0 - turn.abs()) * 14 : turn * 9.0;
 
   final hat = clothingById(outfit.head);
   if (hat != null) {
@@ -1016,7 +1001,11 @@ void paintCatHeadClothing(
             ..shader = LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [_lighten(hat.color, .3), hat.color, _darken(hat.color, .2)],
+              colors: [
+                _lighten(hat.color, .3),
+                hat.color,
+                _darken(hat.color, .2),
+              ],
             ).createShader(const Rect.fromLTWH(27, 5, 46, 25)),
         );
         canvas.drawPath(crown, _ink(const Color(0xff8e5d21), 1.2));
@@ -1275,7 +1264,11 @@ void paintCatHeadClothing(
             ..shader = LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [_lighten(hat.color, .28), hat.color, _darken(hat.color, .18)],
+              colors: [
+                _lighten(hat.color, .28),
+                hat.color,
+                _darken(hat.color, .18),
+              ],
             ).createShader(const Rect.fromLTWH(28, 6, 44, 24)),
         );
         canvas.drawPath(crown, _ink(const Color(0xff9c7221), 1.15));
@@ -1287,7 +1280,11 @@ void paintCatHeadClothing(
           _ink(const Color(0xffffd56b)),
         );
         for (final x in [39.0, 50.0, 61.0]) {
-          canvas.drawCircle(Offset(x, 27.4), 2.0, _ink(const Color(0xffbd6588)));
+          canvas.drawCircle(
+            Offset(x, 27.4),
+            2.0,
+            _ink(const Color(0xffbd6588)),
+          );
           canvas.drawCircle(
             Offset(x - .5, 26.9),
             .65,
@@ -1604,20 +1601,15 @@ void paintCatHeadClothing(
     final lens = switch (glasses.id) {
       'glasses_flower' => _flowerLens(x, y),
       'glasses_cloud' =>
-        Path()
-          ..addRRect(
-            RRect.fromRectAndRadius(
-              Rect.fromCenter(center: Offset(x, y), width: 21, height: 14.5),
-              const Radius.circular(7),
-            ),
+        Path()..addRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromCenter(center: Offset(x, y), width: 21, height: 14.5),
+            const Radius.circular(7),
           ),
+        ),
       'glasses_heart' => _heart(x, y - 1.2, 9.6),
-      'glasses_star' || 'casino_starlight' => _star(
-        x,
-        y,
-        12.4,
-        innerFactor: .64,
-      ),
+      'glasses_star' ||
+      'casino_starlight' => _star(x, y, 12.4, innerFactor: .64),
       'glasses_cat' =>
         Path()
           ..moveTo(x - 11, y - 6.5)

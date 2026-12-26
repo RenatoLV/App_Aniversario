@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import 'paw_art.dart';
 import 'cat_character.dart';
 import 'game.dart';
 import 'text_cache.dart';
@@ -229,32 +230,8 @@ void paintBlockTile(
   _paw(canvas, at, mark, tone(Color.lerp(color, Colors.black, .2)!));
 }
 
-void _paw(Canvas canvas, Offset center, double size, Color color) {
-  final paint = Paint()..color = color;
-  canvas.drawOval(
-    Rect.fromCenter(
-      center: center.translate(0, size * .17),
-      width: size * .54,
-      height: size * .42,
-    ),
-    paint,
-  );
-  for (final (dx, dy) in const [
-    (-.33, -.03),
-    (-.13, -.25),
-    (.13, -.25),
-    (.33, -.03),
-  ]) {
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: center.translate(size * dx, size * dy),
-        width: size * .19,
-        height: size * .25,
-      ),
-      paint,
-    );
-  }
-}
+void _paw(Canvas canvas, Offset center, double size, Color color) =>
+    paintPawMark(canvas, center, size * .85, color);
 
 /// Where the piece would land and which lines it would finish.
 class BlockGhost {

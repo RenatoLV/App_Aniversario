@@ -22,6 +22,17 @@
 - Sin red quedan pendientes. El encabezado muestra cuántos faltan.
 - Cambiar un dibujo borra su `mediaPath`: se sube como imagen nueva sin bajar la anterior.
 
+## Autoría y color
+
+- Cada nota lleva `editor` (cuenta que la cambió), `updatedAt` y `colorIndex`. Las antiguas no los traen: se ven sin firma y toman un color por su orden.
+- El color queda guardado, así que borrar una nota no cambia el de las demás.
+- El encabezado muestra cuántas personas hay conectadas (`Backend.presenceStatus`). En pantallas chicas quedan los gatos y el número.
+- Tocar un texto largo abre la nota completa.
+
+## Cartas pegadas
+
+`lib/bloc_stickers.dart` pega una carta de la Colección con su foil. Viaja como referencia dentro de `mediaKind`, sin subir una imagen. Una versión anterior de la app no sabe dibujarla. `KeepMemoryButton` guarda un salto de Ascenso o una celestial en el bloc.
+
 ## Espacio y dibujo
 
 - Al guardar el mural se borran del dispositivo las imágenes que ninguna nota usa, conservando solo las referenciadas por copias de recuperación (`rincon.bloc.v1.recovery`) o cuentas archivadas (`firebase.account.*`). En Storage, las versiones antiguas permanecen: las reglas no permiten borrarlas desde la app.
@@ -33,4 +44,4 @@
 
 ## Probar
 
-`test/note_photos_test.dart`, `test/note_sync_test.dart`, `test/bloc_board_test.dart`, `test/people_search_test.dart` y `test/ui_wave_one_test.dart` no usan red. La subida y la descarga reales se prueban contra emuladores; ver [guardado-y-nube.md](guardado-y-nube.md#probar-contra-emuladores).
+`test/note_photos_test.dart`, `test/note_sync_test.dart`, `test/bloc_board_test.dart`, `test/bloc_couple_test.dart`, `test/people_search_test.dart` y `test/ui_wave_one_test.dart` no usan red. La subida y la descarga reales se prueban contra emuladores; ver [guardado-y-nube.md](guardado-y-nube.md#probar-contra-emuladores).

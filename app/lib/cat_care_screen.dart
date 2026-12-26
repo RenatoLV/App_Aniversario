@@ -270,6 +270,70 @@ class _CatCareScreenState extends State<CatCareScreen>
     _animateDressing();
   }
 
+  /// Both cats wear what this one has on; the clothes are shared.
+  Future<void> _matchBoth() async {
+    final from = _cat,
+        other = from == CatKind.maru ? CatKind.lady : CatKind.maru,
+        outfit = care.outfit(from),
+        before = care.outfit(other);
+    await care.applyOutfit(other, outfit);
+    if (!mounted) return;
+    setState(() {
+      _liveTryOutfits.remove(other);
+      _wardrobeBaseline[other] = care.outfit(other);
+      _message = '¡Maru y Lady combinan!';
+    });
+    GameAudio.instance.play(GameSfx.kitten);
+    final undo = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        key: const ValueKey('wardrobe-matched'),
+        scrollable: true,
+        title: const Text('¡Combinados!', textAlign: TextAlign.center),
+        content: Column(
+          children: [
+            FittedBox(
+              child: Row(
+                children: [
+                  for (final cat in CatKind.values)
+                    CatActor(
+                      cat: cat,
+                      size: 128,
+                      showLabel: false,
+                      active: true,
+                      outfit: outfit,
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Ahora los dos usan lo que llevaba ${from == CatKind.maru ? 'Maru' : 'Lady'}.',
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('Deshacer'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('¡Qué lindos!'),
+          ),
+        ],
+      ),
+    );
+    if (undo != true) return;
+    await care.applyOutfit(other, before);
+    if (!mounted) return;
+    setState(() {
+      _wardrobeBaseline[other] = care.outfit(other);
+      _message = 'Cada uno volvió a su ropa.';
+    });
+  }
+
   Future<void> _buySingleWardrobeItem(CatClothing item) async {
     if (item.casinoExclusive || care.ownsClothing(item)) return;
     if (widget.store.coins < item.price) {
@@ -937,6 +1001,11 @@ class _CatCareScreenState extends State<CatCareScreen>
                 });
               },
               onPetCat: () => care.pet(_cat),
+              onMatchBoth:
+                  care.outfit(_cat) == const CatOutfit() ||
+                      care.outfit(CatKind.maru) == care.outfit(CatKind.lady)
+                  ? null
+                  : _matchBoth,
             );
 
         if (wideTablet && isWardrobe) {
@@ -1086,6 +1155,7 @@ class _CatCareScreenState extends State<CatCareScreen>
                                                   store: widget.store,
                                                   cat: _cat,
                                                   clock: widget.clock,
+                                                  weather: widget.weather,
                                                   overlay: _spots(const {
                                                     DecorSlot.wall: Alignment(
                                                       -.7,
@@ -1272,6 +1342,36 @@ class _CatCareScreenState extends State<CatCareScreen>
                     ),
                   ),
                 ),
+                if (_room == HouseRoom.food)
+                  Positioned.fill(
+                    child: LayoutBuilder(
+                      builder: (context, room) => Stack(
+                        children: [
+                          Positioned.fromRect(
+                            rect: Rect.fromLTWH(
+                              kitchenGlass.left * room.maxWidth / 400,
+                              kitchenGlass.top * room.maxHeight / 330,
+                              kitchenGlass.width * room.maxWidth / 400,
+                              kitchenGlass.height * room.maxHeight / 330,
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(7),
+                              child: HouseWindowView(
+                                key: const ValueKey('kitchen-window'),
+                                light: light,
+                                weather: widget.weather,
+                                scene:
+                                    widget.store.prefs.getInt(
+                                      'home.windowScene',
+                                    ) ??
+                                    0,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 Positioned.fill(
                   child: IgnorePointer(
                     child: CustomPaint(painter: HouseLampPainter(light)),

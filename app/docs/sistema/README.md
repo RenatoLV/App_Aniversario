@@ -25,6 +25,7 @@ Punto de entrada para entender o modificar Anivermaru. Describe el código de la
 
 - `lib/home.dart`: las cuatro pestañas (Inicio, Sobres, Colección y Nuestro bloc) y el lanzamiento de juegos (`_launchGame`, `_play`).
 - `lib/home_catalog.dart`: lista única de juegos visibles, con su ruta, textos y colores.
+- `lib/our_corner_today.dart`: «Nuestro rincón hoy», con la última nota del bloc y la cuenta al próximo día 21 (`maruversary.dart`).
 - `lib/store.dart`: `GameStore`, el estado compartido (monedas, cartas, notas, bloques).
 - `lib/progress_sync.dart`: copia del progreso en Firestore.
 - `lib/game_audio.dart`: efectos (`GameSfx`) y música por escena.
@@ -34,7 +35,7 @@ Punto de entrada para entender o modificar Anivermaru. Describe el código de la
 
 | Juego | Ruta | Código | Guardado propio |
 | --- | --- | --- | --- |
-| Block Blaster | `/blocks` | `game.dart`, `block_blaster_stage.dart`, `home.dart` ([guía](block-blaster.md)) | dentro de `rincon.v1` |
+| Block Blaster | `/blocks` | `game.dart`, `block_blaster_stage.dart`, `block_blaster_screen.dart` ([guía](block-blaster.md)) | dentro de `rincon.v1` |
 | Wordlady | `/wordle` | `wordle.dart` ([guía](wordlady.md)) | `wordle.*` |
 | Candy Churu Cat | `/sweet` | `match3.dart`, `sweet_levels.dart`, `sweet_screen.dart` ([niveles](candy-churu-cat.md)) | `sweet.*` |
 | Ascenso Maruzon | `/leap` | `leap.dart`, `leap_screen.dart` | `leap.*` |

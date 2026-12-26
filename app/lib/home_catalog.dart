@@ -94,7 +94,8 @@ const homeGameCatalog = <HomeGameEntry>[
     route: '/space-invaders',
     eyebrow: 'ESPACIO GATUNO',
     title: 'Miau Invaders',
-    description: 'Pilotea con Maru o Lady, mejora disparos y activa refuerzo dúo.',
+    description:
+        'Pilotea con Maru o Lady, mejora disparos y activa refuerzo dúo.',
     colors: [Color(0xff18224a), Color(0xff2b3872)],
     accent: Color(0xffa9f4ff),
     art: HomeGameArtKind.spaceInvaders,
@@ -116,7 +117,8 @@ const homeGameCatalog = <HomeGameEntry>[
     route: '/goal',
     eyebrow: 'PATIO · PENALES',
     title: 'Fútbol de patitas',
-    description: 'Patea al arco bajo el clima del patio y suma rachas de goles.',
+    description:
+        'Patea al arco bajo el clima del patio y suma rachas de goles.',
     colors: [Color(0xff1a4b37), Color(0xff2b6e4a)],
     accent: Color(0xffe9f7b5),
     art: HomeGameArtKind.football,
@@ -224,7 +226,9 @@ class HomeContinueCard extends StatelessWidget {
                 child: IgnorePointer(
                   child: ExcludeSemantics(
                     child: CustomPaint(
-                      painter: ChristmasGameCornerPainter(accentColor: game.accent),
+                      painter: ChristmasGameCornerPainter(
+                        accentColor: game.accent,
+                      ),
                     ),
                   ),
                 ),
@@ -232,100 +236,105 @@ class HomeContinueCard extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.all(AppSpace.lg),
                 child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              ExcludeSemantics(
-                child: HomeGameArt(kind: game.art, size: 60),
-              ),
-              const SizedBox(width: AppSpace.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    Text(
-                      hasHistory ? 'SEGUIR JUGANDO' : 'RECOMENDADO HOY',
-                      style: TextStyle(
-                        color: game.accent,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.1,
-                      ),
+                    ExcludeSemantics(
+                      child: HomeGameArt(kind: game.art, size: 60),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      hasHistory
-                          ? 'Última partida: ${game.title}'
-                          : 'Tu partida de hoy',
-                      style: AppTheme.heading(17, color: Colors.white),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: const TextStyle(
-                        color: Color(0xfff4f7f5),
-                        fontSize: 13,
-                        height: 1.35,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpace.sm),
-                    Wrap(
-                      spacing: AppSpace.sm,
-                      runSpacing: AppSpace.sm,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: game.accent,
-                            foregroundColor: AppColors.ink,
-                            minimumSize: const Size(48, 48),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 10,
+                    const SizedBox(width: AppSpace.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            hasHistory ? 'SEGUIR JUGANDO' : 'RECOMENDADO HOY',
+                            style: TextStyle(
+                              color: game.accent,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.1,
                             ),
                           ),
-                          onPressed: onPlay,
-                          icon: const Icon(Icons.play_arrow_rounded, size: 20),
-                          label: Text(
-                            actionLabel,
-                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          const SizedBox(height: 2),
+                          Text(
+                            hasHistory
+                                ? 'Última partida: ${game.title}'
+                                : 'Tu partida de hoy',
+                            style: AppTheme.heading(17, color: Colors.white),
                           ),
-                        ),
-                        if (onLeaderboard != null)
-                          TextButton.icon(
-                            style: TextButton.styleFrom(
-                              backgroundColor: AppColors.scrimDark,
-                              foregroundColor: Colors.white,
-                              minimumSize: const Size(48, 48),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 8,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(
-                                  AppRadius.md,
+                          const SizedBox(height: 2),
+                          Text(
+                            subtitle,
+                            style: const TextStyle(
+                              color: Color(0xfff4f7f5),
+                              fontSize: 13,
+                              height: 1.35,
+                            ),
+                          ),
+                          const SizedBox(height: AppSpace.sm),
+                          Wrap(
+                            spacing: AppSpace.sm,
+                            runSpacing: AppSpace.sm,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: game.accent,
+                                  foregroundColor: AppColors.ink,
+                                  minimumSize: const Size(48, 48),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 10,
+                                  ),
+                                ),
+                                onPressed: onPlay,
+                                icon: const Icon(
+                                  Icons.play_arrow_rounded,
+                                  size: 20,
+                                ),
+                                label: Text(
+                                  actionLabel,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                  ),
                                 ),
                               ),
-                            ),
-                            onPressed: onLeaderboard,
-                            icon: const Icon(
-                              Icons.leaderboard_outlined,
-                              size: 18,
-                            ),
-                            label: const Text(
-                              'Ver clasificación',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
+                              if (onLeaderboard != null)
+                                TextButton.icon(
+                                  style: TextButton.styleFrom(
+                                    backgroundColor: AppColors.scrimDark,
+                                    foregroundColor: Colors.white,
+                                    minimumSize: const Size(48, 48),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 8,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadius.md,
+                                      ),
+                                    ),
+                                  ),
+                                  onPressed: onLeaderboard,
+                                  icon: const Icon(
+                                    Icons.leaderboard_outlined,
+                                    size: 18,
+                                  ),
+                                  label: const Text(
+                                    'Ver clasificación',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
-                      ],
+                        ],
+                      ),
                     ),
                   ],
                 ),
-              ),
-            ],
-          ),
               ),
             ],
           ),
@@ -365,10 +374,7 @@ class HomeGameGrid extends StatelessWidget {
             : 1;
         final rows = <Widget>[];
         for (var i = 0; i < games.length; i += columns) {
-          final slice = games.sublist(
-            i,
-            (i + columns).clamp(0, games.length),
-          );
+          final slice = games.sublist(i, (i + columns).clamp(0, games.length));
           if (columns == 1) {
             rows.add(
               Padding(
@@ -479,7 +485,9 @@ class _HomeGameTile extends StatelessWidget {
                 child: IgnorePointer(
                   child: ExcludeSemantics(
                     child: CustomPaint(
-                      painter: ChristmasGameCornerPainter(accentColor: game.accent),
+                      painter: ChristmasGameCornerPainter(
+                        accentColor: game.accent,
+                      ),
                     ),
                   ),
                 ),
@@ -487,106 +495,108 @@ class _HomeGameTile extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.all(AppSpace.lg),
                 child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      ExcludeSemantics(
-                        child: HomeGameArt(kind: game.art, size: 48),
-                      ),
-                      if (onLeaderboard != null)
-                        IconButton(
-                          tooltip: 'Clasificación · ${game.title}',
-                          style: IconButton.styleFrom(
-                            backgroundColor: AppColors.scrimDark,
-                            foregroundColor: Colors.white,
-                            minimumSize: const Size(48, 48),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(AppRadius.md),
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            ExcludeSemantics(
+                              child: HomeGameArt(kind: game.art, size: 48),
                             ),
-                          ),
-                          onPressed: onLeaderboard,
-                          icon: const Icon(
-                            Icons.leaderboard_outlined,
-                            size: 20,
+                            if (onLeaderboard != null)
+                              IconButton(
+                                tooltip: 'Clasificación · ${game.title}',
+                                style: IconButton.styleFrom(
+                                  backgroundColor: AppColors.scrimDark,
+                                  foregroundColor: Colors.white,
+                                  minimumSize: const Size(48, 48),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(
+                                      AppRadius.md,
+                                    ),
+                                  ),
+                                ),
+                                onPressed: onLeaderboard,
+                                icon: const Icon(
+                                  Icons.leaderboard_outlined,
+                                  size: 20,
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpace.sm),
+                        Text(
+                          game.eyebrow,
+                          style: TextStyle(
+                            color: game.accent,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: .8,
                           ),
                         ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpace.sm),
-                  Text(
-                    game.eyebrow,
-                    style: TextStyle(
-                      color: game.accent,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: .8,
+                        const SizedBox(height: AppSpace.xs),
+                        Text(
+                          game.title,
+                          style: AppTheme.heading(
+                            18,
+                            color: Colors.white,
+                            height: 1.15,
+                          ),
+                        ),
+                        const SizedBox(height: AppSpace.xs),
+                        Text(
+                          extraSubtitle == null
+                              ? game.description
+                              : '${game.description}\n$extraSubtitle',
+                          style: const TextStyle(
+                            color: Color(0xfff4f7f5),
+                            fontSize: 13,
+                            height: 1.35,
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: AppSpace.xs),
-                  Text(
-                    game.title,
-                    style: AppTheme.heading(
-                      18,
-                      color: Colors.white,
-                      height: 1.15,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpace.xs),
-                  Text(
-                    extraSubtitle == null
-                        ? game.description
-                        : '${game.description}\n$extraSubtitle',
-                    style: const TextStyle(
-                      color: Color(0xfff4f7f5),
-                      fontSize: 13,
-                      height: 1.35,
-                    ),
-                  ),
-                ],
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: AppSpace.md),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: game.accent,
-                    borderRadius: BorderRadius.circular(AppRadius.md),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.play_arrow_rounded,
-                        color: AppColors.ink,
-                        size: 18,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        ctaLabel,
-                        style: const TextStyle(
-                          color: AppColors.ink,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 13,
+                    Padding(
+                      padding: const EdgeInsets.only(top: AppSpace.md),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: game.accent,
+                          borderRadius: BorderRadius.circular(AppRadius.md),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.play_arrow_rounded,
+                              color: AppColors.ink,
+                              size: 18,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              ctaLabel,
+                              style: const TextStyle(
+                                color: AppColors.ink,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
-          ),
               ),
             ],
           ),
@@ -714,11 +724,7 @@ class HomeGameArt extends StatelessWidget {
           ],
         ),
       ),
-      _ => frame(
-        CustomPaint(
-          painter: _HomeArtPainter(kind),
-        ),
-      ),
+      _ => frame(CustomPaint(painter: _HomeArtPainter(kind))),
     };
   }
 }
@@ -900,11 +906,19 @@ class _HomeArtPainter extends CustomPainter {
       case HomeGameArtKind.spaceInvaders:
         // Retro saucer invader + cat fighter emblem
         canvas.drawOval(
-          Rect.fromCenter(center: Offset(w * .5, h * .34), width: w * .68, height: h * .24),
+          Rect.fromCenter(
+            center: Offset(w * .5, h * .34),
+            width: w * .68,
+            height: h * .24,
+          ),
           Paint()..color = const Color(0xff67d964),
         );
         canvas.drawArc(
-          Rect.fromCenter(center: Offset(w * .5, h * .29), width: w * .42, height: h * .28),
+          Rect.fromCenter(
+            center: Offset(w * .5, h * .29),
+            width: w * .42,
+            height: h * .28,
+          ),
           3.1416,
           3.1416,
           true,
@@ -917,7 +931,11 @@ class _HomeArtPainter extends CustomPainter {
           ..close();
         canvas.drawPath(ship, Paint()..color = const Color(0xffff84c6));
         canvas.drawRect(
-          Rect.fromCenter(center: Offset(w * .5, h * .46), width: w * .09, height: h * .14),
+          Rect.fromCenter(
+            center: Offset(w * .5, h * .46),
+            width: w * .09,
+            height: h * .14,
+          ),
           Paint()..color = const Color(0xffffe67d),
         );
       case HomeGameArtKind.candy:

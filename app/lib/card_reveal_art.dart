@@ -2,10 +2,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'paw_art.dart';
 import 'card_foil.dart';
 import 'card_media.dart';
 import 'card_palette.dart';
-import 'pack_opening.dart' show paintPackPaw;
 import 'store.dart';
 
 const _ink = Color(0xff1b1033);
@@ -70,7 +70,7 @@ class CardRevealScenePainter extends CustomPainter {
       final life = (seed + time * (1 + i % 2)) % 1;
       final side = i.isEven ? .02 + seed * .15 : .83 + seed * .15;
       final fade = math.sin(life * math.pi) * shown;
-      paintPackPaw(
+      paintPawMark(
         canvas,
         Offset(
           size.width * side + math.sin(life * 6 + i) * 6,
@@ -556,7 +556,7 @@ class _MetalFramePainter extends CustomPainter {
     final mark = Colors.white.withValues(alpha: .05);
     for (var y = 0; y * 34.0 < size.height + 34; y++) {
       for (var x = 0; x * 38.0 < size.width + 38; x++) {
-        paintPackPaw(
+        paintPawMark(
           canvas,
           Offset(x * 38.0 + (y.isOdd ? 19 : 0), y * 34.0),
           15,
@@ -599,7 +599,7 @@ class _RankPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     for (var i = 0; i < 6; i++) {
-      paintPackPaw(
+      paintPawMark(
         canvas,
         Offset(size.width * (i + .5) / 6, size.height / 2),
         14,

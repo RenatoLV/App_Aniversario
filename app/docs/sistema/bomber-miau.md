@@ -29,6 +29,16 @@ Maru y Lady son **el mismo modelo en todos los juegos**: el de `lib/cat_characte
 
 Cada nivel cambia el ritmo, la reacción, la espera entre bombas y si busca o encierra. Toda la dificultad está en `BomberLevel`. `test/bomber_play_test.dart` comprueba que cada nivel le gane con claridad al anterior.
 
+## Muerte Súbita
+
+En los últimos 45 s (`suddenDeath`) el borde se cierra casilla por casilla, con 1,5 s de aviso (`closeWarning`) y un bloque propio de cada arena. La IA evita las casillas marcadas.
+
+**Solo funciona contra la IA.** En línea manda `functions/bomber_engine.cjs`, que todavía no conoce esta regla: hay que sumarla ahí antes de mostrarla en un duelo.
+
+## Resultado
+
+Celebra tu propio gato con su ropa. Las cifras (bombas, cajas, poderes y tiempo) salen de `bombsPlaced`, `cratesBroken` y `powersTaken`.
+
 ## Premios
 
 `rewardBomber(partida, coins, won, winCoins: ...)` guarda un solo registro (`bomberClaim`) y paga la diferencia: contra la IA usa `BomberLevel.winCoins` (90 / 150 / 220) y en línea 150. Los recibos antiguos se resumen al abrir la app.

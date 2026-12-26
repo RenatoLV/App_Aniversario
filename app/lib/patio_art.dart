@@ -162,7 +162,8 @@ class PatioDoorPainter extends CustomPainter {
     // Night stars & crescent moon / day sun inside the door glass.
     if (light.night > .05) {
       for (var i = 0; i < 6; i++) {
-        final twinkle = .55 + .45 * math.sin(phase * math.pi * 2 + i * 1.9).abs();
+        final twinkle =
+            .55 + .45 * math.sin(phase * math.pi * 2 + i * 1.9).abs();
         c.drawCircle(
           Offset(21 + (i * 11 % 38).toDouble(), 30 + (i * 9 % 26).toDouble()),
           .9,
@@ -227,7 +228,8 @@ class PatioDoorPainter extends CustomPainter {
     if (wet || sky == PatioSky.snow) {
       for (var i = 0; i < 8; i++) {
         final rx = 17 + ((i * 13 + phase * 22) % 46);
-        final ry = 21 + ((i * 17 + phase * (wet ? 84 : 28)) % (glassBottom - 24));
+        final ry =
+            21 + ((i * 17 + phase * (wet ? 84 : 28)) % (glassBottom - 24));
         final rp = Paint()
           ..color = const Color(0xffd7eff4).withValues(alpha: wet ? .6 : .85)
           ..strokeWidth = 1.0;
@@ -319,7 +321,12 @@ class PatioDoorPainter extends CustomPainter {
         Rect.fromCenter(center: at + const Offset(0, 3), width: 9, height: 7),
         paw,
       );
-      for (final (x, y) in const [(-5.0, -1.0), (-1.8, -4.5), (1.8, -4.5), (5.0, -1.0)]) {
+      for (final (x, y) in const [
+        (-5.0, -1.0),
+        (-1.8, -4.5),
+        (1.8, -4.5),
+        (5.0, -1.0),
+      ]) {
         c.drawCircle(at + Offset(x, y), 1.6, paw);
       }
     }
@@ -380,7 +387,10 @@ class PatioBackdrop extends CustomPainter {
     final scale = math.max(size.width / 400, size.height / 580);
     c
       ..clipRect(Offset.zero & size)
-      ..translate((size.width - 400 * scale) / 2, (size.height - 580 * scale) / 2)
+      ..translate(
+        (size.width - 400 * scale) / 2,
+        (size.height - 580 * scale) / 2,
+      )
       ..scale(scale);
     final sky = conditions?.sky ?? PatioSky.clear;
     final wet = sky == PatioSky.rain || sky == PatioSky.storm;
@@ -426,7 +436,8 @@ class PatioBackdrop extends CustomPainter {
     if (stormFlash > 0) {
       c.drawRect(
         const Rect.fromLTWH(0, 0, 400, 230),
-        Paint()..color = const Color(0xffdbe9ff).withValues(alpha: stormFlash * .28),
+        Paint()
+          ..color = const Color(0xffdbe9ff).withValues(alpha: stormFlash * .28),
       );
       final bolt = Path()
         ..moveTo(92, 16)
@@ -449,7 +460,11 @@ class PatioBackdrop extends CustomPainter {
       for (var i = 0; i < 28; i++) {
         final twinkle = i % 4 == 0
             ? 1.0
-            : .45 + .55 * math.sin(phase * math.pi * 2 * (1 + i % 2) + i * 1.7).abs();
+            : .45 +
+                  .55 *
+                      math
+                          .sin(phase * math.pi * 2 * (1 + i % 2) + i * 1.7)
+                          .abs();
         final pt = Offset(
           15 + (i * 67 % 370).toDouble(),
           12 + (i * 43 % 112).toDouble(),
@@ -465,14 +480,18 @@ class PatioBackdrop extends CustomPainter {
             pt - const Offset(3.5, 0),
             pt + const Offset(3.5, 0),
             Paint()
-              ..color = const Color(0xfffff8e6).withValues(alpha: starAlpha * .7)
+              ..color = const Color(
+                0xfffff8e6,
+              ).withValues(alpha: starAlpha * .7)
               ..strokeWidth = .7,
           );
           c.drawLine(
             pt - const Offset(0, 3.5),
             pt + const Offset(0, 3.5),
             Paint()
-              ..color = const Color(0xfffff8e6).withValues(alpha: starAlpha * .7)
+              ..color = const Color(
+                0xfffff8e6,
+              ).withValues(alpha: starAlpha * .7)
               ..strokeWidth = .7,
           );
         }
@@ -486,12 +505,17 @@ class PatioBackdrop extends CustomPainter {
           Offset(sx - 24, sy - 9),
           Offset(sx, sy),
           Paint()
-            ..shader = LinearGradient(
-              colors: [
-                Colors.transparent,
-                const Color(0xfffff2cc).withValues(alpha: light.night * fade * .85),
-              ],
-            ).createShader(Rect.fromPoints(Offset(sx - 24, sy - 9), Offset(sx, sy)))
+            ..shader =
+                LinearGradient(
+                  colors: [
+                    Colors.transparent,
+                    const Color(
+                      0xfffff2cc,
+                    ).withValues(alpha: light.night * fade * .85),
+                  ],
+                ).createShader(
+                  Rect.fromPoints(Offset(sx - 24, sy - 9), Offset(sx, sy)),
+                )
             ..strokeWidth = 1.8
             ..strokeCap = StrokeCap.round,
         );
@@ -511,8 +535,7 @@ class PatioBackdrop extends CustomPainter {
                 const Color(0xffffdf8c),
                 const Color(0xffffa06b),
                 light.warmth,
-              )!
-                  .withValues(alpha: light.daylight * (cloudy ? .14 : .32)),
+              )!.withValues(alpha: light.daylight * (cloudy ? .14 : .32)),
               Colors.transparent,
             ],
           ).createShader(Rect.fromCircle(center: sun, radius: 52)),
@@ -525,8 +548,7 @@ class PatioBackdrop extends CustomPainter {
             const Color(0xffffe4a3),
             const Color(0xffffc07b),
             light.warmth * .7,
-          )!
-              .withValues(alpha: light.daylight * (cloudy ? .38 : 1)),
+          )!.withValues(alpha: light.daylight * (cloudy ? .38 : 1)),
       );
     }
     if (light.night > .02) {
@@ -537,7 +559,9 @@ class PatioBackdrop extends CustomPainter {
         Paint()
           ..shader = RadialGradient(
             colors: [
-              const Color(0xfffff3d6).withValues(alpha: light.night * (cloudy ? .1 : .24)),
+              const Color(
+                0xfffff3d6,
+              ).withValues(alpha: light.night * (cloudy ? .1 : .24)),
               Colors.transparent,
             ],
           ).createShader(Rect.fromCircle(center: moonCenter, radius: 40)),
@@ -546,12 +570,14 @@ class PatioBackdrop extends CustomPainter {
         Path.combine(
           PathOperation.difference,
           Path()..addOval(Rect.fromCircle(center: moonCenter, radius: 18)),
-          Path()..addOval(Rect.fromCircle(center: const Offset(322, 49), radius: 16.5)),
+          Path()..addOval(
+            Rect.fromCircle(center: const Offset(322, 49), radius: 16.5),
+          ),
         ),
         Paint()
-          ..color = const Color(0xffffefd0).withValues(
-            alpha: light.night * (cloudy ? .52 : 1),
-          ),
+          ..color = const Color(
+            0xffffefd0,
+          ).withValues(alpha: light.night * (cloudy ? .52 : 1)),
       );
     }
 
@@ -703,10 +729,8 @@ class PatioBackdrop extends CustomPainter {
         Color(0xff77dcff),
         Color(0xff8fe69a),
       ];
-      final glowStrength = (0.35 + light.night * .65 + light.warmth * .35).clamp(
-        0.0,
-        1.0,
-      );
+      final glowStrength = (0.35 + light.night * .65 + light.warmth * .35)
+          .clamp(0.0, 1.0);
       for (var i = 0; i <= 10; i++) {
         final u = i / 10;
         final bx = 22 + u * 356;
@@ -719,17 +743,23 @@ class PatioBackdrop extends CustomPainter {
           Offset(bx, by + 2),
           9,
           Paint()
-            ..shader = RadialGradient(
-              colors: [
-                color.withValues(alpha: glowStrength * twinkle * .48),
-                Colors.transparent,
-              ],
-            ).createShader(Rect.fromCircle(center: Offset(bx, by + 2), radius: 9)),
+            ..shader =
+                RadialGradient(
+                  colors: [
+                    color.withValues(alpha: glowStrength * twinkle * .48),
+                    Colors.transparent,
+                  ],
+                ).createShader(
+                  Rect.fromCircle(center: Offset(bx, by + 2), radius: 9),
+                ),
         );
         c.drawCircle(
           Offset(bx, by + 2),
           2.6,
-          Paint()..color = color.withValues(alpha: (.75 + .25 * twinkle).clamp(0, 1)),
+          Paint()
+            ..color = color.withValues(
+              alpha: (.75 + .25 * twinkle).clamp(0, 1),
+            ),
         );
       }
       // Festive Christmas wreath hanging on the center fence post.
@@ -741,9 +771,21 @@ class PatioBackdrop extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 5.2,
       );
-      c.drawCircle(const Offset(200, 174), 3.0, Paint()..color = const Color(0xffd63a42));
-      c.drawCircle(const Offset(197, 175), 2.1, Paint()..color = const Color(0xfff7cf63));
-      c.drawCircle(const Offset(203, 175), 2.1, Paint()..color = const Color(0xfff7cf63));
+      c.drawCircle(
+        const Offset(200, 174),
+        3.0,
+        Paint()..color = const Color(0xffd63a42),
+      );
+      c.drawCircle(
+        const Offset(197, 175),
+        2.1,
+        Paint()..color = const Color(0xfff7cf63),
+      );
+      c.drawCircle(
+        const Offset(203, 175),
+        2.1,
+        Paint()..color = const Color(0xfff7cf63),
+      );
     }
     c.restore();
 
@@ -816,7 +858,9 @@ class PatioBackdrop extends CustomPainter {
               height: (4 + rippleT * 10),
             ),
             Paint()
-              ..color = const Color(0xffd7f0f5).withValues(alpha: (1 - rippleT) * .55)
+              ..color = const Color(
+                0xffd7f0f5,
+              ).withValues(alpha: (1 - rippleT) * .55)
               ..style = PaintingStyle.stroke
               ..strokeWidth = 1.2,
           );
@@ -837,124 +881,144 @@ class PatioBackdrop extends CustomPainter {
         }
       }
       if (isChristmasSeason) {
-      // Cute cat-eared snowman ("Michi de nieve") on the left lawn.
-      const snowBase = Offset(66, 268);
-      final snowColor = light.tint(
-        const Color(0xfffafcff),
-        const Color(0xffc9d9eb),
-      );
-      c.drawOval(
-        Rect.fromCenter(center: snowBase + const Offset(0, 14), width: 32, height: 10),
-        Paint()..color = const Color(0x281e3026),
-      );
-      c.drawCircle(snowBase, 15.5, Paint()..color = snowColor);
-      c.drawCircle(snowBase + const Offset(0, -19), 11.2, Paint()..color = snowColor);
-      for (final dir in [-1.0, 1.0]) {
-        c.drawPath(
-          Path()
-            ..moveTo(snowBase.dx + dir * 2.5, snowBase.dy - 28)
-            ..lineTo(snowBase.dx + dir * 9.5, snowBase.dy - 36)
-            ..lineTo(snowBase.dx + dir * 10, snowBase.dy - 24)
-            ..close(),
+        // Cute cat-eared snowman ("Michi de nieve") on the left lawn.
+        const snowBase = Offset(66, 268);
+        final snowColor = light.tint(
+          const Color(0xfffafcff),
+          const Color(0xffc9d9eb),
+        );
+        c.drawOval(
+          Rect.fromCenter(
+            center: snowBase + const Offset(0, 14),
+            width: 32,
+            height: 10,
+          ),
+          Paint()..color = const Color(0x281e3026),
+        );
+        c.drawCircle(snowBase, 15.5, Paint()..color = snowColor);
+        c.drawCircle(
+          snowBase + const Offset(0, -19),
+          11.2,
           Paint()..color = snowColor,
         );
-      }
-      // Red & gold Christmas scarf + tiny nose and button eyes.
-      c.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromCenter(center: snowBase + const Offset(0, -10.5), width: 20, height: 5.5),
-          const Radius.circular(3),
-        ),
-        Paint()..color = const Color(0xffd63a42),
-      );
-      c.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(snowBase.dx + 2, snowBase.dy - 10, 5, 11),
-          const Radius.circular(2),
-        ),
-        Paint()..color = const Color(0xfff7cf63),
-      );
-      for (final ex in [-3.8, 3.8]) {
-        c.drawCircle(
-          snowBase + Offset(ex, -20.5),
-          1.4,
-          Paint()..color = const Color(0xff293640),
+        for (final dir in [-1.0, 1.0]) {
+          c.drawPath(
+            Path()
+              ..moveTo(snowBase.dx + dir * 2.5, snowBase.dy - 28)
+              ..lineTo(snowBase.dx + dir * 9.5, snowBase.dy - 36)
+              ..lineTo(snowBase.dx + dir * 10, snowBase.dy - 24)
+              ..close(),
+            Paint()..color = snowColor,
+          );
+        }
+        // Red & gold Christmas scarf + tiny nose and button eyes.
+        c.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromCenter(
+              center: snowBase + const Offset(0, -10.5),
+              width: 20,
+              height: 5.5,
+            ),
+            const Radius.circular(3),
+          ),
+          Paint()..color = const Color(0xffd63a42),
         );
-      }
-      c.drawPath(
-        Path()
-          ..moveTo(snowBase.dx, snowBase.dy - 18)
-          ..lineTo(snowBase.dx + 6.5, snowBase.dy - 16.5)
-          ..lineTo(snowBase.dx, snowBase.dy - 15)
-          ..close(),
-        Paint()..color = const Color(0xfff38a3d),
-      );
-
-      // Glowing miniature patio Christmas tree on the right lawn!
-      const pTreeBase = Offset(334, 274);
-      c.drawCircle(
-        pTreeBase + const Offset(0, -26),
-        32,
-        Paint()
-          ..shader = RadialGradient(
-            colors: [
-              const Color(0xffffe999).withValues(alpha: .28 + light.night * .32),
-              Colors.transparent,
-            ],
-          ).createShader(Rect.fromCircle(center: pTreeBase + const Offset(0, -26), radius: 32)),
-      );
-      c.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromCenter(center: pTreeBase, width: 14, height: 10),
-          const Radius.circular(2.5),
-        ),
-        Paint()..color = const Color(0xffb82532),
-      );
-      for (final (topY, botY, hw) in [
-        (pTreeBase.dy - 26, pTreeBase.dy - 4, 22.0),
-        (pTreeBase.dy - 42, pTreeBase.dy - 18, 17.0),
-        (pTreeBase.dy - 56, pTreeBase.dy - 33, 11.5),
-      ]) {
+        c.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(snowBase.dx + 2, snowBase.dy - 10, 5, 11),
+            const Radius.circular(2),
+          ),
+          Paint()..color = const Color(0xfff7cf63),
+        );
+        for (final ex in [-3.8, 3.8]) {
+          c.drawCircle(
+            snowBase + Offset(ex, -20.5),
+            1.4,
+            Paint()..color = const Color(0xff293640),
+          );
+        }
         c.drawPath(
           Path()
-            ..moveTo(pTreeBase.dx, topY)
-            ..lineTo(pTreeBase.dx - hw, botY)
-            ..lineTo(pTreeBase.dx + hw, botY)
+            ..moveTo(snowBase.dx, snowBase.dy - 18)
+            ..lineTo(snowBase.dx + 6.5, snowBase.dy - 16.5)
+            ..lineTo(snowBase.dx, snowBase.dy - 15)
             ..close(),
-          Paint()..color = const Color(0xff236647),
+          Paint()..color = const Color(0xfff38a3d),
         );
-      }
-      c.drawCircle(
-        pTreeBase + const Offset(0, -58),
-        3.6,
-        Paint()..color = const Color(0xfff7cf63),
-      );
-      const treeBulbs = [
-        Offset(-7, -38),
-        Offset(6, -34),
-        Offset(-10, -22),
-        Offset(1, -24),
-        Offset(11, -18),
-        Offset(-12, -10),
-        Offset(8, -9),
-      ];
-      const patioBulbColors = [
-        Color(0xffffe278),
-        Color(0xffe9535c),
-        Color(0xff77dcff),
-        Color(0xff8fe69a),
-      ];
-      for (var bi = 0; bi < treeBulbs.length; bi++) {
-        final glow = .55 + .45 * math.sin(phase * math.pi * 6 + bi).abs();
-        final pos = pTreeBase + treeBulbs[bi];
-        final col = patioBulbColors[bi % patioBulbColors.length];
+
+        // Glowing miniature patio Christmas tree on the right lawn!
+        const pTreeBase = Offset(334, 274);
         c.drawCircle(
-          pos,
-          4.2,
-          Paint()..color = col.withValues(alpha: .35 * glow),
+          pTreeBase + const Offset(0, -26),
+          32,
+          Paint()
+            ..shader =
+                RadialGradient(
+                  colors: [
+                    const Color(
+                      0xffffe999,
+                    ).withValues(alpha: .28 + light.night * .32),
+                    Colors.transparent,
+                  ],
+                ).createShader(
+                  Rect.fromCircle(
+                    center: pTreeBase + const Offset(0, -26),
+                    radius: 32,
+                  ),
+                ),
         );
-        c.drawCircle(pos, 1.8, Paint()..color = col);
-      }
+        c.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromCenter(center: pTreeBase, width: 14, height: 10),
+            const Radius.circular(2.5),
+          ),
+          Paint()..color = const Color(0xffb82532),
+        );
+        for (final (topY, botY, hw) in [
+          (pTreeBase.dy - 26, pTreeBase.dy - 4, 22.0),
+          (pTreeBase.dy - 42, pTreeBase.dy - 18, 17.0),
+          (pTreeBase.dy - 56, pTreeBase.dy - 33, 11.5),
+        ]) {
+          c.drawPath(
+            Path()
+              ..moveTo(pTreeBase.dx, topY)
+              ..lineTo(pTreeBase.dx - hw, botY)
+              ..lineTo(pTreeBase.dx + hw, botY)
+              ..close(),
+            Paint()..color = const Color(0xff236647),
+          );
+        }
+        c.drawCircle(
+          pTreeBase + const Offset(0, -58),
+          3.6,
+          Paint()..color = const Color(0xfff7cf63),
+        );
+        const treeBulbs = [
+          Offset(-7, -38),
+          Offset(6, -34),
+          Offset(-10, -22),
+          Offset(1, -24),
+          Offset(11, -18),
+          Offset(-12, -10),
+          Offset(8, -9),
+        ];
+        const patioBulbColors = [
+          Color(0xffffe278),
+          Color(0xffe9535c),
+          Color(0xff77dcff),
+          Color(0xff8fe69a),
+        ];
+        for (var bi = 0; bi < treeBulbs.length; bi++) {
+          final glow = .55 + .45 * math.sin(phase * math.pi * 6 + bi).abs();
+          final pos = pTreeBase + treeBulbs[bi];
+          final col = patioBulbColors[bi % patioBulbColors.length];
+          c.drawCircle(
+            pos,
+            4.2,
+            Paint()..color = col.withValues(alpha: .35 * glow),
+          );
+          c.drawCircle(pos, 1.8, Paint()..color = col);
+        }
       }
     }
 
@@ -1044,44 +1108,69 @@ class PatioBackdrop extends CustomPainter {
       // Daytime butterflies when calm & bright; fireflies at dusk/night.
       if (light.daylight > .55 && !wet && sky != PatioSky.snow) {
         for (var i = 0; i < 3; i++) {
-          final bx = 76 + i * 115 + math.sin(phase * math.pi * 2 + i * 2.1) * 18;
+          final bx =
+              76 + i * 115 + math.sin(phase * math.pi * 2 + i * 2.1) * 18;
           final by = 246 + i * 48 + math.cos(phase * math.pi * 4 + i) * 7;
           final flap = 1.5 + math.sin(phase * math.pi * 12 + i).abs() * 3.5;
           final wingPaint = Paint()
             ..color = i.isEven
                 ? const Color(0xffffd1dc).withValues(alpha: light.daylight * .9)
-                : const Color(0xffb8e9ff).withValues(alpha: light.daylight * .9);
+                : const Color(
+                    0xffb8e9ff,
+                  ).withValues(alpha: light.daylight * .9);
           c.drawOval(
-            Rect.fromCenter(center: Offset(bx - flap * .7, by), width: flap + 2, height: 4),
+            Rect.fromCenter(
+              center: Offset(bx - flap * .7, by),
+              width: flap + 2,
+              height: 4,
+            ),
             wingPaint,
           );
           c.drawOval(
-            Rect.fromCenter(center: Offset(bx + flap * .7, by), width: flap + 2, height: 4),
+            Rect.fromCenter(
+              center: Offset(bx + flap * .7, by),
+              width: flap + 2,
+              height: 4,
+            ),
             wingPaint,
           );
         }
       }
       if (light.night > .25 && !wet) {
         for (var i = 0; i < 8; i++) {
-          final fx = 42 + (i * 47 % 316) + math.sin(phase * math.pi * 2 + i * 1.4) * 14;
-          final fy = 228 + (i * 39 % 140) + math.cos(phase * math.pi * 2 + i * 2.1) * 9;
-          final pulse = .35 + .65 * math.sin(phase * math.pi * 4 + i * 1.3).abs();
+          final fx =
+              42 +
+              (i * 47 % 316) +
+              math.sin(phase * math.pi * 2 + i * 1.4) * 14;
+          final fy =
+              228 +
+              (i * 39 % 140) +
+              math.cos(phase * math.pi * 2 + i * 2.1) * 9;
+          final pulse =
+              .35 + .65 * math.sin(phase * math.pi * 4 + i * 1.3).abs();
           c.drawCircle(
             Offset(fx, fy),
             7,
             Paint()
-              ..shader = RadialGradient(
-                colors: [
-                  const Color(0xffdfff99).withValues(alpha: light.night * pulse * .45),
-                  Colors.transparent,
-                ],
-              ).createShader(Rect.fromCircle(center: Offset(fx, fy), radius: 7)),
+              ..shader =
+                  RadialGradient(
+                    colors: [
+                      const Color(
+                        0xffdfff99,
+                      ).withValues(alpha: light.night * pulse * .45),
+                      Colors.transparent,
+                    ],
+                  ).createShader(
+                    Rect.fromCircle(center: Offset(fx, fy), radius: 7),
+                  ),
           );
           c.drawCircle(
             Offset(fx, fy),
             1.7,
             Paint()
-              ..color = const Color(0xfff4ffb8).withValues(alpha: light.night * pulse),
+              ..color = const Color(
+                0xfff4ffb8,
+              ).withValues(alpha: light.night * pulse),
           );
         }
       }
@@ -1090,7 +1179,10 @@ class PatioBackdrop extends CustomPainter {
     // Animated layered fog bands.
     if (sky == PatioSky.fog) {
       for (var band = 0; band < 3; band++) {
-        final drift = ((cloudPhase * 420 * (1 + band * .4) + phase * 30 + band * 120) % 520) - 60;
+        final drift =
+            ((cloudPhase * 420 * (1 + band * .4) + phase * 30 + band * 120) %
+                520) -
+            60;
         final by = 135.0 + band * 64.0;
         c.drawOval(
           Rect.fromCenter(center: Offset(drift, by), width: 260, height: 54),
@@ -1122,7 +1214,8 @@ class PatioBackdrop extends CustomPainter {
         c.drawCircle(
           Offset(swayX, fy),
           i.isEven ? 1.6 : 1.1,
-          Paint()..color = Colors.white.withValues(alpha: .36 + light.night * .24),
+          Paint()
+            ..color = Colors.white.withValues(alpha: .36 + light.night * .24),
         );
       }
     }
@@ -1136,9 +1229,9 @@ class PatioBackdrop extends CustomPainter {
         final x = ((i * 89 + phase * (wet ? (near ? 95 : 65) : 40)) % 420) - 10;
         final y = (i * 71 + phase * speed) % 580;
         final p = Paint()
-          ..color = const Color(0xffcce8ed).withValues(
-            alpha: wet ? (near ? .52 : .30) : (near ? .85 : .55),
-          )
+          ..color = const Color(
+            0xffcce8ed,
+          ).withValues(alpha: wet ? (near ? .52 : .30) : (near ? .85 : .55))
           ..strokeWidth = near ? 1.5 : 1.0;
         if (wet) {
           c.drawLine(

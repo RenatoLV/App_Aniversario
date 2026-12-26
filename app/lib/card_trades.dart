@@ -89,9 +89,10 @@ class _CardTradeScreenState extends State<CardTradeScreen> {
       ..removeWhere((_, copies) => (copies as int) <= 0);
     final wanted = await showDialog<String>(
       context: context,
-      builder: (context) => _PickTradeCard(
+      builder: (context) => TradeCardPicker(
         title: 'Colección de ${data['name']}',
         variants: variants,
+        receiverCards: widget.store.cards.keys.toSet(),
       ),
     );
     if (wanted == null || !mounted) return null;
@@ -104,8 +105,14 @@ class _CardTradeScreenState extends State<CardTradeScreen> {
     }
     final offer = await showDialog<String>(
       context: context,
-      builder: (context) =>
-          _PickTradeCard(title: '¿Qué carta ofreces?', variants: own),
+      builder: (context) => TradeCardPicker(
+        title: '¿Qué carta ofreces?',
+        variants: own,
+        mine: true,
+        receiverCards: {
+          for (final v in variants.keys) int.tryParse(v.split(':').first) ?? -1,
+        },
+      ),
     );
     if (offer == null || !mounted) return null;
     final confirmed = await confirm(
@@ -202,6 +209,26 @@ class _CardTradeScreenState extends State<CardTradeScreen> {
         : '¡Intercambio completado! Vuelve a Inicio para traer tu carta nueva.';
   });
 
+  final _names = <String, Future<String?>>{};
+
+  /// The proposal only keeps the account, so the name comes from the public
+  /// directory. Without it the card says «Tu propuesta», as before.
+  Future<String?> _receiver(Map<String, dynamic> trade) {
+    if (trade['toName'] case final String name when name.isNotEmpty) {
+      return Future.value(name);
+    }
+    final uid = trade['toUid'];
+    if (uid is! String) return Future.value();
+    return _names[uid] ??= () async {
+      try {
+        final found = await BlocPeople.directory.doc(uid).get();
+        return found.data()?['name'] as String?;
+      } catch (_) {
+        return null;
+      }
+    }();
+  }
+
   late final _requests = {
     for (final incoming in [true, false]) incoming: _watch(incoming),
   };
@@ -252,12 +279,22 @@ class _CardTradeScreenState extends State<CardTradeScreen> {
                 padding: const EdgeInsets.all(14),
                 child: Column(
                   children: [
-                    Text(
-                      incoming
-                          ? '${doc.data()['name']} te propone'
-                          : 'Tu propuesta',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
+                    if (incoming)
+                      Text(
+                        '${doc.data()['name']} te propone',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      )
+                    else
+                      FutureBuilder(
+                        future: _receiver(doc.data()),
+                        builder: (context, name) => Text(
+                          name.data == null
+                              ? 'Tu propuesta'
+                              : 'Tu propuesta para ${name.data}',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ),
                     const SizedBox(height: 10),
                     Row(
                       children: [
@@ -460,68 +497,180 @@ class _CardTradeScreenState extends State<CardTradeScreen> {
   );
 }
 
-class _PickTradeCard extends StatelessWidget {
+/// Chooses one variant, with a search and the two filters that matter: spare
+/// copies and cards the receiver does not have.
+class TradeCardPicker extends StatefulWidget {
+  const TradeCardPicker({
+    super.key,
+    required this.title,
+    required this.variants,
+    required this.receiverCards,
+    this.mine = false,
+  });
   final String title;
   final Map<String, dynamic> variants;
-  const _PickTradeCard({required this.title, required this.variants});
+
+  /// Card ids that whoever receives it already has.
+  final Set<int> receiverCards;
+
+  /// True when picking from my own collection.
+  final bool mine;
+
   @override
-  Widget build(BuildContext context) => Dialog(
-    child: SizedBox(
-      width: 480,
-      height: MediaQuery.sizeOf(context).height * .8,
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 12, 6, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Cerrar',
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close),
-                ),
-              ],
-            ),
-          ),
-          const Text('Toca una carta para seleccionarla'),
-          Expanded(
-            child: variants.isEmpty
-                ? const Center(child: Text('Colección vacía'))
-                : GridView(
-                    padding: const EdgeInsets.all(12),
-                    gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 180,
-                      mainAxisExtent:
-                          200 +
-                          76 * MediaQuery.textScalerOf(context).scale(12) / 12,
-                      mainAxisSpacing: 10,
-                      crossAxisSpacing: 10,
-                    ),
-                    children: [
-                      for (final entry in variants.entries)
-                        InkWell(
-                          onTap: () => Navigator.pop(context, entry.key),
-                          child: _TradeCard(
-                            variant: entry.key,
-                            label: '${entry.value} copias',
-                          ),
+  State<TradeCardPicker> createState() => _TradeCardPickerState();
+}
+
+class _TradeCardPickerState extends State<TradeCardPicker> {
+  String _query = '';
+  bool _spare = false, _missing = false;
+
+  static int _id(String variant) =>
+      int.tryParse(variant.split(':').first) ?? -1;
+  static String _plain(String text) => text
+      .toLowerCase()
+      .replaceAll('á', 'a')
+      .replaceAll('é', 'e')
+      .replaceAll('í', 'i')
+      .replaceAll('ó', 'o')
+      .replaceAll('ú', 'u')
+      .trim();
+
+  @override
+  Widget build(BuildContext context) {
+    final query = _plain(_query);
+    final copies = <int, int>{};
+    for (final e in widget.variants.entries) {
+      copies.update(
+        _id(e.key),
+        (n) => n + (e.value as int),
+        ifAbsent: () => e.value as int,
+      );
+    }
+    final shown = [
+      for (final e in widget.variants.entries)
+        if ((!_spare || copies[_id(e.key)]! > 1) &&
+            (!_missing || !widget.receiverCards.contains(_id(e.key))) &&
+            (query.isEmpty ||
+                cardNames.containsKey(_id(e.key)) &&
+                    _plain(cardName(_id(e.key))).contains(query)))
+          e,
+    ];
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      child: SizedBox(
+        width: 480,
+        height: MediaQuery.sizeOf(context).height * .85,
+        // The search leaves with the list: large text needs the height.
+        child: CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 12, 6, 0),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        widget.title,
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
                         ),
-                    ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Cerrar',
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 4, 18, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      key: const ValueKey('trade-search'),
+                      onChanged: (text) => setState(() => _query = text),
+                      decoration: const InputDecoration(
+                        prefixIcon: Icon(Icons.search),
+                        hintText: 'Buscar carta',
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        FilterChip(
+                          key: const ValueKey('trade-spare'),
+                          materialTapTargetSize: MaterialTapTargetSize.padded,
+                          label: Text(
+                            widget.mine ? 'Mis repetidas' : 'Sus repetidas',
+                          ),
+                          selected: _spare,
+                          onSelected: (on) => setState(() => _spare = on),
+                        ),
+                        FilterChip(
+                          key: const ValueKey('trade-missing'),
+                          materialTapTargetSize: MaterialTapTargetSize.padded,
+                          label: Text(
+                            widget.mine ? 'Que le faltan' : 'Que me faltan',
+                          ),
+                          selected: _missing,
+                          onSelected: (on) => setState(() => _missing = on),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (shown.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Center(
+                    child: Text(
+                      widget.variants.isEmpty
+                          ? 'Colección vacía'
+                          : 'Ninguna carta calza. Prueba quitando un filtro.',
+                      textAlign: TextAlign.center,
+                    ),
                   ),
-          ),
-        ],
+                ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.all(12),
+                sliver: SliverGrid.builder(
+                  gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 180,
+                    mainAxisExtent:
+                        200 +
+                        76 * MediaQuery.textScalerOf(context).scale(12) / 12,
+                    mainAxisSpacing: 10,
+                    crossAxisSpacing: 10,
+                  ),
+                  itemCount: shown.length,
+                  itemBuilder: (context, i) => InkWell(
+                    onTap: () => Navigator.pop(context, shown[i].key),
+                    child: _TradeCard(
+                      variant: shown[i].key,
+                      label:
+                          '${shown[i].value} ${shown[i].value == 1 ? 'copia' : 'copias'}',
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _TradeCard extends StatelessWidget {

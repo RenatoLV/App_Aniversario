@@ -24,6 +24,13 @@ La sala de Inicio y los cuartos de cuidado son la misma casa: comparten decoraci
 - Dormir solo existe en la casa: `CatActor` usa la luz del dormitorio con `respectRest: true` (sala y cuartos, salvo el ropero). En los juegos los gatos siempre están despiertos. Dormido no camina, no come ni se baña hasta despertarlo.
 - El dormitorio es de cada gato. Los demás cuartos son compartidos. Quien eligió el arbolito de Navidad lo conserva todo el año; sin decoración guardada, fuera de diciembre aparece una planta.
 
+- «¡Combinar a ambos!» viste al otro gato con las prendas equipadas que ya son tuyas y permite deshacer.
+- En salas de menos de 300 px, Lady espera al lado de la puerta para no taparla.
+
+## Clima
+
+`PatioWeather` parte al abrir Inicio. La misma ventana (`WindowLandscape`) se ve en la sala, la cocina y el dormitorio.
+
 ## Patio
 
 Los juegos se abren solo desde los botones de la escena, que se dibujan al final para que ningún gato ni mariposa los tape. La hierba gatera se riega una vez al día y se cosecha al tercer riego, sin perderse si pasan días (`catnip` en `rincon.v1`). Las mariposas no salen con lluvia, nieve ni niebla.

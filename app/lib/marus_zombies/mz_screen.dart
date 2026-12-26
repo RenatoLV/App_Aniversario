@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../audio_settings_panel.dart';
+import '../patio_weather.dart';
 import '../store.dart';
 import '../christmas_decor.dart';
 import '../game_audio.dart';
@@ -17,8 +18,9 @@ import 'mz_field_guide.dart';
 const mzCream = Color(0xfffff6df), mzGreen = Color(0xff385d45);
 
 class MarusZombiesScreen extends StatefulWidget {
-  const MarusZombiesScreen({super.key, required this.store});
+  const MarusZombiesScreen({super.key, required this.store, this.weather});
   final GameStore store;
+  final PatioWeather? weather;
   @override
   State<MarusZombiesScreen> createState() => _MarusZombiesScreenState();
 }
@@ -83,8 +85,12 @@ class _MarusZombiesScreenState extends State<MarusZombiesScreen> {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           settings: const RouteSettings(name: '/marus-zombies/play'),
-          builder: (_) =>
-              MzGameScreen(sim: sim, progress: progress, store: widget.store),
+          builder: (_) => MzGameScreen(
+            sim: sim,
+            progress: progress,
+            store: widget.store,
+            weather: widget.weather,
+          ),
         ),
       );
       await _rewardWorlds();
@@ -120,7 +126,7 @@ class _MarusZombiesScreenState extends State<MarusZombiesScreen> {
       );
       if (discard != true || !mounted) return;
     }
-    final choices = level.allowed;
+    final choices = level.choices(progress.highest);
     final chosen = progress.deck.where(choices.contains).take(6).toList();
     for (final cat in choices) {
       if (chosen.length >= 6) break;
@@ -230,7 +236,6 @@ class _MarusZombiesScreenState extends State<MarusZombiesScreen> {
                       ],
                     ),
                   const SizedBox(height: 14),
-                  const SizedBox(height: 12),
                   const Text(
                     'Toca una tarjeta y una casilla. La hierba amarilla se recoge tocándola. Cada Roomba salva una fila una sola vez.',
                     style: TextStyle(fontSize: 12),

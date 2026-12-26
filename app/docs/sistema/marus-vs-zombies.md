@@ -28,6 +28,14 @@ Cuando queda el 30 % de la vida de una oleada, `_hurry` adelanta la siguiente (3
 
 Las oleadas grandes son la última y, desde ocho oleadas, también la del medio. Son las banderas de `MzWaveBar` y las que avisan con «¡Se acerca una gran oleada!».
 
+## Mazo
+
+`MzLevel.choices(highest)` entrega las cartas que ya desbloqueó el jugador, también al repetir un mundo o en Supervivencia. Solo el Desafío del día usa su mazo fijo (`allowed`).
+
+## Tormenta de arena
+
+Es el evento propio de Egipto. Cada 45 s, y nunca antes de los 45 s de partida, un remolino marca 4 s antes la casilla 7 de una fila (dos desde la quinta misión del mundo) y deja ahí una momia. Se detiene con la última oleada, para que ganar no dependa del clima. La momia no aparece junto a la casa: el jugador siempre alcanza a responder.
+
 ## Zombis con reglas propias
 
 - **Lady Diario:** sin su diario camina 1,7 veces más rápido.
@@ -44,6 +52,10 @@ Cada uno tiene precio, recarga propia (`powerReady`) y cargas gratis que sueltan
 
 `MzBoardGeometry` es la única fuente de casillas para dibujo y toques. En vertical limita el alto para que las casillas no se estiren.
 
+El jefe muestra su vida solo en la barra superior. `MzStarGoals` enseña las tres estrellas que siguen en pie. Una croqueta de Catapulta cuyo objetivo murió cae sobre el siguiente zombi de la fila.
+
+En el resultado y al cambiar de mundo celebran Maru y Lady con su ropa de la casita (`mzPaintCouple`). El Patio toma un tinte suave de la hora y el clima reales (`mzPatioLight`).
+
 ## Dificultad
 
-`test/marus_zombies/campaign_test.dart` exige que una estrategia fija gane las 60 misiones sin poderes. `support/gameplay_probe.dart` tiene nueve formas de jugar para comparar cambios. Con las cifras actuales, de 60 misiones ganan: referencia 59, ofensiva 57, sin atún 51, moderada 47 y tardía 33.
+`test/marus_zombies/campaign_test.dart` exige que una estrategia fija gane las 60 misiones sin poderes. `support/gameplay_probe.dart` tiene nueve formas de jugar para comparar cambios. Con las cifras actuales, de 60 misiones ganan: referencia 58, ofensiva 57, sin atún 48, moderada 45 y tardía 32 (antes de las tormentas: 59, 57, 51, 47 y 33).

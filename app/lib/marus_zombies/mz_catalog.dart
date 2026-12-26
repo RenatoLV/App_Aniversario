@@ -282,7 +282,7 @@ extension MzWorldInfo on MzWorld {
   ][index];
   String get rule => const [
     'Protege la casa con hierba, ovillos y cinco Roombas.',
-    'Defiende el templo entre pirámides y palmeras.',
+    'Defiende el templo entre pirámides y palmeras. Las tormentas de arena traen momias.',
     'No plantes en agua. Los resortes empujan invasores al mar.',
     'Toca un carrito y luego su destino en la vía para mover al gato.',
     'Dar atún a un nodo activa todos los gatos de su símbolo.',

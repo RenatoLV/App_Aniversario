@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../../paw_art.dart';
 import '../../cat_character.dart';
 import '../../text_cache.dart';
 import '../lucky_palace_theme.dart';
@@ -73,30 +74,8 @@ abstract final class LuckyDrawing {
     c.drawPath(p..close(), fill(color));
   }
 
-  static void paw(Canvas c, Offset center, double scale, Color color) {
-    c.save();
-    c.translate(center.dx, center.dy);
-    c.scale(scale);
-    final pad = Path()
-      ..moveTo(-18, 14)
-      ..cubicTo(-28, 4, -12, -11, -6, -7)
-      ..quadraticBezierTo(0, -15, 6, -7)
-      ..cubicTo(12, -11, 28, 4, 18, 14)
-      ..quadraticBezierTo(0, 22, -18, 14);
-    c.drawPath(pad, fill(color));
-    for (var i = 0; i < 4; i++) {
-      final x = (i - 1.5) * 14;
-      c.drawOval(
-        Rect.fromCenter(
-          center: Offset(x, i == 0 || i == 3 ? -13 : -23),
-          width: 13,
-          height: 18,
-        ),
-        fill(color),
-      );
-    }
-    c.restore();
-  }
+  static void paw(Canvas c, Offset center, double scale, Color color) =>
+      paintPawMark(c, center.translate(0, -7 * scale), 55 * scale, color);
 }
 
 class LuckySymbolArt extends StatelessWidget {

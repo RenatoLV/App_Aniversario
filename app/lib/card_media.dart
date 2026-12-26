@@ -7,14 +7,45 @@ class CardMedia extends StatelessWidget {
   final int cardId;
   final Key? imageKey;
   final bool thumbnail;
+
+  /// White photo border, for a card that stands on its own.
+  final bool framed;
   const CardMedia({
     super.key,
     required this.cardId,
     this.imageKey,
     this.thumbnail = false,
+    this.framed = false,
   });
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => framed
+      ? Container(
+          width: double.infinity,
+          height: double.infinity,
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Colors.white, width: 2),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x44000000),
+                blurRadius: 5,
+                offset: Offset(0, 2),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(7),
+            child: ColoredBox(
+              color: const Color(0xff281a43),
+              child: Builder(builder: _media),
+            ),
+          ),
+        )
+      : _media(context);
+
+  Widget _media(BuildContext context) {
     final asset = cardAsset(cardId);
     if (asset == null) {
       return Center(

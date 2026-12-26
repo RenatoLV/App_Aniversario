@@ -1,3 +1,4 @@
+import 'bloc_stickers.dart';
 import 'pack_destination.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -19,6 +20,9 @@ class CelestialRevealDialog extends StatefulWidget {
 
   /// Which arrival to play; without one, the next that hasn't been seen.
   final CelestialScene? scene;
+
+  /// Sticks the card on the bloc.
+  final Future<void> Function()? onKeep;
   const CelestialRevealDialog({
     super.key,
     required this.cardId,
@@ -28,19 +32,27 @@ class CelestialRevealDialog extends StatefulWidget {
     required this.collectionId,
     this.finish = CardFinish.normal,
     this.scene,
+    this.onKeep,
   });
   @override
   State<CelestialRevealDialog> createState() => _CelestialRevealDialogState();
 }
 
 class _CelestialRevealDialogState extends State<CelestialRevealDialog>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   static final _scenes = OpeningBag(CelestialScene.values);
   static const _length = Duration(milliseconds: 5200);
   late final CelestialScene _scene = widget.scene ?? _scenes.next();
   late final AnimationController _reveal = AnimationController(
     vsync: this,
     duration: _length,
+  );
+
+  /// The foil keeps shining for as long as the card is in sight.
+  late final AnimationController _foil = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 4200),
+    value: .35,
   );
   bool _started = false, _skipped = false;
   int _played = 0;
@@ -96,9 +108,13 @@ class _CelestialRevealDialogState extends State<CelestialRevealDialog>
       _started = true;
       _skipped = true;
       _reveal.value = 1;
+      _foil
+        ..stop()
+        ..value = .35;
     } else if (!_started) {
       _started = true;
       _reveal.forward();
+      if (widget.finish != CardFinish.normal) _foil.repeat();
     }
   }
 
@@ -108,6 +124,7 @@ class _CelestialRevealDialogState extends State<CelestialRevealDialog>
     // Left halfway; when it ends by itself the last notes ring over the card.
     if (_reveal.value < 1) GameAudio.instance.stopEffect(_scene.sound);
     _reveal.dispose();
+    _foil.dispose();
     super.dispose();
   }
 
@@ -211,7 +228,7 @@ class _CelestialRevealDialogState extends State<CelestialRevealDialog>
                                     child: CustomPaint(
                                       painter: FoilPainter(
                                         widget.finish,
-                                        _reveal,
+                                        _foil,
                                         radius: 10,
                                       ),
                                     ),
@@ -492,6 +509,10 @@ class _CelestialRevealDialogState extends State<CelestialRevealDialog>
                     ),
                   ),
                   const SizedBox(height: 8),
+                  if (revealed && widget.onKeep != null) ...[
+                    KeepMemoryButton(onKeep: widget.onKeep!, dark: true),
+                    const SizedBox(height: 8),
+                  ],
                   TextButton(
                     style: TextButton.styleFrom(
                       minimumSize: const Size(48, 48),

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../sprite_cache.dart';
 import '../../cat_character.dart';
 import '../lucky_palace_theme.dart';
+import '../casino_outfit.dart';
 import 'lucky_symbol_art.dart';
 import 'lucky_cabinet_geometry.dart';
 import 'lucky_reward_burst.dart';
@@ -122,6 +123,8 @@ class LuckyCabinetArt extends StatelessWidget {
                     painter: LuckyCabinetPainter(
                       portrait: portrait,
                       frame: frame,
+                      maru: casinoOutfit(context, CatKind.maru),
+                      lady: casinoOutfit(context, CatKind.lady),
                     ),
                   ),
                 ),
@@ -162,9 +165,12 @@ class LuckyCabinetPainter extends CustomPainter {
     this.foreground = true,
     this.room = true,
     this.frame = const LuckyDemoFrame(),
+    this.maru = casinoMaru,
+    this.lady = casinoLady,
   });
   final bool portrait, foreground, room;
   final LuckyDemoFrame frame;
+  final CatOutfit maru, lady;
 
   static const symbols = [
     LuckySymbol.wild,
@@ -786,7 +792,7 @@ class LuckyCabinetPainter extends CustomPainter {
                 ? 1
                 : 0,
             showWorkingPaw: false,
-            outfit: CatOutfit(body: 'shirt_tux', neck: 'collar_ribbon'),
+            outfit: this.maru,
           )
         : LadyPainter(
             phase: .35 + frame.celebration * .08,
@@ -799,7 +805,7 @@ class LuckyCabinetPainter extends CustomPainter {
                 ? 1
                 : 0,
             showWorkingPaw: false,
-            outfit: CatOutfit(head: 'crown', neck: 'collar_pearl'),
+            outfit: lady,
           );
     painter.paint(c, rect.size);
     c.restore();
@@ -1269,7 +1275,10 @@ class LuckyCabinetPainter extends CustomPainter {
       oldDelegate.portrait != portrait ||
       oldDelegate.foreground != foreground ||
       oldDelegate.room != room ||
-      (foreground && oldDelegate.frame != frame);
+      (foreground &&
+          (oldDelegate.frame != frame ||
+              oldDelegate.maru != maru ||
+              oldDelegate.lady != lady));
 }
 
 /// One continuous room under game and controls; no rectangular scene behind the cabinet.

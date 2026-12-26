@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../cat_care.dart';
+import '../cat_character.dart';
 import 'mz_art_style.dart';
 import 'mz_catalog.dart';
 import 'mz_character_art.dart';
@@ -109,6 +111,14 @@ class _MzWorldTransitionState extends State<MzWorldTransition>
                                   painter: _TransitionHeroes(
                                     reduced ? 1 : t,
                                     reduced,
+                                    CatCareScope.outfitOf(
+                                      context,
+                                      CatKind.maru,
+                                    ),
+                                    CatCareScope.outfitOf(
+                                      context,
+                                      CatKind.lady,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -167,21 +177,21 @@ class _MzWorldTransitionState extends State<MzWorldTransition>
 }
 
 class _TransitionHeroes extends CustomPainter {
-  const _TransitionHeroes(this.t, this.reduced);
+  const _TransitionHeroes(this.t, this.reduced, this.maru, this.lady);
+  final CatOutfit maru, lady;
   final double t;
   final bool reduced;
   @override
   void paint(Canvas c, Size size) {
-    final bounce = reduced ? 0.0 : math.sin(t * math.pi * 3) * (1 - t) * 12;
-    for (var i = 0; i < 2; i++) {
-      mzPaintCharacter(
-        c,
-        Offset(size.width * (.38 + i * .25), size.height * .73 - bounce),
-        math.min(100, size.width * .28),
-        cat: i == 0 ? MzCat.sunflower : MzCat.launcher,
-        phase: reduced ? 0 : t * 3 + i,
-      );
-    }
+    mzPaintCouple(
+      c,
+      size.width / 2,
+      size.height * .92,
+      math.min(118, size.width * .3),
+      maru: maru,
+      lady: lady,
+      t: t,
+    );
     for (var i = 0; i < 5; i++) {
       c.drawCircle(
         Offset(size.width * (.12 + i * .19), size.height * (.13 + i % 2 * .12)),
@@ -193,5 +203,8 @@ class _TransitionHeroes extends CustomPainter {
 
   @override
   bool shouldRepaint(_TransitionHeroes old) =>
-      old.t != t || old.reduced != reduced;
+      old.t != t ||
+      old.reduced != reduced ||
+      old.maru != maru ||
+      old.lady != lady;
 }

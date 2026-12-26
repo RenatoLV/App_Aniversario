@@ -146,12 +146,16 @@ class BlockGame {
         (lastCleanBoard ? cleanBoardCoins : 0);
   }
 
+  /// This game went past the old record; reaching it exactly does not count.
+  bool beaten = false;
+
   Map<String, dynamic> toJson() => {
     'board': board,
     'tray': tray,
     'score': score,
     'combo': combo,
     'idle': _idle,
+    if (beaten) 'beaten': true,
   };
   void restore(Map<String, dynamic> json) {
     final b = List<int>.from(json['board'] as List);
@@ -168,6 +172,7 @@ class BlockGame {
     tray = t.map((shape) => shape == 0 ? 1 : shape).toList();
     selected = null;
     score = json['score'] as int;
+    beaten = json['beaten'] == true;
     combo = json['combo'] as int? ?? 0;
     _idle = (json['idle'] as int? ?? 0).clamp(0, streakTurns - 1);
   }

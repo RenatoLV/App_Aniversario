@@ -414,7 +414,9 @@ class Backend {
                   final count = event.snapshot.children
                       .where((user) => user.children.isNotEmpty)
                       .length;
-                  presenceStatus.value = '$count persona(s) conectada(s)';
+                  presenceStatus.value = count == 1
+                      ? '1 persona conectada ahora'
+                      : '$count personas conectadas ahora';
                 },
                 onError: (_) {
                   presenceStatus.value = 'Presencia sin conexión';
@@ -461,6 +463,23 @@ class Backend {
     _mediaCache.clear();
     _cachedChars = 0;
     if (!kIsWeb && _googleReady) await GoogleSignIn.instance.signOut();
+  }
+
+  /// Nicknames of everyone in the shared bloc, by account, to sign the notes.
+  static Future<Map<String, String>> members(String spaceId) async {
+    final found = await db
+        .collection('spaces')
+        .doc(spaceId)
+        .collection('members')
+        .limit(20)
+        .get()
+        .timeout(const Duration(seconds: 8));
+    return {
+      for (final doc in found.docs)
+        if (doc.data()['nickname'] case final String name
+            when name.trim().isNotEmpty)
+          doc.id: name.trim(),
+    };
   }
 
   static String newNoteId() => db.collection('spaces').doc().id;

@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../cat_care.dart';
+import '../cat_character.dart';
 import '../coin_badge.dart';
 import 'mz_catalog.dart';
 import 'mz_character_art.dart';
@@ -202,7 +204,19 @@ class _MzResultPanelState extends State<MzResultPanel>
                                       b.maxWidth > 610 ? 240 : b.maxWidth,
                                       b.maxWidth > 610 ? 140 : 150,
                                     ),
-                                    painter: _ResultArt(win, _reveal, !reduce),
+                                    painter: _ResultArt(
+                                      win,
+                                      _reveal,
+                                      !reduce,
+                                      CatCareScope.outfitOf(
+                                        context,
+                                        CatKind.maru,
+                                      ),
+                                      CatCareScope.outfitOf(
+                                        context,
+                                        CatKind.lady,
+                                      ),
+                                    ),
                                   ),
                                 );
                                 final summary = Column(
@@ -501,10 +515,11 @@ class _CardArt extends CustomPainter {
 }
 
 class _ResultArt extends CustomPainter {
-  _ResultArt(this.win, this.reveal, this.animate)
+  _ResultArt(this.win, this.reveal, this.animate, this.maru, this.lady)
     : super(repaint: animate ? reveal : null);
   final bool win, animate;
   final Animation<double> reveal;
+  final CatOutfit maru, lady;
   double get t => animate ? reveal.value : 1;
   @override
   void paint(Canvas c, Size s) {
@@ -536,24 +551,15 @@ class _ResultArt extends CustomPainter {
         );
       }
     }
-    final bounce = animate ? math.sin(t * math.pi * 4) * (1 - t) * 7 : 0.0;
-    mzPaintCharacter(
+    mzPaintCouple(
       c,
-      Offset(center.dx - 50, s.height - 34 - bounce),
+      center.dx,
+      s.height - 22,
       100,
-      cat: win ? MzCat.sunflower : MzCat.barrier,
-      walking: false,
-      phase: animate ? t * 2 : 0,
-      hurt: win ? 0 : .3,
-    );
-    mzPaintCharacter(
-      c,
-      Offset(center.dx + 47, s.height - 34 + bounce),
-      94,
-      cat: MzCat.launcher,
-      walking: false,
-      phase: animate ? t * 2 + 1 : 0,
-      hurt: win ? 0 : .3,
+      maru: maru,
+      lady: lady,
+      t: t,
+      happy: win,
     );
     final tp = TextPainter(
       text: TextSpan(
@@ -574,7 +580,10 @@ class _ResultArt extends CustomPainter {
 
   @override
   bool shouldRepaint(_ResultArt old) =>
-      win != old.win || animate != old.animate;
+      win != old.win ||
+      animate != old.animate ||
+      maru != old.maru ||
+      lady != old.lady;
 }
 
 class _ResultStars extends CustomPainter {

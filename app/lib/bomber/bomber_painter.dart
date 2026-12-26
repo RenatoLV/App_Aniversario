@@ -159,6 +159,7 @@ class BomberBoardPainter extends CustomPainter {
     }
     cache.floor(c, sim);
     _danger(c, cell);
+    _closing(c, cell, map);
     _coins(c, cell);
     _powers(c, cell, arena);
     _debris(c, cell, arena);
@@ -235,6 +236,37 @@ class BomberBoardPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = cell * .05,
       );
+    }
+  }
+
+  /// Sudden death: hazard stripes first, then the block drops.
+  void _closing(Canvas c, double cell, int map) {
+    if (!sim.sudden) return;
+    for (final MapEntry(key: k, value: at) in sim.closing.entries) {
+      final left = at - sim.now;
+      if (left <= 0 || left > BomberConfig.closeWarning) continue;
+      final xy = cellAt(k), t = 1 - left / BomberConfig.closeWarning;
+      _tile(c, xy[0], xy[1], cell, () {
+        const square = Rect.fromLTWH(6, 6, 88, 88);
+        c.save();
+        c.clipRect(square);
+        c.drawRect(
+          square,
+          Paint()..color = const Color(0xff2a2430).withValues(alpha: .35),
+        );
+        final stripe = Paint()
+          ..color = const Color(0xffffc93d).withValues(alpha: .45 + t * .5)
+          ..strokeWidth = 13;
+        for (var i = -1; i < 5; i++) {
+          c.drawLine(Offset(i * 32, 106), Offset(i * 32 + 60, -6), stripe);
+        }
+        c.restore();
+        if (!reducedMotion && t > .75) {
+          final fall = (t - .75) * 4;
+          c.translate(0, -170 * (1 - fall * fall));
+          paintWall(c, map, bomberHash(7, xy[0], xy[1]) % 1000, border: false);
+        }
+      });
     }
   }
 

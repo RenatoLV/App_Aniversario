@@ -132,7 +132,7 @@ void main() {
   group('Wordlady', () {
     test('The daily word is stable, visits all and is always valid', () {
       final day = DateTime(2026, 12, 26);
-      expect(wordleAnswers.length, inInclusiveRange(600, 700));
+      expect(wordleAnswers.length, inInclusiveRange(600, 800));
       expect(
         wordleDailyAnswer(day),
         wordleDailyAnswer(DateTime(2026, 12, 26, 23)),
@@ -148,13 +148,11 @@ void main() {
       final words = (await rootBundle.loadString(
         'assets/wordle_expanded.txt',
       )).split('\n').map((w) => w.trim()).toSet();
-      // These four are only Chilean; the game adds every answer itself.
-      expect(wordleAnswers.difference(words), {
-        'PALTA',
-        'LUCAS',
-        'CABRO',
-        'PEUCO',
-      });
+      // The rest are only Chilean; the game adds every answer itself.
+      expect(
+        wordleAnswers.difference(words).where((w) => !isChileanWord(w)),
+        isEmpty,
+      );
     });
 
     test('Statistics tolerate a damaged save and the share hides the word', () {

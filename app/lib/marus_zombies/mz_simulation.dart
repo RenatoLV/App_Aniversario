@@ -76,13 +76,14 @@ class MzSimulation {
   String notice = 'Selecciona un gato y toca una casilla.';
   double noticeUntil = 8;
   bool get ended => won || lost;
-  int get stars => !won
-      ? 0
-      : 1 +
-            (roombas.every((v) => v) ? 1 : 0) +
-            (level.id == 0
-                ? (defenders.any((d) => d.kind == MzCat.launcher) ? 1 : 0)
-                : (losses <= 3 ? 1 : 0));
+
+  /// The two stars besides winning, as they stand right now.
+  bool get roombasStar => roombas.every((v) => v);
+  bool get objectiveStar => level.id == 0
+      ? defenders.any((d) => d.kind == MzCat.launcher)
+      : losses <= 3;
+  int get stars =>
+      !won ? 0 : 1 + (roombasStar ? 1 : 0) + (objectiveStar ? 1 : 0);
   double get progress => level.mode == MzMode.survival
       ? (time % 30) / 30
       : (spawnIndex / schedule.length).clamp(0, 1);
@@ -903,6 +904,11 @@ class MzSimulation {
         if (p.returning && p.x <= p.origin) spent.add(p.id);
         continue;
       }
+      // Its prey fell or changed rows: the kibble goes for the next one.
+      if (p.target != null &&
+          !invaders.any((e) => e.id == p.target && e.alive && e.row == p.row)) {
+        p.target = null;
+      }
       final old = p.x;
       p.x += 5 * dt;
       final enemies =
@@ -938,11 +944,7 @@ class MzSimulation {
         effect(e.row, e.x, p.ice ? 'ice' : 'hit', .2);
         spent.add(p.id);
       }
-      if (p.x > 11 ||
-          (p.target != null &&
-              !invaders.any((e) => e.id == p.target && e.alive))) {
-        spent.add(p.id);
-      }
+      if (p.x > 11) spent.add(p.id);
     }
     projectiles.removeWhere((p) => spent.contains(p.id));
   }
@@ -1101,6 +1103,10 @@ class MzSimulation {
           e.hp = 0;
         }
         say('¡Tablón roto! Empuja a los invasores al agua.');
+      } else if (warning.type == 'sand') {
+        spawn(MzEnemy.mummy, warning.row, x: warning.col + .5);
+        invaders.last.frozenUntil = time + .6;
+        effect(warning.row, warning.col + .5, 'place');
       } else if (warning.type == 'stomp' || warning.type == 'bone') {
         final d = at(warning.row, warning.col);
         if (d != null) hurt(d, warning.type == 'stomp' ? 500 : 120);
@@ -1110,7 +1116,8 @@ class MzSimulation {
     }
     worldTimer -= dt;
     if (worldTimer > 0) return;
-    worldTimer += 30;
+    worldTimer += level.world == MzWorld.egypt ? 45 : 30;
+    if (level.stormSize > 0 && time > 45) _sandstorm();
     if (level.world == MzWorld.pirates && level.number >= 4) {
       final cells = bridges.toList();
       if (cells.isNotEmpty) {
@@ -1118,6 +1125,17 @@ class MzSimulation {
         warnings.add(MzWarning(key ~/ 9, key % 9, 'bridge', time + 2));
       }
     }
+  }
+
+  /// Skips the first tiles of the walk, never the ones next to the house. It
+  /// stops with the last wave, so that winning does not wait for the weather.
+  void _sandstorm() {
+    if (level.mode != MzMode.survival && spawnIndex >= schedule.length) return;
+    final first = random(5);
+    for (var i = 0; i < level.stormSize; i++) {
+      warnings.add(MzWarning((first + i * 2) % 5, 6, 'sand', time + 4));
+    }
+    say('¡Tormenta de arena! Trae momias a la casilla 7.', 4);
   }
 
   Map<String, dynamic> toJson() => {

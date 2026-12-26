@@ -189,6 +189,48 @@ class SpaceEnemy {
     _ => false,
   };
 
+  /// Where shots land, as (left, top, right, bottom) from the centre. Each boss
+  /// follows its drawing in `space_foes_art.dart`, already at the size it is
+  /// painted; cannons, tails and whiskers do not count.
+  late final List<(double, double, double, double)> hitBoxes = [
+    for (final (l, t, r, b) in switch (kind) {
+      // A ball: a cross leaves its corners free.
+      SpaceEnemyKind.megaYarn => const [
+        (-32.0, -19.0, 32.0, 19.0),
+        (-22.0, -32.0, 22.0, 32.0),
+      ],
+      SpaceEnemyKind.cyberFish => const [
+        (-42.0, -14.0, 48.0, 14.0),
+        (-30.0, -25.0, 30.0, 25.0),
+      ],
+      SpaceEnemyKind.alienMothership => const [
+        (-28.0, -34.0, 28.0, 8.0),
+        (-48.0, 8.0, 48.0, 26.0),
+      ],
+      SpaceEnemyKind.churuMech => const [
+        (-21.0, -36.0, 21.0, -8.0),
+        (-46.0, -14.0, 46.0, 28.0),
+      ],
+      SpaceEnemyKind.emperorWhiskers => const [
+        (-36.0, -32.0, 36.0, 22.0),
+        (-46.0, 14.0, 46.0, 34.0),
+      ],
+      _ => const <(double, double, double, double)>[],
+    })
+      (l * bossScale, t * bossScale, r * bossScale, b * bossScale),
+    if (!isBoss) (-width / 2, -height / 2, width / 2, height / 2),
+  ];
+
+  static const bossScale = .8;
+
+  bool touches(double bx, double by, double rx, double ry) => hitBoxes.any(
+    (box) =>
+        bx + rx >= x + box.$1 &&
+        bx - rx <= x + box.$3 &&
+        by + ry >= y + box.$2 &&
+        by - ry <= y + box.$4,
+  );
+
   bool get isFormation =>
       !isBoss &&
       kind != SpaceEnemyKind.ufo &&
@@ -1635,11 +1677,14 @@ class SpaceInvadersGame {
         var targets = enemies;
         for (var i = 0; i < targets.length; i++) {
           final e = targets[i];
-          if ((b.x - e.x).abs() <= e.width / 2 + b.radius &&
-              // Everything it flew over in this step counts, or a fast shot
-              // would jump past a thin enemy on a slow frame.
-              (b.y - b.vy * dt / 2 - e.y).abs() <=
-                  e.height / 2 + b.radius + (b.vy * dt / 2).abs()) {
+          // Everything it flew over in this step counts, or a fast shot
+          // would jump past a thin enemy on a slow frame.
+          if (e.touches(
+            b.x,
+            b.y - b.vy * dt / 2,
+            b.radius,
+            b.radius + (b.vy * dt / 2).abs(),
+          )) {
             if (b.piercing) {
               if (!(b.hitEnemies ??= {}).add(e)) continue;
               if (identical(targets, enemies)) targets = enemies.toList();
