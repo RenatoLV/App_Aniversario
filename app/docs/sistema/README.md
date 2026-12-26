@@ -1,6 +1,6 @@
 # Lógica del sistema
 
-Punto de entrada para entender o modificar Anivermaru. Describe el código de la versión 1.14.0. Si un dato cambia, actualiza el documento en el mismo commit.
+Punto de entrada para entender o modificar Anivermaru. Describe el código de la versión 1.15.0. Si un dato cambia, actualiza el documento en el mismo commit.
 
 | Documento | Cuándo leerlo |
 | --- | --- |
@@ -31,7 +31,7 @@ Punto de entrada para entender o modificar Anivermaru. Describe el código de la
 
 | Juego | Ruta | Código | Guardado propio |
 | --- | --- | --- | --- |
-| Block Blaster | `/blocks` | `game.dart`, `home.dart` | dentro de `rincon.v1` |
+| Block Blaster | `/blocks` | `game.dart`, `block_blaster_stage.dart`, `home.dart` ([guía](block-blaster.md)) | dentro de `rincon.v1` |
 | Wordlady | `/wordle` | `wordle.dart` | `wordle.*` |
 | Candy Churu Cat | `/sweet` | `match3.dart`, `sweet_levels.dart`, `sweet_screen.dart` ([niveles](candy-churu-cat.md)) | `sweet.*` |
 | Ascenso Maruzon | `/leap` | `leap.dart`, `leap_screen.dart` | `leap.*` |
@@ -50,6 +50,6 @@ El ranking global acepta ocho juegos; la lista está en [guardado-y-nube.md](gua
 Un push a `main` que toque `app/**` (excluyendo `app/docs/**`, `app/.agents/**` y archivos `.md`) inicia dos flujos en paralelo:
 
 - `.github/workflows/android-release.yml`: pruebas, emuladores Firebase, compilación y firma de la APK ARM64, parches `.patch` y publicación en GitHub Releases.
-- `.github/workflows/web-pages.yml`: `flutter analyze`, compilación web con `--base-href "/App_Aniversario/"` y publicación automática en GitHub Pages (`https://renatolv.github.io/App_Aniversario/`).
+- `.github/workflows/web-pages.yml`: `flutter analyze`, `flutter test`, compilación web con `--base-href "/App_Aniversario/"` (sin `canvaskit/` local) y publicación automática en GitHub Pages (`https://renatolv.github.io/App_Aniversario/`).
 
-Trabaja en una rama y prueba en PC y en un teléfono antes de unirla a `main`. Si cambiaste `firestore.rules` o `app/functions/`, despliégalos en Firebase antes de publicar (`firebase deploy --only "firestore:rules,functions" --project cumplemes`).
+Trabaja en una rama y prueba en PC y en un teléfono antes de unirla a `main`. Si cambiaste reglas o `app/functions/`, despliégalas en Firebase antes de publicar (`firebase deploy --only "firestore:rules,storage,database,functions" --project cumplemes`).

@@ -24,7 +24,7 @@ Además de la APK en Releases y los scripts locales de PC (`probar-en-pc.ps1` y 
 `https://renatolv.github.io/App_Aniversario/`
 
 1. Cada push de `app/` a `main` (excepto docs y `.md`) ejecuta `.github/workflows/web-pages.yml` en paralelo a **Android release**.
-2. El workflow valida con `flutter analyze`, compila `flutter build web --release --no-wasm-dry-run --base-href "/App_Aniversario/"`, añade `.nojekyll` y `404.html` y publica mediante GitHub Actions sin modificar el `build-number` de Android.
+2. El workflow valida con `flutter analyze` y `flutter test`, compila `flutter build web --release --no-wasm-dry-run --base-href "/App_Aniversario/"`, borra `build/web/canvaskit` (se sirve desde gstatic.com), añade `.nojekyll` y `404.html` y publica mediante GitHub Actions sin modificar el `build-number` de Android.
 3. También se puede ejecutar **Web release (GitHub Pages)** manualmente desde Actions con `workflow_dispatch`.
 
 ### Configuración única antes de la primera publicación web
@@ -35,9 +35,9 @@ Además de la APK en Releases y los scripts locales de PC (`probar-en-pc.ps1` y 
    ```powershell
    node app/tool/firebase_admin_check.cjs --storage-cors --fix-cors
    ```
-4. Si una versión cambia `app/firestore.rules` o `app/functions/` (por ejemplo, al sumar juegos a la clasificación global o actualizar el tablero en línea de Bomber Miau), desplegar **antes** de publicar la APK o la web (desde `app/`):
+4. Si una versión cambia reglas (`firestore.rules`, `storage.rules`, `database.rules.json`) o `app/functions/`, desplegar **antes** de publicar la APK o la web (desde `app/`):
    ```powershell
-   firebase deploy --only "firestore:rules,functions" --project cumplemes
+   firebase deploy --only "firestore:rules,storage,database,functions" --project cumplemes
    ```
 
 En la versión web funcionan todos los juegos Flutter, La casita, Sobres, Colección, Nuestro bloc, rankings globales y Bomber Miau en línea. Uncanny Cat Golf, la cámara 3D, la vibración, la inclinación física y el actualizador de APK siguen siendo exclusivos de la APK Android.
