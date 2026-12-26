@@ -14,6 +14,7 @@ import 'package:nuestro_rincon/lucky_palace/lucky_console_controls.dart';
 import 'package:nuestro_rincon/lucky_palace/art/lucky_cabinet_art.dart';
 import 'lucky_repository_test.dart' show FixedStops, SandboxFixture;
 import 'lucky_hybrid_screen_test.dart' show snapshot, boundary, confirmedCells;
+import 'app_fonts.dart';
 
 class FaultRepository implements LuckyRoundRepository {
   FaultRepository(this.base);
@@ -113,11 +114,7 @@ void main() {
     },
   );
   setUpAll(() async {
-    for (final family in ['Fredoka', 'Nunito']) {
-      await (FontLoader(
-        family,
-      )..addFont(rootBundle.load('assets/fonts/$family.ttf'))).load();
-    }
+    await loadAppFonts();
     await (FontLoader(
       'MaterialIcons',
     )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();

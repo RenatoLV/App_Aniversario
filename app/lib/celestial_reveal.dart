@@ -3,7 +3,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'cat_character.dart';
+import 'card_foil.dart';
 import 'card_media.dart';
+import 'card_reveal_art.dart' show CopySeal;
 import 'store.dart';
 import 'game_audio.dart';
 import 'celestial_scenes.dart';
@@ -13,6 +15,7 @@ class CelestialRevealDialog extends StatefulWidget {
   final int cardId, copies;
   final int? queuePosition, queueCount;
   final String collectionId;
+  final CardFinish finish;
 
   /// Which arrival to play; without one, the next that hasn't been seen.
   final CelestialScene? scene;
@@ -23,6 +26,7 @@ class CelestialRevealDialog extends StatefulWidget {
     this.queueCount,
     required this.copies,
     required this.collectionId,
+    this.finish = CardFinish.normal,
     this.scene,
   });
   @override
@@ -152,59 +156,95 @@ class _CelestialRevealDialogState extends State<CelestialRevealDialog>
       child: Transform(
         alignment: Alignment.center,
         transform: _arrival(k),
-        child: Container(
-          key: const ValueKey('celestial-revealed'),
-          width: size.width,
-          height: size.height,
-          padding: const EdgeInsets.all(9),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [light, _scene.palette[2], _scene.palette[1]],
-            ),
-            border: Border.all(color: const Color(0xffffe29b), width: 3),
-            boxShadow: [
-              BoxShadow(color: light.withValues(alpha: .65), blurRadius: 34),
-            ],
-          ),
-          child: Column(
-            children: [
-              Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: ColoredBox(
-                    color: const Color(0xff171a36),
-                    child: artwork,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Container(
+              key: const ValueKey('celestial-revealed'),
+              width: size.width,
+              height: size.height,
+              padding: const EdgeInsets.all(9),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(20),
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [light, _scene.palette[2], _scene.palette[1]],
+                ),
+                border: Border.all(color: const Color(0xffffe29b), width: 3),
+                boxShadow: [
+                  BoxShadow(
+                    color: light.withValues(alpha: .65),
+                    blurRadius: 34,
                   ),
-                ),
+                ],
               ),
-              const SizedBox(height: 8),
-              Text(
-                card.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w900,
-                  fontSize: 14,
-                  shadows: [Shadow(color: Color(0xcc000000), blurRadius: 5)],
-                ),
+              child: Column(
+                children: [
+                  Expanded(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: ColoredBox(
+                        color: const Color(0xff171a36),
+                        child: widget.finish == CardFinish.normal
+                            ? artwork
+                            : Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  artwork,
+                                  IgnorePointer(
+                                    child: CustomPaint(
+                                      painter: FoilPainter(
+                                        widget.finish,
+                                        _reveal,
+                                        radius: 10,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    card.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 14,
+                      shadows: [
+                        Shadow(color: Color(0xcc000000), blurRadius: 5),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      widget.finish == CardFinish.normal
+                          ? '✦ CELESTIAL ✦'
+                          : '✦ CELESTIAL · ${widget.finish.label.toUpperCase()} ✦',
+                      style: TextStyle(
+                        color:
+                            foilColor(widget.finish) ?? const Color(0xffffedbd),
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.2,
+                        shadows: const [
+                          Shadow(color: Color(0xcc000000), blurRadius: 5),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 4),
-              const Text(
-                '✦ CELESTIAL ✦',
-                style: TextStyle(
-                  color: Color(0xffffedbd),
-                  fontSize: 9,
-                  letterSpacing: 1.5,
-                  shadows: [Shadow(color: Color(0xcc000000), blurRadius: 5)],
-                ),
-              ),
-            ],
-          ),
+            ),
+            Positioned(right: -13, top: -13, child: CopySeal(widget.copies)),
+          ],
         ),
       ),
     );
@@ -261,6 +301,9 @@ class _CelestialRevealDialogState extends State<CelestialRevealDialog>
       shadows: const [Shadow(color: Color(0xe6000000), blurRadius: 10)],
     );
     final tall = (stage - titleRoom - 34).clamp(254.0, 310.0);
+    final cardWidth = math.min(tall * .8, screen.width * .62);
+    // On narrow phones the cats fit in the margin instead of over the card.
+    final catSize = ((screen.width - cardWidth) / 2 - 8).clamp(44.0, 74.0);
     return Column(
       children: [
         SizedBox(
@@ -331,7 +374,7 @@ class _CelestialRevealDialogState extends State<CelestialRevealDialog>
                     child: _card(
                       card,
                       artwork,
-                      Size(math.min(tall * .8, screen.width * .62), tall),
+                      Size(cardWidth, tall),
                       reduced ? 1 : arrival,
                     ),
                   ),
@@ -347,7 +390,7 @@ class _CelestialRevealDialogState extends State<CelestialRevealDialog>
                   child: CatActor(
                     key: ValueKey('celestial-${cat.name}'),
                     cat: cat,
-                    size: 74,
+                    size: catSize,
                     action: CatAction.pack,
                     active: revealed,
                     showLabel: false,
@@ -398,7 +441,12 @@ class _CelestialRevealDialogState extends State<CelestialRevealDialog>
                         key: const ValueKey('celestial-continue'),
                         style: FilledButton.styleFrom(
                           minimumSize: const Size(48, 48),
-                          backgroundColor: revealed ? light : Colors.white24,
+                          backgroundColor: revealed
+                              ? light
+                              : const Color(0xd91a1630),
+                          side: revealed
+                              ? null
+                              : const BorderSide(color: Color(0xb3ffffff)),
                           foregroundColor: revealed
                               ? const Color(0xff1a1630)
                               : Colors.white,
@@ -426,9 +474,12 @@ class _CelestialRevealDialogState extends State<CelestialRevealDialog>
                       ),
                     ),
                   ),
+                  const SizedBox(height: 8),
                   TextButton(
                     style: TextButton.styleFrom(
                       minimumSize: const Size(48, 48),
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      backgroundColor: const Color(0xb81a1630),
                     ),
                     onPressed: () => Navigator.pop(
                       context,

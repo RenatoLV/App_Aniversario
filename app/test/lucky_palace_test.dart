@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nuestro_rincon/lucky_palace/lucky_palace_screen.dart';
 import 'package:nuestro_rincon/lucky_palace/art/lucky_symbol_art.dart';
 import 'package:nuestro_rincon/lucky_palace/lucky_demo.dart';
+import 'app_fonts.dart';
 
 const _capture = String.fromEnvironment('LUCKY_CAPTURE');
 const _art = ValueKey('lucky-capture');
@@ -29,11 +30,7 @@ Future<void> _snapshot(WidgetTester tester, String name) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
-    for (final family in ['Fredoka', 'Nunito']) {
-      await (FontLoader(
-        family,
-      )..addFont(rootBundle.load('assets/fonts/$family.ttf'))).load();
-    }
+    await loadAppFonts();
     await (FontLoader(
       'MaterialIcons',
     )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();

@@ -138,7 +138,8 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 300));
       final room = tester.getRect(find.byType(CatRoom));
-      final position = room.topLeft + const Offset(25, 24);
+      // Bare floor: cats, window and header keep their own taps.
+      final position = room.bottomCenter - const Offset(0, 14);
       await tester.tapAt(position);
       await tester.pump(const Duration(milliseconds: 100));
       await tester.tapAt(position);
@@ -271,24 +272,6 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
-
-  testWidgets('Double tap on a cat also opens its house menu', (tester) async {
-    var opened = 0;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: CatRoom(onOpenCare: () => opened++)),
-      ),
-    );
-    await tester.pump();
-    final cat = find.byType(CatActor).first;
-    final position = tester.getCenter(cat);
-    await tester.tapAt(position);
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.tapAt(position);
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(opened, 1);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
 
   testWidgets('Dragging food and rubbing the cat perform care actions', (
     tester,

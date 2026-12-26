@@ -13,6 +13,7 @@ import 'package:nuestro_rincon/lucky_palace/art/lucky_cabinet_art.dart';
 import 'package:nuestro_rincon/lucky_palace/engine/lucky_engine.dart';
 import 'lucky_repository_test.dart' show FixedStops, SandboxFixture;
 import 'lucky_motor_screen_test.dart' show checkFinalCells;
+import 'app_fonts.dart';
 
 const capture = String.fromEnvironment('LUCKY_CAPTURE');
 const boundary = ValueKey('hybrid-capture');
@@ -100,11 +101,7 @@ void main() {
     },
   );
   setUpAll(() async {
-    for (final family in ['Fredoka', 'Nunito']) {
-      await (FontLoader(
-        family,
-      )..addFont(rootBundle.load('assets/fonts/$family.ttf'))).load();
-    }
+    await loadAppFonts();
     await (FontLoader(
       'MaterialIcons',
     )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();

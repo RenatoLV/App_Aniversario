@@ -15,6 +15,7 @@ import 'package:nuestro_rincon/marus_zombies/mz_painter.dart';
 import 'package:nuestro_rincon/marus_zombies/mz_scenery.dart';
 import 'package:nuestro_rincon/marus_zombies/mz_simulation.dart';
 import 'package:nuestro_rincon/marus_zombies/mz_visual_feedback.dart';
+import '../app_fonts.dart';
 
 const cats = [MzCat.sunflower, MzCat.ice, MzCat.catapult, MzCat.laser];
 MzSimulation fixture(MzCat cat, {bool special = true}) {
@@ -288,16 +289,7 @@ void main() {
   test(
     'capture four normal/power sequences and saturated render profile',
     () async {
-      for (final name in ['Nunito', 'Fredoka']) {
-        await (FontLoader(name)..addFont(
-              Future.value(
-                ByteData.sublistView(
-                  File('assets/fonts/$name.ttf').readAsBytesSync(),
-                ),
-              ),
-            ))
-            .load();
-      }
+      await loadAppFonts();
       Directory('build/previews').createSync(recursive: true);
       const size = Size(960, 540);
       final cache = MzSceneryCache();

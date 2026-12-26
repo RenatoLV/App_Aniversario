@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'cat_character.dart';
 import 'christmas_decor.dart';
+import 'christmas_season.dart';
 import 'game_audio.dart';
 import 'house_day_cycle.dart';
 import 'house_decor_art.dart';
@@ -299,23 +300,37 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
   Offset? _tapAt;
   Timer? _tapWindow;
 
-  /// A double tap anywhere opens the house. It listens without competing for
-  /// the gesture: `onDoubleTap` held every button here back for 300 ms.
+  Offset? _tapDown;
+  bool _tapTaken = false;
+
+  /// Cats, window, door and header answer their own quick taps: petting twice
+  /// must not leave the menu. Children hear the pointer before the room does.
+  Widget _ownTaps(Widget child) => Listener(
+    onPointerDown: (_) => _tapTaken = true,
+    child: child,
+  );
+
+  /// A double tap on the room itself opens the house. It listens without
+  /// competing for the gesture: `onDoubleTap` held every button back 300 ms.
   Widget _openable(Widget child) {
     if (widget.onOpenCare == null) return child;
-    Offset? down;
     return Listener(
       behavior: HitTestBehavior.opaque,
-      onPointerDown: (event) => down = event.position,
-      onPointerCancel: (_) => down = null,
+      onPointerDown: (event) {
+        _tapDown = _tapTaken ? null : event.position;
+        if (_tapTaken) _tapWindow?.cancel();
+        _tapTaken = false;
+      },
+      onPointerCancel: (_) => _tapDown = null,
       onPointerUp: (event) {
-        final still =
-            down != null && (event.position - down!).distance < kTouchSlop;
+        final down = _tapDown;
+        _tapDown = null;
+        if (down == null) return;
         final again =
             (_tapWindow?.isActive ?? false) &&
             (event.position - _tapAt!).distance < kDoubleTapSlop;
         _tapWindow?.cancel();
-        if (!still) return;
+        if ((event.position - down).distance >= kTouchSlop) return;
         if (again) {
           // A first tap may have already opened something else.
           if (ModalRoute.of(context)?.isCurrent ?? true) widget.onOpenCare!();
@@ -404,7 +419,7 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
           return Column(
             children: [
               if (widget.onOpenCare != null)
-                SizedBox(
+                _ownTaps(SizedBox(
                   width: double.infinity,
                   child: Wrap(
                     alignment: WrapAlignment.spaceBetween,
@@ -443,14 +458,14 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                       ),
                     ],
                   ),
-                ),
+                )),
               if (hungry != null)
-                TextButton.icon(
+                _ownTaps(TextButton.icon(
                   key: const ValueKey('room-hungry-cat'),
                   onPressed: () => widget.onFeedCat!(hungry),
                   icon: const Icon(Icons.restaurant_rounded, size: 17),
                   label: Text('$hungryName tiene hambre · Dar comida'),
-                )
+                ))
               else
                 ConstrainedBox(
                   constraints: const BoxConstraints(minHeight: 32),
@@ -527,7 +542,7 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                         Positioned(
                         top: 16,
                         left: 14,
-                        child: Tooltip(
+                        child: _ownTaps(Tooltip(
                           message:
                               'Ventana: ${windowScene.label} · toca para cambiar paisaje',
                           child: Semantics(
@@ -588,7 +603,7 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                               ),
                             ),
                           ),
-                        ),
+                        )),
                       ),
                       Positioned(
                         top: 34,
@@ -608,7 +623,7 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                           bottom: 38, // Same wall/floor seam as _RoomBackdrop.
                           right: 14,
                           width: doorWidth,
-                          child: Semantics(
+                          child: _ownTaps(Semantics(
                             button: true,
                             label: 'Abrir la puerta al patio',
                             tooltip: 'Salir al patio',
@@ -653,7 +668,7 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                                 ),
                               ),
                             ),
-                          ),
+                          )),
                         )
                       else
                         const SizedBox.shrink(),
@@ -839,7 +854,7 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                                       children: [
                                         TickerMode(
                                           enabled: !reduced,
-                                          child: CatActor(
+                                          child: _ownTaps(CatActor(
                                             tapLabel: cat == hungry
                                                 ? 'Dar comida a $hungryName'
                                                 : null,
@@ -875,7 +890,7 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                                             onPet: cat == hungry
                                                 ? () => widget.onFeedCat!(cat)
                                                 : () => _pet(cat),
-                                          ),
+                                          )),
                                         ),
                                         if (cards &&
                                             _heldCards.containsKey(cat))
@@ -1959,7 +1974,7 @@ class _WindowLandscape extends CustomPainter {
             const Color(0xff9bb3cc),
           ),
       );
-      if (n == 2) {
+      if (n == 2 && isChristmasSeason) {
         // Lit Christmas pine tree in the center of the hill!
         c.drawCircle(
           Offset(dx, s.height * .41),
@@ -2094,6 +2109,7 @@ class _WindowLandscape extends CustomPainter {
         Paint()
           ..color = light.tint(roof, const Color(0xff4e4359)),
       );
+      if (isChristmasSeason) {
       // Fresh Christmas snow trim along rooftops.
       c.drawPath(
         Path()
@@ -2105,6 +2121,7 @@ class _WindowLandscape extends CustomPainter {
         Paint()
           ..color = light.tint(const Color(0xfff5fbff), const Color(0xffa7bdd4)),
       );
+      }
       // Warm attic window glows at night.
       c.drawRect(
         Rect.fromCenter(

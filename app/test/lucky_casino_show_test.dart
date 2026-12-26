@@ -19,6 +19,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'lucky_prizes_test.dart' show playTickets, ready;
 import 'lucky_repository_test.dart' show FixedStops;
+import 'app_fonts.dart';
 
 const _capture = String.fromEnvironment('LUCKY_CAPTURE');
 const _boundary = ValueKey('casino-show');
@@ -71,11 +72,7 @@ LuckyCabinetPainter reels(WidgetTester t) => t
 
 void main() {
   setUpAll(() async {
-    for (final family in ['Fredoka', 'Nunito']) {
-      await (FontLoader(
-        family,
-      )..addFont(rootBundle.load('assets/fonts/$family.ttf'))).load();
-    }
+    await loadAppFonts();
     await (FontLoader(
       'MaterialIcons',
     )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();

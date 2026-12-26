@@ -10,8 +10,11 @@ import 'store.dart';
 
 const _ink = Color(0xff1b1033);
 
-/// Nunito is a variable font: FontWeight alone leaves it thin.
-const cardRevealWeight = [FontVariation('wght', 850)];
+/// Dark version of a card's colours: white print stays readable on any art.
+List<Color> cardPrintColors(CardPalette palette) => [
+  Color.lerp(palette.primary, _ink, .58)!,
+  Color.lerp(palette.secondary, _ink, .5)!,
+];
 
 double _part(double t, double from, double to) =>
     ((t - from) / (to - from)).clamp(0.0, 1.0);
@@ -307,7 +310,7 @@ class RewardCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final still = MediaQuery.disableAnimationsOf(context);
     final foil = foilColor(finish);
-    final body = Color.lerp(palette.primary, _ink, .58)!;
+    final [body, bottom] = cardPrintColors(palette);
     // The print grows with the text setting, but the picture must still fit.
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.5,
@@ -324,7 +327,7 @@ class RewardCard extends StatelessWidget {
                   foil: foil,
                   rank: rarity.rank,
                   body: body,
-                  bottom: Color.lerp(palette.secondary, _ink, .5)!,
+                  bottom: bottom,
                 ),
               ),
             ),
@@ -339,11 +342,11 @@ class RewardCard extends StatelessWidget {
                         heightFactor: 1,
                         child: Padding(
                           // Keeps clear of the seal on the corner.
-                          padding: const EdgeInsets.only(right: 16),
+                          padding: const EdgeInsets.only(left: 6, right: 31),
                           child: Text(
                             cardName(cardId),
                             textAlign: TextAlign.center,
-                            maxLines: 2,
+                            maxLines: 5,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               color: Colors.white,
@@ -423,7 +426,7 @@ class RewardCard extends StatelessWidget {
                   ),
                 ),
               ),
-            Positioned(right: -13, top: -13, child: _CopySeal(copies)),
+            Positioned(right: -13, top: -13, child: CopySeal(copies)),
           ],
         ),
       ),
@@ -671,8 +674,9 @@ class _SheenPainter extends CustomPainter {
 }
 
 /// "NUEVA" the first time, the number of copies afterwards.
-class _CopySeal extends StatelessWidget {
-  const _CopySeal(this.copies);
+/// Says whether a card is new or how many copies there are.
+class CopySeal extends StatelessWidget {
+  const CopySeal(this.copies, {super.key});
   final int copies;
   @override
   Widget build(BuildContext context) => Transform.rotate(

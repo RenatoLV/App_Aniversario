@@ -47,6 +47,7 @@ Las patas se dibujan aparte con `paintCatForeleg`, sobre el punto que sostienen.
 ## Carta obtenida
 
 - Cada rareza suma algo a la escena: halo y patitas, rayos desde poco común, doble corona desde épica, confeti desde legendaria. La mítica tiene marco arcoíris.
-- La foil plateada refleja facetas de hielo; la dorada lleva patitas en relieve. Ambas se suavizan al centro para no tapar la imagen. La colección muestra la mejor foil que tengas de cada carta.
+- La foil plateada refleja facetas de hielo; la dorada lleva patitas en relieve. Ambas se suavizan al centro para no tapar la imagen. La colección y las cartas celestiales (`CelestialRevealDialog`) también muestran el relieve foil y el sello «NUEVA».
+- `cardPrintColors` en `lib/card_reveal_art.dart` oscurece la paleta de cada carta para mantener contraste legible sobre cualquier imagen; lo reutilizan Colección y el visor 3D.
 - De a diez, los sobres terminan en un mazo (`MiniPack.deck`) y la mesa reparte desde ahí. Al tocar Siguiente, la carta vista sale volando y entra la próxima (`_CardPass`).
-- Nunito es una fuente variable: `FontWeight` solo no la engruesa. Esta pantalla usa `cardRevealWeight`.
+- Los pesos de `Fredoka` y `Nunito` se compilan como fuentes estáticas en `pubspec.yaml` (`tool/instance_fonts.py`), así que `FontWeight` funciona de forma uniforme en esta pantalla y en toda la app.

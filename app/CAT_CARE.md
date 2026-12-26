@@ -2,7 +2,7 @@
 
 > Ficha técnica de la decoración compartida y mapa de archivos en [docs/sistema/casita.md](docs/sistema/casita.md).
 
-Toca dos veces la casita de Inicio (o un gato) para entrar, o usa el botón de la brocha para abrir directo el modo **Decorar**.
+Toca «Cuidar» o haz doble toque en un espacio libre de la casita de Inicio para entrar (abre Comida, o Baño si es más urgente), o usa el botón de la brocha para abrir directo el modo **Decorar**. Si un gato duerme con la luz apagada, aparece un aviso con botón para despertarlo.
 El selector superior cambia entre Maru y Lady; cada uno tiene sus propios cuidados,
 su conjunto de ropa y su dormitorio. Las cinco pestañas (**Sala**, **Comida**, **Baño**, **Ropa** y **Dormitorio**) permanecen
 visibles al desplazarse y comparten la luz del día y la decoración elegida. Cocina, baño y armario tienen un escenario más amplio,
@@ -28,9 +28,7 @@ muebles propios y fondos separados de las animaciones del gato.
   sigue limpiando aunque mantengas el dedo quieto y borra progresivamente las manchas
   de lodo; la limpieza se recupera cuando terminas el enjuague. También puedes
   tocar al gato para aplicar la herramienta elegida.
-- **Ropa:** combina collar/pañuelo, gorro, lentes y polera. Toca otra vez una prenda
-  equipada para quitarla, o pulsa «Sin ropa ni accesorios». La vista vuelve al
-  probador y el cambio aparece con un pequeño rebote y destellos.
+- **Ropa:** combina cuello (collar/pañuelo), cabeza (gorro), cara (lentes y accesorios faciales, guardados en `ClothingSlot.eyes`) y cuerpo (polera). Las prendas sin comprar se prueban antes de confirmar con «Comprar y aplicar (X monedas)», mostrando total y saldo. Toca otra vez una prenda equipada para quitarla, o pulsa «Quitar todo». La vista vuelve al probador y el cambio aparece con un pequeño rebote y destellos.
 - **Dormitorio:** cada gato conserva su propia habitación. Elige entre cuatro
   paletas, tres camitas, alfombra redonda o de patitas, plantita/libros/juguetes y
   lámpara encendida o apagada. Las cartas que ya tienes pueden convertirse en
@@ -69,7 +67,7 @@ cuerpo; añadir ropa a una ranura incompatible se ignora al cargar los datos.
 ## Verificación
 
 `test/cat_care_test.dart` comprueba guardado, migración, respaldo y separación entre
-gatos, incluyendo dormitorios y pósteres. `test/house_decor_test.dart` prueba la decoración de los cuartos, incluyendo 320 × 640 con texto al 200 %. `test/cat_bedroom_test.dart` comprueba
+gatos, incluyendo dormitorios y pósteres. `test/house_decor_test.dart` y `test/ui_wave_one_test.dart` prueban la decoración, el aviso de gato dormido y las confirmaciones del ropero en 320 × 640 con texto al 200 %. `test/cat_bedroom_test.dart` comprueba
 personalización a 320 píxeles y las transiciones de refri y ropa.
 `test/cat_care_screen_test.dart` prueba doble toque, botones, arrastre de comida,
 baño con el dedo y una pantalla de 320 píxeles. `test/cat_clothing_test.dart` verifica

@@ -22,7 +22,9 @@ void main() {
     await tester.flingFrom(const Offset(230, 60), const Offset(-30, 5), 500);
     expect(steps, [1, -1]);
   });
-  testWidgets('Only fast, long header swipes navigate', (tester) async {
+  testWidgets('Scrolling fast from the header never changes the menu', (
+    tester,
+  ) async {
     final steps = <int>[];
     await tester.pumpWidget(
       MaterialApp(
@@ -33,17 +35,12 @@ void main() {
       ),
     );
     await tester.flingFrom(const Offset(200, 140), const Offset(0, 240), 1800);
-    expect(steps, [-1]);
-    await tester.flingFrom(const Offset(200, 150), const Offset(0, -150), 1800);
-    expect(steps, [-1, 1]);
-    await tester.flingFrom(const Offset(200, 140), const Offset(0, 70), 1800);
-    await tester.flingFrom(const Offset(200, 140), const Offset(0, 240), 300);
-    await tester.flingFrom(const Offset(200, 300), const Offset(0, 240), 1800);
+    await tester.flingFrom(const Offset(200, 160), const Offset(0, -150), 1800);
     await tester.flingFrom(
       const Offset(200, 140),
       const Offset(200, 200),
       1800,
     );
-    expect(steps, [-1, 1]);
+    expect(steps, isEmpty);
   });
 }

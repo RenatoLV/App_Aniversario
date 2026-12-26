@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'app_theme.dart';
 
 enum HousePeriod { dawn, day, dusk, night }
 
@@ -61,7 +62,18 @@ class HouseLight {
     const Color(0xffdcb69d),
   );
   Color get floor => tint(const Color(0xffdfc4a8), const Color(0xff65525b));
-  Color get text => tint(const Color(0xff435d4c), const Color(0xfff7e9cf));
+
+  /// Halfway through dawn and dusk the blend of both inks fades into the wall:
+  /// there, whichever plain ink reads better takes over.
+  Color get text {
+    final blended = tint(const Color(0xff435d4c), const Color(0xfff7e9cf));
+    if (wcagContrastRatio(blended, wallTop) >= 4.5) return blended;
+    const dark = Color(0xff040604), pale = Color(0xffffffff);
+    return wcagContrastRatio(dark, wallTop) >= wcagContrastRatio(pale, wallTop)
+        ? dark
+        : pale;
+  }
+
   Color get skyTop => tint(
     const Color(0xffa4dcec),
     const Color(0xff131d42),
@@ -151,7 +163,9 @@ class _HouseDayCycleState extends State<HouseDayCycle>
   @override
   Widget build(BuildContext context) => TweenAnimationBuilder<HouseLight>(
     tween: _HouseLightTween(begin: _light, end: _light),
-    duration: const Duration(milliseconds: 900),
+    duration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 900),
     curve: Curves.easeInOut,
     builder: (context, light, _) => widget.builder(context, light),
   );
@@ -163,20 +177,31 @@ class HouseTimeBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
     label: '${light.label} en la casita, según la hora del dispositivo',
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(light.icon, size: 17, color: light.text),
-        const SizedBox(width: 5),
-        Flexible(
-          child: Text(
-            light.label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 12, color: light.text),
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: light.wallTop.withValues(alpha: .82),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(light.icon, size: 17, color: light.text),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              light.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: light.text,
+              ),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     ),
   );
 }

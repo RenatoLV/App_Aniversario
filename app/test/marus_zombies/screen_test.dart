@@ -19,6 +19,7 @@ import 'package:nuestro_rincon/marus_zombies/mz_widgets.dart';
 import 'package:nuestro_rincon/marus_zombies/mz_scenery.dart';
 import 'package:nuestro_rincon/marus_zombies/mz_character_art.dart';
 import 'package:nuestro_rincon/marus_zombies/mz_visual_feedback.dart';
+import '../app_fonts.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -39,16 +40,7 @@ void main() {
           ))
           .load();
     }
-    for (final name in ['Nunito', 'Fredoka']) {
-      await (FontLoader(name)..addFont(
-            Future.value(
-              ByteData.sublistView(
-                File('assets/fonts/$name.ttf').readAsBytesSync(),
-              ),
-            ),
-          ))
-          .load();
-    }
+    await loadAppFonts();
   });
   Future<void> capture(WidgetTester tester, String name) async {
     if (!const bool.fromEnvironment('RENDER_MZ')) return;

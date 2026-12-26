@@ -7,7 +7,7 @@
 | Texto, posición y tamaño | Firestore, `spaces/{espacio}/notes/{nota}` |
 | Fotos y dibujos | Storage, `spaces/{espacio}/notes/{nota}/{versión}` |
 | Copia local de las notas | `rincon.bloc.v1` |
-| Copia local de cada imagen | `bloc.media.*`, una clave por imagen |
+| Copia local de cada imagen | `bloc.media.*`, una clave por imagen (en web vive en IndexedDB vía `lib/local_vault.dart`) |
 
 ## Recibir
 
@@ -22,9 +22,10 @@
 - Sin red quedan pendientes. El encabezado muestra cuántos faltan.
 - Cambiar un dibujo borra su `mediaPath`: se sube como imagen nueva sin bajar la anterior.
 
-## Espacio
+## Espacio y dibujo
 
-Al guardar el mural se borran del teléfono las imágenes que ninguna nota usa, salvo que exista una copia de recuperación (`rincon.bloc.v1.recovery`). En Storage, las versiones antiguas permanecen: las reglas no permiten borrarlas desde la app.
+- Al guardar el mural se borran del dispositivo las imágenes que ninguna nota usa, conservando solo las referenciadas por copias de recuperación (`rincon.bloc.v1.recovery`) o cuentas archivadas (`firebase.account.*`). En Storage, las versiones antiguas permanecen: las reglas no permiten borrarlas desde la app.
+- El pintor (`lib/bloc_drawing.dart`) ofrece muestras de color de 48 × 48 con nombres accesibles en español y pide confirmación antes de descartar un dibujo con trazos sin guardar.
 
 ## Búsqueda de jugadores
 
@@ -32,4 +33,4 @@ Al guardar el mural se borran del teléfono las imágenes que ninguna nota usa, 
 
 ## Probar
 
-`test/note_photos_test.dart`, `test/note_sync_test.dart`, `test/bloc_board_test.dart` y `test/people_search_test.dart` no usan red. La subida y la descarga reales se prueban contra emuladores; ver [guardado-y-nube.md](guardado-y-nube.md#probar-contra-emuladores).
+`test/note_photos_test.dart`, `test/note_sync_test.dart`, `test/bloc_board_test.dart`, `test/people_search_test.dart` y `test/ui_wave_one_test.dart` no usan red. La subida y la descarga reales se prueban contra emuladores; ver [guardado-y-nube.md](guardado-y-nube.md#probar-contra-emuladores).

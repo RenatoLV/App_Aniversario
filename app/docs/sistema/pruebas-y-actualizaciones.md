@@ -17,7 +17,8 @@ Compila el código actual (cerca de 1 minuto) y abre `http://127.0.0.1:7361/tele
 
 ## Pantallas y rendimiento
 
-- `test/large_text_test.dart` revisa 320 × 640 con texto al 200 % y 390 × 844 normal. Agrega ahí cada pantalla nueva.
+- `test/large_text_test.dart` y `test/ui_wave_one_test.dart` revisan 320 × 640 con texto al 200 % y 390 × 844 normal. Agrega ahí cada pantalla nueva.
+- Las fuentes `Fredoka` y `Nunito` se empaquetan como pesos estáticos en `assets/fonts/` (los originales variables quedan en `tool/fonts/` y se regeneran con `tool/instance_fonts.py`; en pruebas se cargan vía `test/app_fonts.dart`).
 - Un juego en pausa debe silenciar su reloj (`ticker.muted`) y olvidar el último instante: el reloj sigue contando y al volver daría un salto.
 - En un dibujo que corre en cada cuadro, usa `textCache` (`lib/text_cache.dart`) para los textos.
 - Si corres varios `flutter test` a la vez después de cambiar `pubspec.yaml`, lanza uno primero: chocan al preparar los recursos.

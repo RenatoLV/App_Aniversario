@@ -19,40 +19,48 @@ class PatioWeatherBar extends StatelessWidget {
       final text = data == null
           ? (weather.busy ? 'Buscando clima…' : 'Clima no disponible')
           : '${data.label} · ${data.temperature.round()} °C${weather.cached ? ' · guardado' : ''}';
-      return Row(
-        children: [
-          PopupMenuButton<PatioCity>(
-            key: const ValueKey('patio-city'),
-            tooltip: 'Cambiar ciudad del clima',
-            initialValue: weather.city,
-            onSelected: (city) => unawaited(weather.setCity(city)),
-            itemBuilder: (_) => [
-              for (final city in PatioCity.values)
-                PopupMenuItem(value: city, child: Text(city.label)),
-            ],
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.location_on_outlined, size: 16),
-                  const SizedBox(width: 3),
-                  Text(
+      final large = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+      final city = PopupMenuButton<PatioCity>(
+        key: const ValueKey('patio-city'),
+        tooltip: 'Cambiar ciudad del clima',
+        initialValue: weather.city,
+        onSelected: (city) => unawaited(weather.setCity(city)),
+        itemBuilder: (_) => [
+          for (final city in PatioCity.values)
+            PopupMenuItem(value: city, child: Text(city.label)),
+        ],
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.location_on_outlined, size: 16),
+              const SizedBox(width: 3),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
                     weather.city.label,
                     style: const TextStyle(
                       fontWeight: FontWeight.w700,
                       fontSize: 12,
                     ),
                   ),
-                  const Icon(Icons.expand_more, size: 16),
-                ],
+                ),
               ),
-            ),
+              const Icon(Icons.expand_more, size: 16),
+            ],
           ),
+        ),
+      );
+      final bar = Row(
+        children: [
+          if (!large) Flexible(flex: 3, child: city),
           Expanded(
+            flex: 4,
             child: Text(
               '${light.label} · $text',
-              maxLines: 2,
               style: const TextStyle(fontSize: 12),
             ),
           ),
@@ -79,6 +87,12 @@ class PatioWeatherBar extends StatelessWidget {
             ),
           ),
         ],
+      );
+      if (!large) return bar;
+      // With large text the city gets its own line instead of shrinking.
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [city, bar],
       );
     },
   );

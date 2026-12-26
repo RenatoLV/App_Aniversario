@@ -19,6 +19,7 @@ import 'game.dart';
 import 'store.dart';
 import 'cat_character.dart';
 import 'christmas_decor.dart';
+import 'christmas_season.dart';
 import 'backend.dart';
 import 'wordle.dart';
 import 'game_result.dart';
@@ -270,7 +271,6 @@ class _RinconHomeState extends State<RinconHome>
     if (next == page || _openingPack) return;
     _invalidateSharedRequest();
     setState(() => page = next);
-    MaruversaryEntrance.replay(context);
   }
 
   String _collectionQuery = '';
@@ -1154,7 +1154,8 @@ class _RinconHomeState extends State<RinconHome>
                               ? 1000
                               : page == 0
                               ? 880
-                              : 650,
+                              // Room for four or five columns of cards.
+                              : 1120,
                         ),
                         child: TweenAnimationBuilder<double>(
                           key: ValueKey(page),
@@ -1366,12 +1367,12 @@ class _RinconHomeState extends State<RinconHome>
     if (joined == true) await _refreshCloud();
   }
 
-  void _openCare(
+  Future<void> _openCare(
     CatKind cat, {
     HouseRoom room = HouseRoom.food,
     bool decorating = false,
-  }) {
-    Navigator.of(context).push(
+  }) async {
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => CatCareScreen(
           store: s,
@@ -1382,6 +1383,23 @@ class _RinconHomeState extends State<RinconHome>
         ),
       ),
     );
+    if (mounted) setState(() {});
+  }
+
+  /// «Cuidar» goes where something can be done: the bath when that is the
+  /// most urgent need, the kitchen otherwise.
+  void _openNeediest() {
+    final care = s.catCare;
+    final dirty =
+        care.needs(CatKind.lady).clean < care.needs(CatKind.maru).clean
+        ? CatKind.lady
+        : CatKind.maru;
+    final clean = care.needs(dirty).clean;
+    if (clean < 40 && clean < care.needs(_hungryCat).food) {
+      _openCare(dirty, room: HouseRoom.bath);
+    } else {
+      _openCare(_hungryCat);
+    }
   }
 
   CatKind get _hungryCat =>
@@ -1419,9 +1437,15 @@ class _RinconHomeState extends State<RinconHome>
         ),
         CatRoom(
           hungryCat: s.catCare.needs(_hungryCat).food < 55 ? _hungryCat : null,
-          onOpenPatio: () =>
-              _play('/patio', PatioScreen(store: s, weather: _patioWeather)),
-          onOpenCare: () => _openCare(_hungryCat, room: HouseRoom.living),
+          onOpenPatio: () async {
+            await _play(
+              '/patio',
+              PatioScreen(store: s, weather: _patioWeather),
+            );
+            // A game played out there is now the one to resume.
+            if (mounted) setState(() {});
+          },
+          onOpenCare: _openNeediest,
           onDecorate: () =>
               _openCare(_hungryCat, room: HouseRoom.living, decorating: true),
           onFeedCat: _openCare,
@@ -1431,7 +1455,7 @@ class _RinconHomeState extends State<RinconHome>
           initialWindowScene: s.prefs.getInt('home.windowScene') ?? 0,
           onWindowSceneChanged: (i) => s.prefs.setInt('home.windowScene', i),
         ),
-        if (!_santaBannerDismissed)
+        if (!_santaBannerDismissed && isChristmasSeason)
           Padding(
             padding: const EdgeInsets.only(top: AppSpace.md),
             child: ChristmasWelcomeGiftBanner(
@@ -1572,7 +1596,7 @@ class _RinconHomeState extends State<RinconHome>
           children: [
             Text('Pequeñas alegrías', style: AppTheme.heading(20)),
             Text(
-              '${s.cards.length}/${cardNames.length} cartas',
+              '${s.cards.length}/${_catalogCards.length} cartas',
               style: const TextStyle(
                 color: AppColors.green,
                 fontWeight: FontWeight.w700,
@@ -2244,21 +2268,34 @@ class _RinconHomeState extends State<RinconHome>
     );
   }
 
+  /// The first sample cards no longer come in any pack, so they only count for
+  /// whoever kept one.
+  List<int> get _catalogCards => [
+    for (final id in cardNames.keys)
+      if (id >= sampleCardCount || s.cards.containsKey(id)) id,
+  ];
+
   Widget collection() {
     if (_selectedCollection != null) {
       final ids = cardsForCollection(_selectedCollection!);
-      return CollectionAlbum(
-        key: ValueKey(_selectedCollection),
-        title: _selectedCollection == anniversaryCollectionV2Id
-            ? 'Momazos Vol. 2'
-            : 'Momazos Vol. 1',
-        teal: _selectedCollection == anniversaryCollectionV2Id,
-        cardIds: ids,
-        focusCard: _albumFocus,
-        ownedIds: s.cards.keys.toSet(),
-        onClose: () => _selectAlbum(null),
-        cardBuilder: (id, companions, active) =>
-            _collectionCard(id, companions, animate: active),
+      return Center(
+        child: ConstrainedBox(
+          // An open album keeps the proportions of its two pages.
+          constraints: const BoxConstraints(maxWidth: 650),
+          child: CollectionAlbum(
+            key: ValueKey(_selectedCollection),
+            title: _selectedCollection == anniversaryCollectionV2Id
+                ? 'Momazos Vol. 2'
+                : 'Momazos Vol. 1',
+            teal: _selectedCollection == anniversaryCollectionV2Id,
+            cardIds: ids,
+            focusCard: _albumFocus,
+            ownedIds: s.cards.keys.toSet(),
+            onClose: () => _selectAlbum(null),
+            cardBuilder: (id, companions, active) =>
+                _collectionCard(id, companions, animate: active),
+          ),
+        ),
       );
     }
     final query = _collectionQuery.trim().toLowerCase();
@@ -2268,7 +2305,8 @@ class _RinconHomeState extends State<RinconHome>
             .where((id) => (s.rarities[id] ?? CardRarity.common) == rarity)
             .length,
     };
-    final order = cardNames.keys.toList()
+    final catalog = _catalogCards;
+    final order = catalog.toList()
       ..removeWhere((i) {
         final owned = s.cards.containsKey(i);
         if (_collectionOwnedOnly && !owned) return true;
@@ -2313,7 +2351,7 @@ class _RinconHomeState extends State<RinconHome>
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(
-                    '${s.cards.length} de ${cardNames.length} recuerdos descubiertos',
+                    '${s.cards.length} de ${catalog.length} recuerdos descubiertos',
                   ),
                   _CollectionBadge(label: '+1', unlocked: s.totalCards >= 1),
                   _CollectionBadge(label: '+6', unlocked: s.totalCards >= 6),
@@ -2573,7 +2611,9 @@ class _RinconHomeState extends State<RinconHome>
                         onSelected: (_) =>
                             setState(() => _collectionRarity = null),
                       ),
-                      for (final rarity in CardRarity.values)
+                      for (final rarity in [
+                        ...CardRarity.values,
+                      ]..sort((a, b) => a.rank.compareTo(b.rank)))
                         ChoiceChip(
                           avatar: Icon(
                             Icons.auto_awesome,
@@ -3857,7 +3897,7 @@ class _PaletteSurface extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [palette.primary, palette.secondary],
+              colors: cardPrintColors(palette),
             ),
           ),
           child: child,
@@ -4660,12 +4700,7 @@ class _InspectCardDialogState extends State<_InspectCardDialog>
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [
-                _palette.accent,
-                Color.lerp(_palette.primary, Colors.black, .28)!,
-              ],
-            ),
+            gradient: LinearGradient(colors: cardPrintColors(_palette)),
             borderRadius: BorderRadius.circular(18),
             border: Border.all(color: Colors.white.withValues(alpha: .75)),
             boxShadow: const [
@@ -4721,7 +4756,7 @@ class _InspectCardDialogState extends State<_InspectCardDialog>
       decoration: BoxDecoration(
         gradient: front
             ? LinearGradient(
-                colors: [_palette.accent, _palette.primary, _palette.secondary],
+                colors: cardPrintColors(_palette),
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               )
@@ -5081,6 +5116,7 @@ class _CardRevealDialogState extends State<CardRevealDialog>
         collectionId: widget.collectionId,
         queuePosition: widget.queuePosition,
         queueCount: widget.queueCount,
+        finish: widget.finish,
       );
     }
     final bonus = total == 6 || total == 9;
@@ -5108,7 +5144,7 @@ class _CardRevealDialogState extends State<CardRevealDialog>
         type: MaterialType.transparency,
         // The scene covers the barrier, so it closes the way the barrier does.
         child: DefaultTextStyle.merge(
-          style: const TextStyle(fontVariations: cardRevealWeight),
+          style: const TextStyle(fontWeight: FontWeight.w800),
           child: GestureDetector(
             excludeFromSemantics: true,
             behavior: HitTestBehavior.opaque,
@@ -5242,13 +5278,18 @@ class _CardRevealDialogState extends State<CardRevealDialog>
                                       fontSize: 16,
                                       fontWeight: FontWeight.w900,
                                       letterSpacing: .6,
-                                      fontVariations: cardRevealWeight,
                                     ),
                                   ),
                                 ),
+                                const SizedBox(height: 8),
                                 TextButton(
+                                  // Rays and confetti pass right behind it.
                                   style: TextButton.styleFrom(
                                     minimumSize: const Size(0, 48),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 20,
+                                    ),
+                                    backgroundColor: const Color(0xb81b1033),
                                   ),
                                   onPressed: () => Navigator.pop(
                                     context,
@@ -5262,7 +5303,7 @@ class _CardRevealDialogState extends State<CardRevealDialog>
                                         : 'Ver las ${widget.queueCount}',
                                     style: const TextStyle(
                                       color: Colors.white,
-                                      fontVariations: cardRevealWeight,
+                                      fontWeight: FontWeight.w800,
                                     ),
                                   ),
                                 ),
@@ -5327,9 +5368,10 @@ class _CardRevealDialogState extends State<CardRevealDialog>
           ),
           Positioned(
             left: 98,
-            right: -20,
+            right: -6,
             top: 0,
-            height: perch - 8,
+            // Ends above the seal on the corner of the card.
+            height: perch - 16,
             child: FadeTransition(
               opacity: CurvedAnimation(
                 parent: _entrance,

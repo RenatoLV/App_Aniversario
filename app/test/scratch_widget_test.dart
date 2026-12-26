@@ -16,6 +16,7 @@ import 'package:nuestro_rincon/lucky_palace/scratch/scratch_models.dart';
 import 'package:nuestro_rincon/lucky_palace/data/local_lucky_repository.dart';
 import 'package:nuestro_rincon/lucky_palace/lucky_palace_screen.dart';
 import 'lucky_repository_test.dart' show FixedStops;
+import 'app_fonts.dart';
 
 const scratchCapture = String.fromEnvironment('SCRATCH_CAPTURE');
 const boundary = ValueKey('scratch-capture');
@@ -76,11 +77,7 @@ Widget app(ScratchLocalRepository repo, double scale, {bool reduced = false}) =>
     );
 void main() {
   setUpAll(() async {
-    for (final family in ['Fredoka', 'Nunito']) {
-      await (FontLoader(
-        family,
-      )..addFont(rootBundle.load('assets/fonts/$family.ttf'))).load();
-    }
+    await loadAppFonts();
     await (FontLoader(
       'MaterialIcons',
     )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();

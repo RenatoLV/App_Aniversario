@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nuestro_rincon/christmas_season.dart';
 import 'package:nuestro_rincon/app_theme.dart';
 import 'package:nuestro_rincon/cat_care_screen.dart';
 import 'package:nuestro_rincon/cat_character.dart';
@@ -12,6 +13,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'menu_test_profiles.dart';
 
 void main() {
+  setUp(() => christmasClock = () => DateTime(2026, 12, 6));
+  tearDown(() => christmasClock = DateTime.now);
   test('Old saves keep the original house and new choices survive', () async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();

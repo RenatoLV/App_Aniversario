@@ -9,8 +9,8 @@ import 'pack_styles.dart';
 List<Color> packColors(int volume, {bool celestial = false}) => celestial
     ? const [Color(0xff88ebda), Color(0xff405995), Color(0xff272448)]
     : volume == 1
-    ? const [Color(0xff30c5b0), Color(0xff185d84), Color(0xff203563)]
-    : const [Color(0xffea78ae), Color(0xff8852bb), Color(0xff382c73)];
+    ? const [Color(0xff14776a), Color(0xff185d84), Color(0xff203563)]
+    : const [Color(0xffb8457c), Color(0xff8347b5), Color(0xff382c73)];
 
 /// The printed face stays in 2D: perspective transforms can break glyphs on web.
 class PackOpeningStage extends StatelessWidget {

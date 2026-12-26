@@ -11,6 +11,7 @@ import 'package:nuestro_rincon/marus_zombies/mz_screen.dart';
 import 'package:nuestro_rincon/marus_zombies/mz_almanac.dart';
 import 'package:nuestro_rincon/marus_zombies/mz_catalog.dart';
 import 'package:nuestro_rincon/marus_zombies/mz_progress.dart';
+import '../app_fonts.dart';
 
 void main() {
   test('unlock requirements preserve the exact campaign boundaries', () {
@@ -252,16 +253,7 @@ void main() {
     );
   }
   setUpAll(() async {
-    for (final name in ['Nunito', 'Fredoka']) {
-      await (FontLoader(name)..addFont(
-            Future.value(
-              ByteData.sublistView(
-                File('assets/fonts/$name.ttf').readAsBytesSync(),
-              ),
-            ),
-          ))
-          .load();
-    }
+    await loadAppFonts();
     if (!const bool.fromEnvironment('RENDER_MZ')) return;
     await (FontLoader('Roboto')..addFont(
           Future.value(

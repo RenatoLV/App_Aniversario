@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nuestro_rincon/marus_zombies/mz_catalog.dart';
 import 'package:nuestro_rincon/marus_zombies/mz_models.dart';
@@ -12,20 +11,14 @@ import 'package:nuestro_rincon/marus_zombies/mz_simulation.dart';
 import 'package:nuestro_rincon/marus_zombies/mz_visual_feedback.dart';
 import 'package:nuestro_rincon/marus_zombies/mz_character_art.dart';
 import 'package:nuestro_rincon/marus_zombies/mz_painter.dart';
+import '../app_fonts.dart';
 
 const _kinds = [MzEnemy.bucket, MzEnemy.mummy, MzEnemy.pianist, MzEnemy.mecha];
 
 void main() {
   setUpAll(() async {
     if (!const bool.fromEnvironment('RENDER_MZ')) return;
-    await (FontLoader('Nunito')..addFont(
-          Future.value(
-            ByteData.sublistView(
-              File('assets/fonts/Nunito.ttf').readAsBytesSync(),
-            ),
-          ),
-        ))
-        .load();
+    await loadAppFonts();
   });
   testWidgets('four invaders render from real movement, attacks and recovery', (
     tester,

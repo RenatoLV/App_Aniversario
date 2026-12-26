@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'christmas_season.dart';
 import 'house_day_cycle.dart';
 import 'patio_weather.dart';
 
@@ -668,7 +669,7 @@ class PatioBackdrop extends CustomPainter {
           ..strokeWidth = 5,
       );
     }
-    if (!field) {
+    if (!field && isChristmasSeason) {
       // Evergreen Christmas pine garland with colorful twinkling bulbs and a fence wreath.
       final garland = Path()
         ..moveTo(22, 168)
@@ -829,6 +830,7 @@ class PatioBackdrop extends CustomPainter {
           );
         }
       }
+      if (isChristmasSeason) {
       // Cute cat-eared snowman ("Michi de nieve") on the left lawn.
       const snowBase = Offset(66, 268);
       final snowColor = light.tint(
@@ -946,6 +948,7 @@ class PatioBackdrop extends CustomPainter {
           Paint()..color = col.withValues(alpha: .35 * glow),
         );
         c.drawCircle(pos, 1.8, Paint()..color = col);
+      }
       }
     }
 

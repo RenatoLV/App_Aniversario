@@ -57,6 +57,29 @@ class _ProgressReviewDialogState extends State<_ProgressReviewDialog> {
     if (mounted) Navigator.pop(context, choice);
   }
 
+  Future<void> _confirmLocal() async {
+    final keep = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('¿Usar el guardado de este dispositivo?'),
+        content: const Text(
+          'Pasará a ser el guardado de tu cuenta. Conservaremos una copia del anterior.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Volver'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Usar este guardado'),
+          ),
+        ],
+      ),
+    );
+    if (keep == true && mounted) await _choose(ProgressChoice.keepLocal);
+  }
+
   @override
   Widget build(BuildContext context) {
     final review = widget.review;
@@ -220,6 +243,7 @@ class _ProgressReviewDialogState extends State<_ProgressReviewDialog> {
                     style: TextStyle(color: _ink),
                   ),
                   const SizedBox(height: 12),
+                  // The filled button always keeps the most advanced save.
                   FilledButton.icon(
                     style: FilledButton.styleFrom(
                       backgroundColor: _green,
@@ -227,15 +251,25 @@ class _ProgressReviewDialogState extends State<_ProgressReviewDialog> {
                     ),
                     onPressed: _busy
                         ? null
+                        : localAhead
+                        ? _confirmLocal
                         : () => _choose(ProgressChoice.recover),
                     icon: _busy
                         ? const SizedBox.square(
                             dimension: 18,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : const Icon(Icons.cloud_download_outlined),
+                        : Icon(
+                            localAhead
+                                ? Icons.cloud_upload_outlined
+                                : Icons.cloud_download_outlined,
+                          ),
                     label: Text(
-                      _busy ? 'Guardando y verificando…' : 'Recuperar guardado',
+                      _busy
+                          ? 'Guardando y verificando…'
+                          : localAhead
+                          ? 'Conservar este avance'
+                          : 'Recuperar guardado',
                       textAlign: TextAlign.center,
                     ),
                   ),
@@ -253,35 +287,15 @@ class _ProgressReviewDialogState extends State<_ProgressReviewDialog> {
                     ),
                     onPressed: _busy
                         ? null
-                        : () async {
-                            final keep = await showDialog<bool>(
-                              context: context,
-                              builder: (context) => AlertDialog(
-                                title: const Text(
-                                  '¿Usar el guardado de este dispositivo?',
-                                ),
-                                content: const Text(
-                                  'Pasará a ser el guardado de tu cuenta. Conservaremos una copia del anterior.',
-                                ),
-                                actions: [
-                                  TextButton(
-                                    onPressed: () =>
-                                        Navigator.pop(context, false),
-                                    child: const Text('Volver'),
-                                  ),
-                                  FilledButton(
-                                    onPressed: () =>
-                                        Navigator.pop(context, true),
-                                    child: const Text('Usar este guardado'),
-                                  ),
-                                ],
-                              ),
-                            );
-                            if (keep == true && context.mounted) {
-                              await _choose(ProgressChoice.keepLocal);
-                            }
-                          },
-                    child: const Text('Usar esta copia en mi cuenta'),
+                        : localAhead
+                        ? () => _choose(ProgressChoice.recover)
+                        : _confirmLocal,
+                    child: Text(
+                      localAhead
+                          ? 'Recuperar el guardado de la cuenta'
+                          : 'Usar esta copia en mi cuenta',
+                      textAlign: TextAlign.center,
+                    ),
                   ),
                   if (_error != null)
                     Semantics(

@@ -9,14 +9,18 @@ La sala de Inicio y los cuartos de cuidado son la misma casa: comparten decoraci
 | `lib/house_decor.dart` | Qué se puede cambiar en cada cuarto (`roomSlots`) y los valores por defecto (`RoomDecor`) |
 | `lib/house_decor_art.dart` | Dibujo de alfombras, asientos, rincones y pared. Escena y miniaturas usan el mismo dibujo |
 | `lib/house_decor_tray.dart` | Panel inferior y botones sobre la escena |
+| `lib/sleeping_cat_notice.dart` | Aviso y botón «Despertar a Maru/Lady» cuando la luz del dormitorio está apagada |
+| `lib/christmas_season.dart` | `isChristmasSeason`: limita guirnaldas y nieve navideña a diciembre |
 | `lib/patio_art.dart` | Puerta al patio (`PatioDoorPainter`) |
 
-## Decorar
+## Decorar y cuidado
 
 - Se entra con la brocha de Inicio o con «Decorar» dentro de cualquier cuarto. Cada cambio se ve y se guarda al instante.
+- El botón «Cuidar» abre Comida, o Baño si la limpieza es más urgente. Si un gato duerme con la luz apagada, aparece `SleepingCatNotice` para despertarlo (entrar al Patio ya no enciende las luces en silencio).
+- En el ropero, la pestaña «Cara» agrupa lentes y accesorios faciales (conservando `ClothingSlot.eyes` por compatibilidad de guardado y Bomber). «Comprar y aplicar» muestra total y pide confirmación; cualquier error se muestra junto al botón.
 - Se elige desde el panel o tocando el objeto en la escena.
 - La puerta no se puede quitar: es la entrada al patio. Sí toma el color de la sala.
-- El dormitorio es de cada gato. Los demás cuartos son compartidos.
+- El dormitorio es de cada gato. Los demás cuartos son compartidos. Quien eligió el arbolito de Navidad lo conserva todo el año; sin decoración guardada, fuera de diciembre aparece una planta.
 
 ## Guardado
 
@@ -30,4 +34,4 @@ La sala de Inicio y los cuartos de cuidado son la misma casa: comparten decoraci
 
 ## Toques
 
-No envuelvas la sala con `onDoubleTap`: retrasa 300 ms todos los botones que contiene. El doble toque se detecta con un `Listener`, que no compite por el gesto.
+No envuelvas la sala con `onDoubleTap`: retrasa 300 ms todos los botones que contiene. El doble toque se detecta con un `Listener` que ignora toques sobre los gatos, la ventana y el encabezado para no interrumpir caricias ni cambios de paisaje.

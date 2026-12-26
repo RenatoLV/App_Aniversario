@@ -19,6 +19,7 @@ import 'package:nuestro_rincon/lucky_palace/scratch/scratch_engine.dart';
 import 'package:nuestro_rincon/lucky_palace/scratch/scratch_local_repository.dart';
 import 'package:nuestro_rincon/lucky_palace/scratch/scratch_mask.dart';
 import 'lucky_repository_test.dart' show FixedStops;
+import 'app_fonts.dart';
 
 Future<void> playTickets(LuckyDatabase storage, int count) async {
   final scratch = ScratchLocalRepository(
@@ -366,14 +367,7 @@ void main() {
       addTearDown(t.view.resetPhysicalSize);
       addTearDown(t.view.resetDevicePixelRatio);
       if (Platform.environment['CAPTURE_CASINO_PRIZES'] == '1') {
-        for (final family in ['Fredoka', 'Nunito']) {
-          await (FontLoader(
-            family,
-          )..addFont(rootBundle.load('assets/fonts/$family.ttf'))).load();
-        }
-        await (FontLoader(
-          'Roboto',
-        )..addFont(rootBundle.load('assets/fonts/Nunito.ttf'))).load();
+        await loadAppFonts(alias: 'Roboto');
         await (FontLoader(
           'MaterialIcons',
         )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();

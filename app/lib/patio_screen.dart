@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'cat_character.dart';
 import 'football_screen.dart';
@@ -7,6 +8,7 @@ import 'house_day_cycle.dart';
 import 'patio_art.dart';
 import 'patio_weather.dart';
 import 'patio_weather_bar.dart';
+import 'sleeping_cat_notice.dart';
 import 'store.dart';
 import 'marus_zombies/mz_screen.dart';
 import 'uncanny_golf/ucg_screen.dart';
@@ -59,18 +61,6 @@ class _PatioScreenState extends State<PatioScreen>
       vsync: this,
       duration: const Duration(seconds: 160),
     );
-    unawaited(_wakeCats());
-  }
-
-  Future<void> _wakeCats() async {
-    for (final cat in CatKind.values) {
-      if (widget.store.catCare.resting(cat)) {
-        await widget.store.catCare.decorateBedroom(
-          cat,
-          widget.store.catCare.bedroom(cat).copyWith(lamp: true),
-        );
-      }
-    }
   }
 
   @override
@@ -85,57 +75,67 @@ class _PatioScreenState extends State<PatioScreen>
     }
   }
 
-  Future<void> _football() async {
+  /// Leaves the same trail as a game opened from the menu: it can be resumed
+  /// there and its progress goes to the account on the way back.
+  Future<void> _play(
+    String id,
+    String title,
+    String route,
+    WidgetBuilder screen,
+  ) async {
     if (_opening) return;
     _opening = true;
-    setState(() => _lastActivity = 'Fútbol de patitas');
+    final cloud = widget.store.cloud;
+    final restore = cloud.allowRestore;
+    cloud.allowRestore = false;
+    setState(() => _lastActivity = title);
     try {
+      // The browser cannot run the golf, so it is nothing to go back to.
+      if (!kIsWeb || id != 'uncanny-cat-golf') {
+        try {
+          await widget.store.prefs.setString('home.lastGame', id);
+        } catch (_) {
+          // A full browser storage must not keep the game from opening.
+        }
+      }
+      if (!mounted) return;
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          settings: const RouteSettings(name: '/goal'),
-          builder: (_) => FootballScreen(
-            store: widget.store,
-            weather: weather,
-            clock: widget.clock,
-          ),
+          settings: RouteSettings(name: route),
+          builder: screen,
         ),
       );
     } finally {
       _opening = false;
+      cloud.allowRestore = restore;
+      await cloud.sync();
     }
   }
 
-  Future<void> _marusZombies() async {
-    if (_opening) return;
-    _opening = true;
-    setState(() => _lastActivity = 'Marus vs Zombies');
-    try {
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          settings: const RouteSettings(name: '/marus-zombies'),
-          builder: (_) => MarusZombiesScreen(store: widget.store),
-        ),
-      );
-    } finally {
-      _opening = false;
-    }
-  }
+  Future<void> _football() => _play(
+    'football',
+    'Fútbol de patitas',
+    '/goal',
+    (_) => FootballScreen(
+      store: widget.store,
+      weather: weather,
+      clock: widget.clock,
+    ),
+  );
 
-  Future<void> _uncannyGolf() async {
-    if (_opening) return;
-    _opening = true;
-    setState(() => _lastActivity = 'Uncanny Cat Golf');
-    try {
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          settings: const RouteSettings(name: '/uncanny-golf'),
-          builder: (_) => UncannyGolfScreen(store: widget.store),
-        ),
-      );
-    } finally {
-      _opening = false;
-    }
-  }
+  Future<void> _marusZombies() => _play(
+    'marus-zombies',
+    'Marus vs Zombies',
+    '/marus-zombies',
+    (_) => MarusZombiesScreen(store: widget.store),
+  );
+
+  Future<void> _uncannyGolf() => _play(
+    'uncanny-cat-golf',
+    'Uncanny Cat Golf',
+    '/uncanny-golf',
+    (_) => UncannyGolfScreen(store: widget.store),
+  );
 
   @override
   void dispose() {
@@ -174,10 +174,27 @@ class _PatioScreenState extends State<PatioScreen>
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
             children: [
               PatioWeatherBar(weather: weather, light: light),
+              AnimatedBuilder(
+                animation: widget.store.catCare,
+                builder: (context, _) => Column(
+                  children: [
+                    for (final cat in CatKind.values)
+                      if (widget.store.catCare.resting(cat))
+                        SleepingCatNotice(cat: cat, care: widget.store.catCare),
+                  ],
+                ),
+              ),
               LayoutBuilder(
                 builder: (context, bounds) {
                   final width = bounds.maxWidth,
-                      height = (width * 1.04).clamp(330.0, 430.0);
+                          // Larger text stacks the buttons: the cats keep their lawn.
+                          height =
+                          (width * 1.04).clamp(330.0, 430.0) +
+                          (MediaQuery.textScalerOf(context).scale(1) - 1).clamp(
+                                0.0,
+                                1.0,
+                              ) *
+                              130;
                   final catSize = math.min(156.0, width * .42);
                   return ClipRRect(
                     borderRadius: BorderRadius.circular(28),
@@ -208,105 +225,127 @@ class _PatioScreenState extends State<PatioScreen>
                             left: 14,
                             right: 14,
                             top: 14,
-                            child: Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              alignment: WrapAlignment.spaceBetween,
-                              crossAxisAlignment: WrapCrossAlignment.center,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 7,
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    minHeight: height * .26 - 14,
                                   ),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: .88),
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                  child: Text(
-                                    _lastActivity ?? 'Un ratito al aire libre',
-                                    style: const TextStyle(
-                                      color: Color(0xff31594c),
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                                PopupMenuButton<_PatioPreview>(
-                                  key: const ValueKey('patio-atmosphere-menu'),
-                                  tooltip: 'Probar ambiente del patio',
-                                  initialValue: _preview,
-                                  onSelected: (next) =>
-                                      setState(() => _preview = next),
-                                  itemBuilder: (_) => [
-                                    for (final mode in _PatioPreview.values)
-                                      PopupMenuItem(
-                                        value: mode,
-                                        child: Text(mode.label),
-                                      ),
-                                  ],
-                                  child: Container(
-                                    constraints: const BoxConstraints(
-                                      minHeight: 48,
-                                    ),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 8,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white.withValues(alpha: .88),
-                                      borderRadius: BorderRadius.circular(20),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          _preview.icon,
-                                          size: 16,
-                                          color: const Color(0xff31594c),
+                                  child: Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    alignment: WrapAlignment.spaceBetween,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 7,
                                         ),
-                                        const SizedBox(width: 5),
-                                        Text(
-                                          _preview == _PatioPreview.real
-                                              ? 'Ambiente'
-                                              : _preview.label,
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w800,
-                                            color: Color(0xff31594c),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white.withValues(
+                                            alpha: .88,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            20,
                                           ),
                                         ),
-                                      ],
-                                    ),
+                                        child: Text(
+                                          _lastActivity ??
+                                              'Un ratito al aire libre',
+                                          style: const TextStyle(
+                                            color: Color(0xff31594c),
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                      PopupMenuButton<_PatioPreview>(
+                                        key: const ValueKey(
+                                          'patio-atmosphere-menu',
+                                        ),
+                                        tooltip: 'Probar ambiente del patio',
+                                        initialValue: _preview,
+                                        onSelected: (next) =>
+                                            setState(() => _preview = next),
+                                        itemBuilder: (_) => [
+                                          for (final mode
+                                              in _PatioPreview.values)
+                                            PopupMenuItem(
+                                              value: mode,
+                                              child: Text(mode.label),
+                                            ),
+                                        ],
+                                        child: Container(
+                                          constraints: const BoxConstraints(
+                                            minHeight: 48,
+                                          ),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 8,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: Colors.white.withValues(
+                                              alpha: .88,
+                                            ),
+                                            borderRadius: BorderRadius.circular(
+                                              20,
+                                            ),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                _preview.icon,
+                                                size: 16,
+                                                color: const Color(0xff31594c),
+                                              ),
+                                              const SizedBox(width: 5),
+                                              Flexible(
+                                                child: Text(
+                                                  _preview == _PatioPreview.real
+                                                      ? 'Ambiente'
+                                                      : _preview.label,
+                                                  style: const TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: Color(0xff31594c),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                              ],
-                            ),
-                          ),
-                          Positioned(
-                            left: 8,
-                            right: 8,
-                            top: height * .26,
-                            child: Wrap(
-                              alignment: WrapAlignment.spaceEvenly,
-                              spacing: 3,
-                              children: [
-                                _place(
-                                  'Fútbol de patitas',
-                                  'Fútbol',
-                                  Icons.sports_soccer,
-                                  _football,
-                                ),
-                                _place(
-                                  'Marus vs Zombies',
-                                  'Jardín',
-                                  Icons.local_florist,
-                                  _marusZombies,
-                                ),
-                                _place(
-                                  'Uncanny Cat Golf',
-                                  'Golf',
-                                  Icons.sports_golf,
-                                  _uncannyGolf,
+                                Wrap(
+                                  alignment: WrapAlignment.spaceEvenly,
+                                  spacing: 3,
+                                  children: [
+                                    _place(
+                                      'Fútbol de patitas',
+                                      'Fútbol',
+                                      Icons.sports_soccer,
+                                      _football,
+                                    ),
+                                    _place(
+                                      'Marus vs Zombies',
+                                      'Jardín',
+                                      Icons.local_florist,
+                                      _marusZombies,
+                                    ),
+                                    _place(
+                                      kIsWeb
+                                          ? 'Uncanny Cat Golf · solo en Android'
+                                          : 'Uncanny Cat Golf',
+                                      'Golf',
+                                      Icons.sports_golf,
+                                      _uncannyGolf,
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),
@@ -319,7 +358,8 @@ class _PatioScreenState extends State<PatioScreen>
                               bottom: cat == CatKind.maru ? 22 : 52,
                               child: TweenAnimationBuilder<double>(
                                 tween: Tween(begin: 0, end: 1),
-                                duration: MediaQuery.disableAnimationsOf(context)
+                                duration:
+                                    MediaQuery.disableAnimationsOf(context)
                                     ? Duration.zero
                                     : const Duration(milliseconds: 1100),
                                 curve: Curves.easeOutCubic,
@@ -332,17 +372,25 @@ class _PatioScreenState extends State<PatioScreen>
                                       ),
                                       child: Opacity(opacity: t, child: child),
                                     ),
-                                child: CatActor(
-                                  cat: cat,
-                                  size: catSize,
-                                  showLabel: false,
-                                  active: !MediaQuery.disableAnimationsOf(
-                                    context,
+                                child: AnimatedBuilder(
+                                  animation: widget.store.catCare,
+                                  // A sleeping cat stays in its bedroom.
+                                  builder: (context, awake) =>
+                                      widget.store.catCare.resting(cat)
+                                      ? const SizedBox.shrink()
+                                      : awake!,
+                                  child: CatActor(
+                                    cat: cat,
+                                    size: catSize,
+                                    showLabel: false,
+                                    active: !MediaQuery.disableAnimationsOf(
+                                      context,
+                                    ),
+                                    sleeping: false,
+                                    movable: true,
+                                    outfit: widget.store.catCare.outfit(cat),
+                                    onPet: () => widget.store.catCare.pet(cat),
                                   ),
-                                  sleeping: false,
-                                  movable: true,
-                                  outfit: widget.store.catCare.outfit(cat),
-                                  onPet: () => widget.store.catCare.pet(cat),
                                 ),
                               ),
                             ),
@@ -352,147 +400,149 @@ class _PatioScreenState extends State<PatioScreen>
                   );
                 },
               ),
-            const SizedBox(height: 20),
-            const Text(
-              'A jugar en el pasto',
-              style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 10),
-            Card(
-              color: const Color(0xffe7f1de),
-              child: InkWell(
-                key: const ValueKey('patio-football'),
-                borderRadius: BorderRadius.circular(16),
-                onTap: _football,
-                child: const Padding(
-                  padding: EdgeInsets.all(18),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.sports_soccer_rounded,
-                        size: 48,
-                        color: Color(0xff45684f),
-                      ),
-                      SizedBox(width: 15),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Fútbol de patitas',
-                              style: TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            SizedBox(height: 5),
-                            Text(
-                              'Desliza el balón y supera a Maru o Lady.\nCada gol: +40 monedas.',
-                              style: TextStyle(fontSize: 12),
-                            ),
-                          ],
+              const SizedBox(height: 20),
+              const Text(
+                'A jugar en el pasto',
+                style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 10),
+              Card(
+                color: const Color(0xffe7f1de),
+                child: InkWell(
+                  key: const ValueKey('patio-football'),
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: _football,
+                  child: const Padding(
+                    padding: EdgeInsets.all(18),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.sports_soccer_rounded,
+                          size: 48,
+                          color: Color(0xff45684f),
                         ),
-                      ),
-                      Icon(Icons.chevron_right_rounded),
-                    ],
+                        SizedBox(width: 15),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Fútbol de patitas',
+                                style: TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              SizedBox(height: 5),
+                              Text(
+                                'Desliza el balón y supera a Maru o Lady.\nCada gol: +40 monedas.',
+                                style: TextStyle(fontSize: 12),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(Icons.chevron_right_rounded),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(height: 12),
-            Card(
-              color: const Color(0xffe7edcb),
-              child: InkWell(
-                key: const ValueKey('patio-marus-zombies'),
-                borderRadius: BorderRadius.circular(16),
-                onTap: _marusZombies,
-                child: const Padding(
-                  padding: EdgeInsets.all(18),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.shield_moon_outlined,
-                        size: 48,
-                        color: Color(0xff45684f),
-                      ),
-                      SizedBox(width: 15),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Marus vs Zombies',
-                              style: TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            SizedBox(height: 5),
-                            Text(
-                              'Gatos defensores, ovillos y Roombas.\nProtege el jardín en seis mundos.',
-                              style: TextStyle(fontSize: 12),
-                            ),
-                          ],
+              const SizedBox(height: 12),
+              Card(
+                color: const Color(0xffe7edcb),
+                child: InkWell(
+                  key: const ValueKey('patio-marus-zombies'),
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: _marusZombies,
+                  child: const Padding(
+                    padding: EdgeInsets.all(18),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.shield_moon_outlined,
+                          size: 48,
+                          color: Color(0xff45684f),
                         ),
-                      ),
-                      Icon(Icons.chevron_right_rounded),
-                    ],
+                        SizedBox(width: 15),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Marus vs Zombies',
+                                style: TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              SizedBox(height: 5),
+                              Text(
+                                'Gatos defensores, ovillos y Roombas.\nProtege el jardín en seis mundos.',
+                                style: TextStyle(fontSize: 12),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(Icons.chevron_right_rounded),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(height: 12),
-            Card(
-              color: const Color(0xffdff4ec),
-              child: InkWell(
-                key: const ValueKey('patio-uncanny-golf'),
-                borderRadius: BorderRadius.circular(16),
-                onTap: _uncannyGolf,
-                child: const Padding(
-                  padding: EdgeInsets.all(18),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.sports_golf_rounded,
-                        size: 48,
-                        color: Color(0xff2e7b68),
-                      ),
-                      SizedBox(width: 15),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Uncanny Cat Golf',
-                              style: TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            SizedBox(height: 5),
-                            Text(
-                              'El juego original de Uncanny Cat Golf.\nPantalla horizontal y controles transparentes.',
-                              style: TextStyle(fontSize: 12),
-                            ),
-                          ],
+              const SizedBox(height: 12),
+              Card(
+                color: const Color(0xffdff4ec),
+                child: InkWell(
+                  key: const ValueKey('patio-uncanny-golf'),
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: _uncannyGolf,
+                  child: const Padding(
+                    padding: EdgeInsets.all(18),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.sports_golf_rounded,
+                          size: 48,
+                          color: Color(0xff2e7b68),
                         ),
-                      ),
-                      Icon(Icons.chevron_right_rounded),
-                    ],
+                        SizedBox(width: 15),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Uncanny Cat Golf',
+                                style: TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              SizedBox(height: 5),
+                              Text(
+                                kIsWeb
+                                    ? 'Solo en la app de Android: el navegador no puede abrirlo.'
+                                    : 'El juego original de Uncanny Cat Golf.\nPantalla horizontal y controles transparentes.',
+                                style: TextStyle(fontSize: 12),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(Icons.chevron_right_rounded),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              'Datos del clima: Open-Meteo',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: Color(0xff495c52)),
-            ),
-          ],
+              const SizedBox(height: 12),
+              const Text(
+                'Datos del clima: Open-Meteo',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: Color(0xff495c52)),
+              ),
+            ],
+          ),
         ),
-      ),
-    );
+      );
     },
   );
 }

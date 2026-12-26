@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'christmas_season.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'cat_character.dart';
@@ -500,6 +501,7 @@ class FootballPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeJoin = StrokeJoin.round,
     );
+    if (isChristmasSeason) {
     // Christmas pine garland and twinkling lights draped across the goalpost crossbar.
     const garlandPts = 11;
     const festiveBulbs = [
@@ -534,6 +536,7 @@ class FootballPainter extends CustomPainter {
         2.0,
         Paint()..color = const Color(0xfff7cf63),
       );
+    }
     }
     c.drawOval(
       Rect.fromCenter(center: Offset(game.keeperX, 230), width: 72, height: 13),

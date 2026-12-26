@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'app_theme.dart';
 import 'audio_settings_panel.dart';
 import 'care_space_art.dart';
 import 'cat_character.dart';
@@ -18,11 +19,12 @@ enum WardrobeCategory {
   body;
 
   String get label => switch (this) {
-    WardrobeCategory.allClothes => 'Ropa',
+    WardrobeCategory.allClothes => 'Todo',
     WardrobeCategory.accessories => 'Accesorios',
     WardrobeCategory.neck => 'Collares',
     WardrobeCategory.head => 'Gorros',
-    WardrobeCategory.eyes => 'Lentes',
+    // Glasses and the Santa beard share this place on the cat.
+    WardrobeCategory.eyes => 'Cara',
     WardrobeCategory.body => 'Poleras',
   };
 
@@ -31,7 +33,7 @@ enum WardrobeCategory {
     WardrobeCategory.accessories => Icons.auto_awesome_rounded,
     WardrobeCategory.neck => Icons.pets_rounded,
     WardrobeCategory.head => Icons.style_rounded,
-    WardrobeCategory.eyes => Icons.visibility_rounded,
+    WardrobeCategory.eyes => Icons.face_rounded,
     WardrobeCategory.body => Icons.dry_cleaning_rounded,
   };
 
@@ -60,6 +62,7 @@ class WardrobeStudio extends StatelessWidget {
   final Animation<double> dressAnimation;
   final CatOutfit? previousOutfit;
   final String statusMessage;
+  final bool statusIsError;
   final DateTime Function()? clock;
   final GlobalKey stageKey;
   final VoidCallback onBackToHouse;
@@ -71,6 +74,9 @@ class WardrobeStudio extends StatelessWidget {
   final ValueChanged<CatClothing> onBuyItem;
   final VoidCallback onClearTrial;
   final VoidCallback onApply;
+
+  /// Coins that applying will spend on clothes still being tried on.
+  final int applyCost;
   final VoidCallback onReset;
   final VoidCallback onUndress;
   final VoidCallback onPetCat;
@@ -93,6 +99,7 @@ class WardrobeStudio extends StatelessWidget {
     required this.dressAnimation,
     required this.previousOutfit,
     required this.statusMessage,
+    this.statusIsError = false,
     required this.stageKey,
     this.clock,
     required this.onBackToHouse,
@@ -104,6 +111,7 @@ class WardrobeStudio extends StatelessWidget {
     required this.onBuyItem,
     required this.onClearTrial,
     required this.onApply,
+    this.applyCost = 0,
     required this.onReset,
     required this.onUndress,
     required this.onPetCat,
@@ -172,6 +180,7 @@ class WardrobeStudio extends StatelessWidget {
                   selectedItem != null &&
                   _care.outfit(cat).at(selectedItem!.slot) == selectedItem!.id,
               statusMessage: statusMessage,
+              statusIsError: statusIsError,
               reduced: reduced,
               onBuyItem: onBuyItem,
               onClearTrial: onClearTrial,
@@ -295,7 +304,12 @@ class WardrobeStudio extends StatelessWidget {
                                                   .outfit(cat)
                                                   .at(selectedItem!.slot) ==
                                               selectedItem!.id,
-                                      statusMessage: statusMessage,
+                                      // With a garment on the card, the message
+                                      // goes next to «Aplicar»: this side is full.
+                                      statusMessage: selectedItem == null
+                                          ? statusMessage
+                                          : '',
+                                      statusIsError: statusIsError,
                                       reduced: reduced,
                                       onBuyItem: onBuyItem,
                                       onClearTrial: onClearTrial,
@@ -329,11 +343,23 @@ class WardrobeStudio extends StatelessWidget {
                                       ),
                                     ),
                                     const SizedBox(height: 12),
+                                    if (selectedItem != null &&
+                                        statusMessage.isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(
+                                          bottom: 8,
+                                        ),
+                                        child: _StatusLine(
+                                          statusMessage,
+                                          isError: statusIsError,
+                                        ),
+                                      ),
                                     _StudioActionBar(
                                       hasLiveTrial: hasLiveTrial,
                                       hasPendingChanges: hasPendingChanges,
                                       onReset: onReset,
                                       onApply: onApply,
+                                      applyCost: applyCost,
                                       onClearTrial: onClearTrial,
                                     ),
                                   ],
@@ -1177,10 +1203,14 @@ class WardrobeMobileDock extends StatelessWidget {
   final bool hasLiveTrial;
   final bool hasPendingChanges;
   final String statusMessage;
+  final bool statusIsError;
   final ValueChanged<CatClothing> onBuyItem;
   final VoidCallback onClearTrial;
   final VoidCallback onReset;
   final VoidCallback onApply;
+
+  /// Coins that applying will spend on clothes still being tried on.
+  final int applyCost;
 
   const WardrobeMobileDock({
     super.key,
@@ -1191,10 +1221,12 @@ class WardrobeMobileDock extends StatelessWidget {
     required this.hasLiveTrial,
     required this.hasPendingChanges,
     required this.statusMessage,
+    this.statusIsError = false,
     required this.onBuyItem,
     required this.onClearTrial,
     required this.onReset,
     required this.onApply,
+    this.applyCost = 0,
   });
 
   @override
@@ -1239,18 +1271,24 @@ class WardrobeMobileDock extends StatelessWidget {
               isPreviewing: isPreviewing,
               isEquipped: isEquipped,
               statusMessage: statusMessage,
+              statusIsError: statusIsError,
               reduced: reduced,
               compact: false,
               onBuyItem: onBuyItem,
               onClearTrial: onClearTrial,
             ),
             const SizedBox(height: 8),
-          ],
+          ] else if (statusIsError)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: _StatusLine(statusMessage, isError: true),
+            ),
           _StudioActionBar(
             hasLiveTrial: hasLiveTrial,
             hasPendingChanges: hasPendingChanges,
             onReset: onReset,
             onApply: onApply,
+            applyCost: applyCost,
             onClearTrial: onClearTrial,
           ),
         ],
@@ -1267,6 +1305,7 @@ class _SelectedItemCard extends StatelessWidget {
   final bool isPreviewing;
   final bool isEquipped;
   final String statusMessage;
+  final bool statusIsError;
   final bool reduced;
   final bool compact;
   final ValueChanged<CatClothing> onBuyItem;
@@ -1280,6 +1319,7 @@ class _SelectedItemCard extends StatelessWidget {
     required this.isPreviewing,
     required this.isEquipped,
     required this.statusMessage,
+    this.statusIsError = false,
     required this.reduced,
     this.compact = false,
     required this.onBuyItem,
@@ -1455,6 +1495,10 @@ class _SelectedItemCard extends StatelessWidget {
             ),
           ],
         ),
+        if (statusMessage.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          _StatusLine(statusMessage, isError: statusIsError),
+        ],
         if (!owned || isPreviewing) ...[
           const SizedBox(height: 10),
           Wrap(
@@ -1497,7 +1541,7 @@ class _SelectedItemCard extends StatelessWidget {
                 FilledButton(
                   key: const ValueKey('wardrobe-buy-selected'),
                   style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xff3ca694),
+                    backgroundColor: AppColors.green,
                     foregroundColor: Colors.white,
                     minimumSize: const Size(48, 48),
                   ),
@@ -1510,6 +1554,28 @@ class _SelectedItemCard extends StatelessWidget {
       ],
     );
   }
+}
+
+/// What just happened in the fitting room, or why it could not happen.
+class _StatusLine extends StatelessWidget {
+  final String text;
+  final bool isError;
+  const _StatusLine(this.text, {required this.isError});
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: isError,
+    child: Text(
+      text,
+      key: isError ? const ValueKey('wardrobe-error') : null,
+      style: TextStyle(
+        fontSize: 12,
+        height: 1.3,
+        fontWeight: isError ? FontWeight.w800 : FontWeight.w400,
+        color: isError ? const Color(0xff9c2f3f) : const Color(0xff6b5e7c),
+      ),
+    ),
+  );
 }
 
 class _MiniTag extends StatelessWidget {
@@ -2025,6 +2091,9 @@ class _StudioActionBar extends StatelessWidget {
   final bool hasPendingChanges;
   final VoidCallback onReset;
   final VoidCallback onApply;
+
+  /// Coins that applying will spend on clothes still being tried on.
+  final int applyCost;
   final VoidCallback onClearTrial;
 
   const _StudioActionBar({
@@ -2032,60 +2101,78 @@ class _StudioActionBar extends StatelessWidget {
     required this.hasPendingChanges,
     required this.onReset,
     required this.onApply,
+    this.applyCost = 0,
     required this.onClearTrial,
   });
 
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Expanded(
-        child: OutlinedButton.icon(
-          key: const ValueKey('wardrobe-reset'),
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size(0, 48),
-            backgroundColor: Colors.white.withValues(alpha: .94),
-            foregroundColor: const Color(0xff493c57),
-            side: const BorderSide(color: Color(0xffdfd2e9), width: 1.4),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
-            ),
-          ),
-          onPressed: (hasLiveTrial || hasPendingChanges) ? onReset : null,
-          icon: const Icon(Icons.refresh_rounded, size: 19),
-          label: const FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              'Restablecer',
-              style: TextStyle(fontWeight: FontWeight.w800),
-            ),
-          ),
+  Widget build(BuildContext context) {
+    final buying = applyCost > 0;
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(24),
+    );
+    final reset = OutlinedButton.icon(
+      key: const ValueKey('wardrobe-reset'),
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(0, 48),
+        backgroundColor: Colors.white.withValues(alpha: .94),
+        foregroundColor: const Color(0xff493c57),
+        side: const BorderSide(color: Color(0xffdfd2e9), width: 1.4),
+        shape: shape,
+      ),
+      onPressed: (hasLiveTrial || hasPendingChanges) ? onReset : null,
+      icon: const Icon(Icons.refresh_rounded, size: 19),
+      label: const FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          'Restablecer',
+          style: TextStyle(fontWeight: FontWeight.w800),
         ),
       ),
-      const SizedBox(width: 10),
-      Expanded(
-        child: FilledButton.icon(
-          key: const ValueKey('wardrobe-apply'),
-          style: FilledButton.styleFrom(
-            minimumSize: const Size(0, 48),
-            backgroundColor: const Color(0xff49b7a2),
-            foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
-            ),
-          ),
-          onPressed: onApply,
-          icon: const Icon(Icons.check_rounded, size: 20),
-          label: const FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              'Aplicar',
-              style: TextStyle(fontWeight: FontWeight.w900),
-            ),
-          ),
-        ),
+    );
+    final apply = FilledButton.icon(
+      key: const ValueKey('wardrobe-apply'),
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(0, 48),
+        backgroundColor: AppColors.green,
+        foregroundColor: Colors.white,
+        shape: shape,
       ),
-    ],
-  );
+      onPressed: onApply,
+      icon: Icon(
+        buying ? Icons.shopping_bag_outlined : Icons.check_rounded,
+        size: 20,
+      ),
+      label: buying
+          ? Text(
+              'Comprar y aplicar ($applyCost monedas)',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            )
+          : const FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                'Aplicar',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
+    );
+    // The price needs a full line, so the buttons go one above the other.
+    if (buying) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [apply, const SizedBox(height: 8), reset],
+      );
+    }
+    return Row(
+      children: [
+        Expanded(child: reset),
+        const SizedBox(width: 10),
+        Expanded(child: apply),
+      ],
+    );
+  }
 }
 
 class _PedestalPainter extends CustomPainter {

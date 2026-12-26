@@ -13,19 +13,11 @@ import 'package:nuestro_rincon/marus_zombies/mz_simulation.dart';
 import 'package:nuestro_rincon/marus_zombies/mz_result.dart';
 import 'package:nuestro_rincon/marus_zombies/mz_catalog.dart';
 import 'package:nuestro_rincon/marus_zombies/mz_almanac.dart';
+import '../app_fonts.dart';
 
 void main() {
   setUpAll(() async {
-    for (final n in ['Nunito', 'Fredoka']) {
-      await (FontLoader(n)..addFont(
-            Future.value(
-              ByteData.sublistView(
-                File('assets/fonts/$n.ttf').readAsBytesSync(),
-              ),
-            ),
-          ))
-          .load();
-    }
+    await loadAppFonts();
     if (const bool.fromEnvironment('RENDER_MZ')) {
       for (final e in {
         'Roboto': 'roboto-regular.ttf',

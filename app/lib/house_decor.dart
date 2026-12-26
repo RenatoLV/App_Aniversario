@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'christmas_season.dart';
 
 /// Every place inside the house. The bedroom keeps one style per cat
 /// (`CatBedroom`); the other rooms are shared by both.
@@ -102,12 +103,12 @@ class RoomDecor {
 
   /// The look each room had before decorating existed.
   factory RoomDecor.defaults(HouseRoom room) => switch (room) {
-    HouseRoom.living => const RoomDecor(
+    HouseRoom.living => RoomDecor(
       wall: 'picture',
-      corner: 'tree',
+      corner: isChristmasSeason ? 'tree' : 'plant',
       rug: 'round',
     ),
-    HouseRoom.food => const RoomDecor(corner: 'tree'),
+    HouseRoom.food => RoomDecor(corner: isChristmasSeason ? 'tree' : 'plant'),
     HouseRoom.bath => const RoomDecor(rug: 'round'),
     _ => const RoomDecor(),
   };

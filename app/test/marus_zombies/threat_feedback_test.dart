@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nuestro_rincon/marus_zombies/mz_catalog.dart';
 import 'package:nuestro_rincon/marus_zombies/mz_levels.dart';
@@ -11,6 +10,7 @@ import 'package:nuestro_rincon/marus_zombies/mz_scenery.dart';
 import 'package:nuestro_rincon/marus_zombies/mz_simulation.dart';
 import 'package:nuestro_rincon/marus_zombies/mz_threat_feedback.dart';
 import 'package:nuestro_rincon/marus_zombies/mz_threat_art.dart';
+import '../app_fonts.dart';
 
 MzSimulation approaching(int id, MzEnemy kind, double lead) {
   final s = MzSimulation(MzLevel(id));
@@ -174,16 +174,7 @@ void main() {
   test(
     'capture pilot comparisons and profile added vector work',
     () async {
-      for (final family in ['Nunito', 'Fredoka']) {
-        await (FontLoader(family)..addFont(
-              Future.value(
-                ByteData.sublistView(
-                  File('assets/fonts/$family.ttf').readAsBytesSync(),
-                ),
-              ),
-            ))
-            .load();
-      }
+      await loadAppFonts();
       const size = Size(960, 540);
       final cache = MzSceneryCache();
       Directory('build/previews').createSync(recursive: true);

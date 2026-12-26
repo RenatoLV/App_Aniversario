@@ -43,15 +43,6 @@ class _MenuSwipeState extends State<MenuSwipe> {
           delta.dx.abs() > delta.dy.abs() * 2 &&
           ModalRoute.of(context)?.isCurrent == true) {
         widget.onStep(delta.dx < 0 ? 1 : -1);
-        return;
-      }
-      if (seconds > 0 &&
-          seconds < .45 &&
-          delta.dy.abs() >= 150 &&
-          delta.dy.abs() > delta.dx.abs() * 2.5 &&
-          delta.dy.abs() / seconds >= 1000 &&
-          ModalRoute.of(context)?.isCurrent == true) {
-        widget.onStep(delta.dy < 0 ? 1 : -1);
       }
     },
     child: widget.child,

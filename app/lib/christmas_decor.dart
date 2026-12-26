@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'cat_clothing.dart';
+import 'christmas_season.dart';
 import 'cat_care.dart';
 import 'house_day_cycle.dart';
 
@@ -56,6 +57,7 @@ class ChristmasEntrance extends StatefulWidget {
 class _ChristmasEntranceState extends State<ChristmasEntrance>
     with SingleTickerProviderStateMixin {
   int _variant = 0;
+  bool get _enabled => widget.enabled && isChristmasSeason;
 
   late final AnimationController _snow =
       AnimationController(vsync: this, duration: const Duration(milliseconds: 3600))
@@ -66,7 +68,7 @@ class _ChristmasEntranceState extends State<ChristmasEntrance>
         });
 
   void _replay() {
-    if (!widget.enabled || MediaQuery.disableAnimationsOf(context)) return;
+    if (!_enabled || MediaQuery.disableAnimationsOf(context)) return;
     setState(() {
       _variant = (_variant + 1) % 4;
       _snow.forward(from: 0);
@@ -76,7 +78,7 @@ class _ChristmasEntranceState extends State<ChristmasEntrance>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!widget.enabled || MediaQuery.disableAnimationsOf(context)) {
+    if (!_enabled || MediaQuery.disableAnimationsOf(context)) {
       _snow.value = 1;
     } else if (!_snow.isAnimating && !_snow.isCompleted) {
       _snow.forward();
@@ -87,7 +89,7 @@ class _ChristmasEntranceState extends State<ChristmasEntrance>
   void didUpdateWidget(covariant ChristmasEntrance oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.enabled != widget.enabled) {
-      if (widget.enabled && !MediaQuery.disableAnimationsOf(context)) {
+      if (_enabled && !MediaQuery.disableAnimationsOf(context)) {
         _snow.forward(from: 0);
       } else {
         _snow.value = 1;
@@ -146,7 +148,7 @@ class ChristmasSnowPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
+    if (size.isEmpty || !isChristmasSeason) return;
     final fade = fadeEdges
         ? (progress < 0.12
               ? progress / 0.12
@@ -592,7 +594,7 @@ class ChristmasGarlandPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
+    if (size.isEmpty || !isChristmasSeason) return;
     canvas.save();
     canvas.clipRect(Offset.zero & size);
     final count = math.max(1, swags);
@@ -688,7 +690,7 @@ class ChristmasGameCornerPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
+    if (size.isEmpty || !isChristmasSeason) return;
     canvas.save();
     canvas.clipRect(Offset.zero & size);
 

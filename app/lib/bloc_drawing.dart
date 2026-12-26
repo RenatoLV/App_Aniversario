@@ -53,15 +53,60 @@ class _BlocDrawingDialogState extends State<BlocDrawingDialog> {
     if (mounted) Navigator.pop(context, data!.buffer.asUint8List());
   }
 
+  static const _tools = [
+    ('Lápiz', Icons.edit_outlined),
+    ('Marcador', Icons.brush_outlined),
+    ('Goma', Icons.auto_fix_normal_outlined),
+  ];
+  static const _inks = [
+    ('Verde bosque', Color(0xff36534b)),
+    ('Rosado', Color(0xffd67186)),
+    ('Celeste', Color(0xff568ac7)),
+    ('Verde menta', Color(0xff7aad8e)),
+    ('Amarillo', Color(0xffe7b956)),
+    ('Lila', Color(0xffa38bc8)),
+    ('Negro', Colors.black),
+    ('Blanco', Colors.white),
+  ];
+
+  Future<void> _confirmDiscard() async {
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('¿Descartar el dibujo?'),
+        content: const Text('Los trazos nuevos no se han guardado.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Descartar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Seguir dibujando'),
+          ),
+        ],
+      ),
+    );
+    if (discard == true && mounted) Navigator.pop(context);
+  }
+
   @override
-  Widget build(BuildContext context) => Dialog.fullscreen(
+  Widget build(BuildContext context) => PopScope<Object?>(
+    canPop: strokes.isEmpty,
+    onPopInvokedWithResult: (popped, _) {
+      if (!popped && !saving) _confirmDiscard();
+    },
+    child: _dialog(context),
+  );
+
+  Widget _dialog(BuildContext context) => Dialog.fullscreen(
     child: Scaffold(
       backgroundColor: const Color(0xfffaf6ee),
       appBar: AppBar(
         title: const Text('Nuestro dibujo'),
         leading: IconButton(
           tooltip: 'Cancelar dibujo',
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => Navigator.maybePop(context),
           icon: const Icon(Icons.close),
         ),
         actions: [
@@ -131,59 +176,72 @@ class _BlocDrawingDialogState extends State<BlocDrawingDialog> {
                 ),
               ),
             ),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(
-                  value: 'Lápiz',
-                  label: Text('Lápiz'),
-                  icon: Icon(Icons.edit_outlined),
-                ),
-                ButtonSegment(
-                  value: 'Marcador',
-                  label: Text('Marcador'),
-                  icon: Icon(Icons.brush_outlined),
-                ),
-                ButtonSegment(
-                  value: 'Goma',
-                  label: Text('Goma'),
-                  icon: Icon(Icons.auto_fix_normal_outlined),
-                ),
-              ],
-              selected: {tool},
-              onSelectionChanged: (v) => setState(() => tool = v.first),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              // Large text needs more than one row to stay easy to touch.
+              child: MediaQuery.textScalerOf(context).scale(1) > 1.3
+                  ? Wrap(
+                      spacing: 8,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        for (final (name, _) in _tools)
+                          ChoiceChip(
+                            label: Text(name),
+                            selected: tool == name,
+                            materialTapTargetSize: MaterialTapTargetSize.padded,
+                            onSelected: (_) => setState(() => tool = name),
+                          ),
+                      ],
+                    )
+                  : FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: SegmentedButton<String>(
+                        style: SegmentedButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                        ),
+                        segments: [
+                          for (final (name, icon) in _tools)
+                            ButtonSegment(
+                              value: name,
+                              label: Text(name),
+                              icon: Icon(icon),
+                            ),
+                        ],
+                        selected: {tool},
+                        onSelectionChanged: (v) =>
+                            setState(() => tool = v.first),
+                      ),
+                    ),
             ),
             Padding(
-              padding: const EdgeInsets.all(10),
+              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
               child: Wrap(
-                spacing: 9,
-                runSpacing: 8,
                 children: [
-                  for (final ink in const [
-                    Color(0xff36534b),
-                    Color(0xffd67186),
-                    Color(0xff568ac7),
-                    Color(0xff7aad8e),
-                    Color(0xffe7b956),
-                    Color(0xffa38bc8),
-                    Colors.black,
-                    Colors.white,
-                  ])
+                  for (final (name, ink) in _inks)
                     Semantics(
-                      label: 'Color ${ink.toARGB32()}',
+                      label: 'Color $name',
                       button: true,
+                      selected: color == ink,
                       child: InkWell(
+                        key: ValueKey('ink-$name'),
+                        customBorder: const CircleBorder(),
                         onTap: () => setState(() => color = ink),
-                        child: Container(
-                          width: 30,
-                          height: 30,
-                          decoration: BoxDecoration(
-                            color: ink,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: color == ink
-                                  ? const Color(0xff24483f)
-                                  : const Color(0xffc9c9c9),
-                              width: color == ink ? 3 : 1,
+                        child: SizedBox.square(
+                          dimension: 48,
+                          child: Center(
+                            child: Container(
+                              width: 32,
+                              height: 32,
+                              decoration: BoxDecoration(
+                                color: ink,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: color == ink
+                                      ? const Color(0xff24483f)
+                                      : const Color(0xffc9c9c9),
+                                  width: color == ink ? 3 : 1,
+                                ),
+                              ),
                             ),
                           ),
                         ),

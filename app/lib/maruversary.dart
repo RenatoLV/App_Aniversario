@@ -125,7 +125,8 @@ class _MaruversaryWelcomeState extends State<MaruversaryWelcome>
       child: Column(
         children: [
           SizedBox(
-            height: 18,
+            // Balloons, strings and kisses reach down to 62.
+            height: 62,
             width: double.infinity,
             child: AnimatedBuilder(
               animation: _arrival,
@@ -213,8 +214,6 @@ class _MaruversaryWelcomeState extends State<MaruversaryWelcome>
 
 /// A finite entrance above the whole app; gestures reach the screen underneath.
 class MaruversaryEntrance extends StatefulWidget {
-  static void replay(BuildContext context) =>
-      context.findAncestorStateOfType<_MaruversaryEntranceState>()?._replay();
   const MaruversaryEntrance({
     super.key,
     required this.child,
@@ -229,14 +228,8 @@ class MaruversaryEntrance extends StatefulWidget {
 
 class _MaruversaryEntranceState extends State<MaruversaryEntrance>
     with SingleTickerProviderStateMixin {
-  int _variant = 0;
-  void _replay() {
-    if (!widget.enabled || MediaQuery.disableAnimationsOf(context)) return;
-    setState(() {
-      _variant = (_variant + 1) % 6;
-      _balloons.forward(from: 0);
-    });
-  }
+  /// One party per session, a different one each month.
+  final int _variant = DateTime.now().month % 6;
 
   late final AnimationController _balloons =
       AnimationController(vsync: this, duration: const Duration(seconds: 7))
@@ -712,6 +705,7 @@ class _WelcomePartyPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    canvas.clipRect(Offset.zero & size);
     final colors = [
       const Color(0xffe99bb8),
       const Color(0xffb6a1d9),

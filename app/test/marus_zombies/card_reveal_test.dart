@@ -15,6 +15,7 @@ import 'package:nuestro_rincon/marus_zombies/mz_levels.dart';
 import 'package:nuestro_rincon/marus_zombies/mz_progress.dart';
 import 'package:nuestro_rincon/marus_zombies/mz_result.dart';
 import 'package:nuestro_rincon/marus_zombies/mz_simulation.dart';
+import '../app_fonts.dart';
 
 Future<(MzProgress, MzResultReceipt)> unlock(
   int before, {
@@ -36,16 +37,7 @@ Future<(MzProgress, MzResultReceipt)> unlock(
 
 void main() {
   setUpAll(() async {
-    for (final name in ['Nunito', 'Fredoka']) {
-      await (FontLoader(name)..addFont(
-            Future.value(
-              ByteData.sublistView(
-                File('assets/fonts/$name.ttf').readAsBytesSync(),
-              ),
-            ),
-          ))
-          .load();
-    }
+    await loadAppFonts();
     if (const bool.fromEnvironment('RENDER_MZ')) {
       await (FontLoader('MaterialIcons')..addFont(
             Future.value(

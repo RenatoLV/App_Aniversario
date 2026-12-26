@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:nuestro_rincon/christmas_season.dart';
 import 'package:nuestro_rincon/block_blaster_background.dart';
 import 'package:nuestro_rincon/cat_bedroom.dart';
 import 'package:nuestro_rincon/cat_care.dart';
@@ -33,6 +34,8 @@ Future<Uint8List> _renderPainter(CustomPainter painter, Size size) async {
 }
 
 void main() {
+  setUp(() => christmasClock = () => DateTime(2026, 12, 6));
+  tearDown(() => christmasClock = DateTime.now);
   test(
     'Santa hat and beard are unlocked as welcome gifts on fresh and restored saves',
     () async {

@@ -35,11 +35,11 @@ void main() {
 
       // Verify all 6 requested category tabs are rendered.
       for (final label in const [
-        'Ropa',
+        'Todo',
         'Accesorios',
         'Collares',
         'Gorros',
-        'Lentes',
+        'Cara',
         'Poleras',
       ]) {
         expect(find.text(label), findsOneWidget);
@@ -70,6 +70,8 @@ void main() {
         isFalse,
       );
       expect(store.catCare.outfit(CatKind.lady).head, isNull);
+      expect(find.byKey(const ValueKey('wardrobe-error')), findsOneWidget);
+      expect(tester.takeException(), isNull);
 
       // Clear trial without losing underlying equipped collar_heart.
       await tester.tap(find.byKey(const ValueKey('wardrobe-clear-try')));

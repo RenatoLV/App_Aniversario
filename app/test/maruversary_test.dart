@@ -8,6 +8,7 @@ import 'package:nuestro_rincon/cat_room.dart';
 import 'package:nuestro_rincon/maruversary.dart';
 import 'package:nuestro_rincon/store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'app_fonts.dart';
 
 void main() {
   testWidgets('gift pays 1200 once, updates button and survives reopening', (
@@ -43,62 +44,6 @@ void main() {
     store.dispose();
   });
 
-  testWidgets('menu replay restarts balloons while preserving the child', (
-    t,
-  ) async {
-    var taps = 0;
-    await t.pumpWidget(
-      MaterialApp(
-        home: MaruversaryEntrance(
-          child: Scaffold(
-            body: Builder(
-              builder: (context) => TextButton(
-                onPressed: () {
-                  taps++;
-                  MaruversaryEntrance.replay(context);
-                },
-                child: const Text('Cambiar menú'),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    final balloons = find.byKey(
-      const ValueKey('maruversary-entrance-balloons'),
-    );
-    await t.pump(const Duration(seconds: 8));
-    expect(balloons, findsNothing);
-    await t.tap(find.text('Cambiar menú'));
-    await t.pump();
-    expect(balloons, findsOneWidget);
-    expect(
-      (t.widget<CustomPaint>(balloons).painter as AnniversaryCelebrationPainter)
-          .variant,
-      1,
-    );
-    await t.pump(const Duration(seconds: 2));
-    await t.tap(find.text('Cambiar menú'));
-    await t.pump();
-    await t.pump(const Duration(seconds: 6));
-    expect(balloons, findsOneWidget);
-    await t.pump(const Duration(seconds: 2));
-    expect(balloons, findsNothing);
-    expect(taps, 2);
-    for (final variant in [3, 4, 5, 0]) {
-      await t.tap(find.text('Cambiar menú'));
-      await t.pump();
-      expect(
-        (t.widget<CustomPaint>(balloons).painter
-                as AnniversaryCelebrationPainter)
-            .variant,
-        variant,
-      );
-      await t.pump(const Duration(seconds: 8));
-      expect(balloons, findsNothing);
-    }
-    await t.pumpWidget(const SizedBox());
-  });
   testWidgets('entrance balloons allow taps and finish without replaying', (
     t,
   ) async {
@@ -241,6 +186,7 @@ void main() {
       addTearDown(t.view.resetDevicePixelRatio);
       final capture = Platform.environment['CAPTURE_MARUVERSARY'] == '1';
       if (capture) {
+        await loadAppFonts();
         for (final (family, path) in [
           (
             'Roboto',
@@ -250,8 +196,6 @@ void main() {
             'MaterialIcons',
             'C:/src/flutter/bin/cache/artifacts/material_fonts/materialicons-regular.otf',
           ),
-          ('Fredoka', 'assets/fonts/Fredoka.ttf'),
-          ('Nunito', 'assets/fonts/Nunito.ttf'),
         ]) {
           await (FontLoader(family)..addFont(
                 Future.value(
