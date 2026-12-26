@@ -193,7 +193,10 @@ class SpaceEnemy {
       !isBoss &&
       kind != SpaceEnemyKind.ufo &&
       kind != SpaceEnemyKind.meteor &&
-      kind != SpaceEnemyKind.diver;
+      !diving;
+
+  /// Divers march with the rest until [diveTimer] runs out.
+  bool diving = false;
 
   int get points => switch (kind) {
     SpaceEnemyKind.miniYarn => 15,
@@ -446,6 +449,11 @@ class SpaceInvadersGame {
 
   /// Fills with kills and boss hits; full, it allows one [tryMiau].
   static const pawShots = 15;
+
+  /// Rapid fire fills the paw at the rhythm of the other weapons: against a
+  /// boss, where nothing misses, it used to allow two in four seconds.
+  static const pawShotGap = .19;
+  double _lastPawHit = -1;
   int _pawHits = 0;
   double get miauCharge => _pawHits / pawShots;
   set miauCharge(double value) => _pawHits = (value * pawShots).round();
@@ -482,6 +490,20 @@ class SpaceInvadersGame {
   double weaponTimer = 0;
   SpaceWeapon weapon = SpaceWeapon.normal;
   int weaponLevel = 1;
+
+  /// Weapon used in this level; finding it again evolves it. It lasts less
+  /// than the wait between two cans, so asking for both at once was a dream.
+  SpaceWeapon? _tamed;
+
+  void _equip(SpaceWeapon next, double seconds) {
+    final evolves =
+        _tamed == next ||
+        (weapon == next && weaponTimer > 0 && weaponLevel == 2);
+    weaponLevel = evolves ? 2 : 1;
+    _tamed = evolves ? null : next;
+    weapon = next;
+    weaponTimer = seconds;
+  }
   double waveBannerTimer = 2.0;
   String waveBannerText = '';
 
@@ -541,6 +563,7 @@ class SpaceInvadersGame {
 
   void startLevel(int targetLevel) {
     level = math.max(1, targetLevel);
+    _tamed = null;
     wave = (level - 1) * 3 + 1;
     spawnStage(level, 1);
   }
@@ -641,7 +664,7 @@ class SpaceInvadersGame {
             kind: kind,
             hp: hp,
             maxHp: hp,
-            diveTimer: 2.2 + c * 0.7 + r * 0.5,
+            diveTimer: 1.6 + c * 0.9,
           ),
         );
       }
@@ -759,6 +782,8 @@ class SpaceInvadersGame {
   void _chargePaw(SpaceVolley volley) {
     if (volley.landed || miauReady) return;
     volley.landed = true;
+    if (time - _lastPawHit < pawShotGap) return;
+    _lastPawHit = time;
     _pawHits++;
     if (!miauReady) return;
     pendingEvents.add(SpaceEvent.miauReady);
@@ -899,9 +924,7 @@ class SpaceInvadersGame {
           ),
         );
       case SpacePowerType.spread:
-        weaponLevel = (weapon == SpaceWeapon.spread && weaponTimer > 0) ? 2 : 1;
-        weapon = SpaceWeapon.spread;
-        weaponTimer = 4.75;
+        _equip(SpaceWeapon.spread, 4.75);
         popups.add(
           SpacePopup(
             x: playerX,
@@ -911,9 +934,7 @@ class SpaceInvadersGame {
           ),
         );
       case SpacePowerType.laser:
-        weaponLevel = (weapon == SpaceWeapon.laser && weaponTimer > 0) ? 2 : 1;
-        weapon = SpaceWeapon.laser;
-        weaponTimer = 4.5;
+        _equip(SpaceWeapon.laser, 4.5);
         popups.add(
           SpacePopup(
             x: playerX,
@@ -923,9 +944,7 @@ class SpaceInvadersGame {
           ),
         );
       case SpacePowerType.rapid:
-        weaponLevel = (weapon == SpaceWeapon.rapid && weaponTimer > 0) ? 2 : 1;
-        weapon = SpaceWeapon.rapid;
-        weaponTimer = 4.5;
+        _equip(SpaceWeapon.rapid, 4.5);
         popups.add(
           SpacePopup(
             x: playerX,
@@ -1140,6 +1159,13 @@ class SpaceInvadersGame {
       e.age += dt;
       if (e.flash > 0) e.flash = math.max(0, e.flash - dt);
 
+      if (e.kind == SpaceEnemyKind.diver && !e.diving) {
+        e.diveTimer -= dt;
+        if (e.diveTimer > 0) continue;
+        e
+          ..diving = true
+          ..age = 0;
+      }
       if (e.kind == SpaceEnemyKind.diver) {
         e.y += (58 + level * 6) * dt;
         // Swings around its own column, mirrored with its neighbor. It used to
@@ -1656,7 +1682,16 @@ class SpaceInvadersGame {
           SpacePowerType.rapid,
         ];
         drops.add(
-          SpacePowerDrop(x: e.x, y: e.y + 20, type: weapons[_rng.nextInt(3)]),
+          SpacePowerDrop(
+            x: e.x,
+            y: e.y + 20,
+            type: switch (_tamed) {
+              SpaceWeapon.spread => SpacePowerType.spread,
+              SpaceWeapon.laser => SpacePowerType.laser,
+              SpaceWeapon.rapid => SpacePowerType.rapid,
+              _ => weapons[_rng.nextInt(3)],
+            },
+          ),
         );
       }
     }

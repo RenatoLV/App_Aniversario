@@ -34,8 +34,20 @@ class BlockGame {
       3,
       (_) => playableShapeIds[random.nextInt(playableShapeIds.length)],
     );
+    // Never deal three pieces without room while another one would fit.
+    if (over) {
+      final open = playableShapeIds.where(hasRoom).toList();
+      if (open.isNotEmpty) {
+        tray[random.nextInt(tray.length)] = open[random.nextInt(open.length)];
+      }
+    }
     selected = null;
   }
+
+  bool hasRoom(int shape) => List.generate(
+    size * size,
+    (i) => i,
+  ).any((i) => fits(shape, i % size, i ~/ size));
 
   bool fits(int shape, int x, int y) => shapes[shape].every(
     (c) =>
@@ -45,12 +57,7 @@ class BlockGame {
         y + c.y < size &&
         board[(y + c.y) * size + x + c.x] == 0,
   );
-  bool get over => !tray.whereType<int>().any(
-    (s) => List.generate(
-      size * size,
-      (i) => i,
-    ).any((i) => fits(s, i % size, i ~/ size)),
-  );
+  bool get over => !tray.whereType<int>().any(hasRoom);
 
   /// Returns earned coins, or null for an invalid placement. Clear lines simultaneously.
   int? place(int x, int y) {

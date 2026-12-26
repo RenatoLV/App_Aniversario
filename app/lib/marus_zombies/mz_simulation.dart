@@ -10,13 +10,30 @@ class MzSimulation {
       catnip = level.startingCatnip {
     rng = (level.seed + level.id * 7919 + 42) & 0x7fffffff;
     if (level.world == MzWorld.cemetery) {
-      for (final row in [0, 2, 4]) {
-        tombs[row * 9 + 5 + row % 2] = 220;
+      for (final (row, col) in _tombMaps[level.number - 1]) {
+        tombs[row * 9 + col] = 220;
       }
     }
-    if (level.world == MzWorld.pirates) bridges.addAll([15, 33]);
+    if (level.world == MzWorld.pirates) {
+      bridges.addAll([15, 33]);
+      // The first three have one plank missing: planks only break from the
+      // fourth on, and without water there was nothing to push into.
+      if (level.number < 4) bridges.remove(level.number.isOdd ? 33 : 15);
+    }
     if (level.world == MzWorld.west) carts.addAll([1, 19, 37]);
   }
+  static const _tombMaps = [
+    [(0, 6), (2, 5), (4, 6)],
+    [(1, 5), (2, 7), (3, 5)],
+    [(0, 5), (2, 6), (4, 4)],
+    [(0, 7), (1, 5), (3, 6)],
+    [(1, 6), (3, 4), (4, 7)],
+    [(0, 5), (2, 4), (3, 7)],
+    [(1, 4), (2, 6), (4, 5)],
+    [(0, 4), (2, 7), (4, 4)],
+    [(0, 6), (2, 4), (4, 6)],
+    [(1, 5), (2, 4), (3, 5)],
+  ];
   static const version = 1, step = 1 / 60;
   final MzLevel level;
   late final List<MzSpawn> schedule = level.spawns;
@@ -229,6 +246,20 @@ class MzSimulation {
           .where((e) => e.alive && e.row == d.row && e.x >= d.col + .2)
           .toList()
         ..sort((a, b) => a.x.compareTo(b.x));
+
+  /// Lightning also jumps from the rows next to it: those in its own row go
+  /// first, then the closest ones.
+  List<MzInvader> lightningTargets(MzDefender d) =>
+      invaders
+          .where(
+            (e) =>
+                e.alive && (e.row - d.row).abs() <= 1 && e.x >= d.col + .2,
+          )
+          .toList()
+        ..sort((a, b) {
+          final own = (a.row - d.row).abs().compareTo((b.row - d.row).abs());
+          return own != 0 ? own : a.x.compareTo(b.x);
+        });
 
   void _power(MzDefender d) {
     effect(d.row, d.col + .5, 'tuna', 1);
@@ -521,7 +552,9 @@ class MzSimulation {
       d.age += dt;
       d.attack -= dt;
       final spec = mzCats[d.kind]!;
-      final enemies = targets(d);
+      final enemies = d.kind == MzCat.lightning
+          ? lightningTargets(d)
+          : targets(d);
       if (d.burstLeft > 0) {
         d.burst -= dt;
         while (d.burst <= 0 && d.burstLeft > 0) {
@@ -581,14 +614,9 @@ class MzSimulation {
           fish(d, 20 * multiplier(d.kind));
           d.attack = spec.interval;
         case MzCat.lightning:
-          final chain = invaders
-              .where(
-                (e) =>
-                    e.alive &&
-                    e.x >= d.col &&
-                    (e.row - d.row).abs() <= 1 &&
-                    (e.x - (enemies.firstOrNull?.x ?? d.col)).abs() < 2.5,
-              )
+          if (enemies.isEmpty) break; // It does not reach tombs.
+          final chain = enemies
+              .where((e) => (e.x - enemies.first.x).abs() < 2.5)
               .take(3);
           for (final e in chain) {
             hit(e, 15);

@@ -226,7 +226,7 @@ void main() {
     expect(game.x, greaterThan(LeapGame.width - 10));
     expect(game.vx, lessThan(-200));
   });
-  test('Rocket ascent still collides with electric clouds', () {
+  test('Rocket ascent goes through electric clouds and breaks them', () {
     final game = LeapGame();
     game.platforms
       ..clear()
@@ -236,9 +236,9 @@ void main() {
       ..y = 80
       ..rocketTime = 2;
     game.step(.1, 0, 640);
-    expect(game.over, isTrue);
-    expect(game.endReason, '¡Una nube eléctrica!');
-    expect(game.boosting, isFalse);
+    expect(game.over, isFalse);
+    expect(game.stormsBroken, 1);
+    expect(game.boosting, isTrue);
   });
   test('Moving airplanes turn to face their actual travel direction', () {
     final game = LeapGame();

@@ -3175,7 +3175,15 @@ class BlockScreen extends StatefulWidget {
 class _BlockScreenState extends State<BlockScreen>
     with TickerProviderStateMixin {
   late final BlockFx _fx = BlockFx(this);
-  late bool _wide = store.prefs.getBool('ui.blocks.wide') ?? false;
+
+  /// What you chose; without a choice, wide screens use their width.
+  late bool? _wideChoice = store.prefs.getBool('ui.blocks.wide');
+  bool get _wide =>
+      _wideChoice ??
+      MediaQuery.sizeOf(context).width >= TabletBoardLayout.minimumSplitWidth;
+
+  /// This game went past the old record; reaching it exactly does not count.
+  bool _beaten = false;
   bool _gameOverShown = false;
   CatKind _clearCat = CatKind.lady;
   int? _hover;
@@ -3183,7 +3191,7 @@ class _BlockScreenState extends State<BlockScreen>
   int _deal = 0;
 
   /// A finger would hide the piece, so it floats above it; a mouse does not.
-  bool _touch = true;
+  bool _touch = !RendererBinding.instance.mouseTracker.mouseIsConnected;
   final _boardKey = GlobalKey();
   GameStore get store => widget.store;
 
@@ -3216,6 +3224,7 @@ class _BlockScreenState extends State<BlockScreen>
       HapticFeedback.lightImpact();
       return;
     }
+    if (g.score > record) _beaten = true;
     final lines = g.lastClearedCount;
     if (lines > 0) {
       _clearCat = _clearCat == CatKind.lady ? CatKind.maru : CatKind.lady;
@@ -3272,6 +3281,7 @@ class _BlockScreenState extends State<BlockScreen>
       builder: (dialogContext) => _GameOverDialog(
         score: store.game.score,
         best: store.best,
+        record: _beaten,
         coins: store.coins,
         onAgain: () => Navigator.pop(dialogContext, 1),
         onHome: () => Navigator.pop(dialogContext, 2),
@@ -3290,6 +3300,7 @@ class _BlockScreenState extends State<BlockScreen>
   void _newGame() {
     _fx.clear();
     _deal++;
+    _beaten = false;
     store.newGame();
   }
 
@@ -3326,6 +3337,31 @@ class _BlockScreenState extends State<BlockScreen>
       (cells.map((c) => c.x).reduce(math.max) + 1) * step,
       (cells.map((c) => c.y).reduce(math.max) + 1) * step,
     );
+  }
+
+  /// The mouse shows what a tap on that tile would do.
+  void _aim(Offset? at, double step) {
+    final g = store.game;
+    final shape = g.selected == null ? null : g.tray[g.selected!];
+    int? cell;
+    if (at != null && shape != null) {
+      final x = at.dx ~/ step, y = at.dy ~/ step;
+      if (at.dx >= 0 && at.dy >= 0 && x < 8 && y < 8) {
+        cell = BlockGhost.at(g, shape, y * 8 + x);
+      }
+    }
+    if (cell == _hover) return;
+    setState(() {
+      _hover = cell;
+      _look = cell == null ? null : (cell % 8 - 3) / 4;
+    });
+  }
+
+  void _tapTile(int tile) {
+    final g = store.game;
+    final shape = g.selected == null ? null : g.tray[g.selected!];
+    final cell = shape == null ? null : BlockGhost.at(g, shape, tile);
+    _place((cell ?? tile) % 8, (cell ?? tile) ~/ 8);
   }
 
   /// Free cell nearest to the floating piece, not to the finger.
@@ -3371,7 +3407,10 @@ class _BlockScreenState extends State<BlockScreen>
           ? 0
           : math.max(0, compactBody - 256 - boardSize);
       final trayHeight = 82 + math.min<double>(spare * .35, 46);
-      final lockPortraitScroll = !wide && textScale < 1.5;
+      // Only while everything is in sight: the closing message and very short
+      // screens need to scroll down to "Nueva partida".
+      final lockPortraitScroll =
+          !wide && textScale < 1.5 && !g.over && compactBody >= 256 + 190;
       final stage = blockStageOf(g.score);
       final glow = blockStages[stage].glow;
       return Scaffold(
@@ -3393,8 +3432,8 @@ class _BlockScreenState extends State<BlockScreen>
               TabletBoardToggle(
                 expanded: _wide,
                 onToggle: () {
-                  setState(() => _wide = !_wide);
-                  store.prefs.setBool('ui.blocks.wide', _wide);
+                  setState(() => _wideChoice = !_wide);
+                  store.prefs.setBool('ui.blocks.wide', _wideChoice!);
                 },
               ),
             const AudioSettingsButton(color: Colors.white),
@@ -3606,67 +3645,82 @@ class _BlockScreenState extends State<BlockScreen>
                 BoxShadow(color: glow.withValues(alpha: .38), blurRadius: 22),
               ],
             ),
-            child: Stack(
-              key: _boardKey,
-              clipBehavior: Clip.none,
-              fit: StackFit.expand,
-              children: [
-                TweenAnimationBuilder<double>(
-                  tween: Tween(end: g.over ? 1 : 0),
-                  duration: Duration(milliseconds: still || !g.over ? 0 : 850),
-                  builder: (context, lost, _) => RepaintBoundary(
-                    child: CustomPaint(
-                      painter: BlockBoardPainter(
-                        fx: _fx,
-                        board: g.board,
-                        colors: tileColors,
-                        stage: stage,
-                        ghost: ghost,
-                        lost: lost,
-                        still: still,
+            child: MouseRegion(
+              cursor: g.selected == null
+                  ? MouseCursor.defer
+                  : SystemMouseCursors.click,
+              onHover: (event) => _aim(event.localPosition, step),
+              onExit: (_) => _aim(null, step),
+              child: Stack(
+                key: _boardKey,
+                clipBehavior: Clip.none,
+                fit: StackFit.expand,
+                children: [
+                  TweenAnimationBuilder<double>(
+                    tween: Tween(end: g.over ? 1 : 0),
+                    duration: Duration(
+                      milliseconds: still || !g.over ? 0 : 850,
+                    ),
+                    builder: (context, lost, _) => RepaintBoundary(
+                      child: CustomPaint(
+                        painter: BlockBoardPainter(
+                          fx: _fx,
+                          board: g.board,
+                          colors: tileColors,
+                          stage: stage,
+                          ghost: ghost,
+                          lost: lost,
+                          still: still,
+                        ),
                       ),
                     ),
                   ),
-                ),
-                GridView.builder(
-                  padding: EdgeInsets.zero,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: 64,
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 8,
-                  ),
-                  itemBuilder: (context, i) => Semantics(
-                    label:
-                        'Casilla ${i % 8 + 1}, ${i ~/ 8 + 1}${g.board[i] > 0 ? ', ocupada' : ''}',
-                    button: true,
-                    child: GestureDetector(
-                      key: ValueKey('tile-$i'),
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => _place(i % 8, i ~/ 8),
-                    ),
-                  ),
-                ),
-                IgnorePointer(
-                  child: RepaintBoundary(
-                    child: CustomPaint(
-                      painter: BlockPartyPainter(
-                        fx: _fx,
-                        colors: tileColors,
-                        outfits: {
-                          for (final cat in CatKind.values)
-                            cat: CatCareScope.outfitOf(context, cat),
-                        },
-                        still: still,
+                  GridView.builder(
+                    padding: EdgeInsets.zero,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: 64,
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 8,
+                        ),
+                    itemBuilder: (context, i) => Semantics(
+                      label:
+                          'Casilla ${i % 8 + 1}, ${i ~/ 8 + 1}${g.board[i] > 0 ? ', ocupada' : ''}',
+                      button: true,
+                      child: GestureDetector(
+                        key: ValueKey('tile-$i'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => _tapTile(i),
                       ),
                     ),
                   ),
-                ),
-              ],
+                  IgnorePointer(
+                    child: RepaintBoundary(
+                      child: CustomPaint(
+                        painter: BlockPartyPainter(
+                          fx: _fx,
+                          colors: tileColors,
+                          outfits: {
+                            for (final cat in CatKind.values)
+                              cat: CatCareScope.outfitOf(context, cat),
+                          },
+                          still: still,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
+  }
+
+  void _pointer(PointerEvent event) {
+    final touch = event.kind != ui.PointerDeviceKind.mouse;
+    if (touch != _touch) setState(() => _touch = touch);
   }
 
   Widget _trayPiece(BlockGame g, int t, double step, double tall) {
@@ -3707,42 +3761,43 @@ class _BlockScreenState extends State<BlockScreen>
       selected: selected,
       label:
           'Pieza ${t + 1}, ${BlockGame.shapes[shape].length} bloques${usable ? '' : ', no cabe'}',
-      child: Listener(
-        onPointerDown: (event) {
-          final touch = event.kind != ui.PointerDeviceKind.mouse;
-          if (touch != _touch) setState(() => _touch = touch);
-        },
-        child: Draggable<int>(
-          data: t,
-          maxSimultaneousDrags: 1,
-          dragAnchorStrategy: (_, _, _) =>
-              Offset(piece.width / 2, piece.height / 2 + rise),
-          feedbackOffset: Offset(0, -rise),
-          onDragStarted: () => store.selectPiece(t),
-          onDragEnd: (_) => setState(() {
-            _hover = null;
-            _look = null;
-          }),
-          feedback: TweenAnimationBuilder<double>(
-            tween: Tween(begin: still ? 1 : .62, end: 1),
-            duration: const Duration(milliseconds: 110),
-            curve: Curves.easeOut,
-            builder: (context, scale, child) =>
-                Transform.scale(scale: scale, child: child),
-            child: CustomPaint(size: piece, painter: _PiecePainter(shape)),
-          ),
-          childWhenDragging: const SizedBox.expand(),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => store.selectPiece(t),
-            child: TweenAnimationBuilder<double>(
-              key: ValueKey('$_deal-$t'),
-              tween: Tween(begin: still ? 1 : 0, end: 1),
-              duration: Duration(milliseconds: 260 + t * 90),
-              curve: Curves.easeOutBack,
+      child: MouseRegion(
+        onEnter: _pointer,
+        child: Listener(
+          onPointerHover: _pointer,
+          onPointerDown: _pointer,
+          child: Draggable<int>(
+            data: t,
+            maxSimultaneousDrags: 1,
+            dragAnchorStrategy: (_, _, _) =>
+                Offset(piece.width / 2, piece.height / 2 + rise),
+            feedbackOffset: Offset(0, -rise),
+            onDragStarted: () => store.selectPiece(t),
+            onDragEnd: (_) => setState(() {
+              _hover = null;
+              _look = null;
+            }),
+            feedback: TweenAnimationBuilder<double>(
+              tween: Tween(begin: still ? 1 : .62, end: 1),
+              duration: const Duration(milliseconds: 110),
+              curve: Curves.easeOut,
               builder: (context, scale, child) =>
                   Transform.scale(scale: scale, child: child),
-              child: card,
+              child: CustomPaint(size: piece, painter: _PiecePainter(shape)),
+            ),
+            childWhenDragging: const SizedBox.expand(),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => store.selectPiece(t),
+              child: TweenAnimationBuilder<double>(
+                key: ValueKey('$_deal-$t'),
+                tween: Tween(begin: still ? 1 : 0, end: 1),
+                duration: Duration(milliseconds: 260 + t * 90),
+                curve: Curves.easeOutBack,
+                builder: (context, scale, child) =>
+                    Transform.scale(scale: scale, child: child),
+                child: card,
+              ),
             ),
           ),
         ),
@@ -3774,10 +3829,12 @@ class _PiecePainter extends CustomPainter {
 
 class _GameOverDialog extends StatelessWidget {
   final int score, best, coins;
+  final bool record;
   final VoidCallback onAgain, onHome;
   const _GameOverDialog({
     required this.score,
     required this.best,
+    required this.record,
     required this.coins,
     required this.onAgain,
     required this.onHome,
@@ -3793,7 +3850,7 @@ class _GameOverDialog extends StatelessWidget {
       detail: 'Block Blaster · No quedan espacios para estas piezas',
       stat: '$score puntos',
       caption:
-          '${score >= best ? '¡Nuevo récord!' : 'Récord: $best'}\n$coins monedas guardadas para tus premios.',
+          '${record ? '¡Nuevo récord!' : 'Récord: $best'}\n$coins monedas guardadas para tus premios.',
       again: 'Otra partida',
       onAgain: onAgain,
       onHome: onHome,

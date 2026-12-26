@@ -57,6 +57,19 @@ test('match arenas preserve symmetry and open starting corridors',()=>{
   for(const k of ['1_11','1_10','2_11','9_1','8_1','9_2'])assert.equal(b.crates[k]||b.walls[k],undefined);
  }
 });
+test('the lunar rooftop opens two mirrored rows, not one',()=>{
+ const b=E.board(42,11,13,1),inner=y=>[2,4,6,8].filter(x=>b.walls[E.key(x,y)]).length;
+ assert.deepEqual([2,4,6,8,10].map(inner),[4,0,4,0,4]);
+});
+test('one queue: the arena is drawn among the two chosen ones',()=>{
+ const {arenaFor}=require('../bomber_server.cjs').internals;
+ const s=E.create(42,'a',1),before=JSON.stringify(s.board);
+ arenaFor(s,1,()=>1);assert.equal(JSON.stringify(s.board),before,'same choice, same arena');
+ arenaFor(s,3,()=>0);assert.equal(s.board.mapId,1);
+ arenaFor(s,3,()=>1);assert.equal(s.board.mapId,3);
+ assert.deepEqual(s.board,E.board(42,11,13,3));
+ arenaFor(s,undefined,()=>1);assert.equal(s.board.mapId,3);
+});
 test('delayed bomb uses tap cell rather than newer motion and rejects distant cells',()=>{
  const s=match();s.board.crates={};
  E.place(s,'a','tap',{a:{x:2.1,y:11.5}},100,'1_11');

@@ -59,6 +59,9 @@ class _MzGameScreenState extends State<MzGameScreen>
   (int, int)? preview;
   bool _inspectCell = false;
   int? cartRow;
+
+  /// The cart was picked up straight from the board, without its tool.
+  bool _quickCart = false;
   bool saving = false, completed = false, leaving = false;
   String? saveError;
   MzResultReceipt? receipt;
@@ -290,16 +293,27 @@ class _MzGameScreenState extends State<MzGameScreen>
     if (!mounted) return;
     final level = next ? mzNextLevel(sim.level)! : sim.level;
     final deck = sim.deck.where(level.allowed.contains).toList();
+    // A full team stays as it was chosen; the new card is announced instead.
+    MzCat? left;
     if (next) {
       final newest = level.allowed.last;
       if (!deck.contains(newest)) {
-        if (deck.length == 6) deck.removeLast();
-        deck.add(newest);
+        if (deck.length < 6) {
+          deck.add(newest);
+        } else if (receipt?.newCards.contains(newest) ?? false) {
+          left = newest;
+        }
       }
     }
     setState(() {
       sim = MzSimulation(level, deck: deck)
         ..autoCollect = widget.progress.autoCollect;
+      if (left != null) {
+        sim.say(
+          'Tu equipo está completo: suma a ${mzCats[left]!.name} desde el mapa.',
+          10,
+        );
+      }
       _selectMusic();
       completed = false;
       GameAudio.instance.stopCombat();
@@ -364,6 +378,7 @@ class _MzGameScreenState extends State<MzGameScreen>
   void _chooseTool(String value, [MzPower? p]) {
     if (saving || sim.paused || sim.ended) return;
     setState(() {
+      _quickCart = false;
       tool = tool == value && power == p ? '' : value;
       power = p;
       selected = null;
@@ -371,6 +386,23 @@ class _MzGameScreenState extends State<MzGameScreen>
       cartRow = null;
     });
     focus.requestFocus();
+  }
+
+  final _powersKey = GlobalKey();
+
+  /// Brings the balance and the powers into view: on a phone they open past
+  /// the edge of the row.
+  void _togglePowers() {
+    setState(() => expandedPowers = !expandedPowers);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final box = _powersKey.currentContext;
+      if (!mounted || !expandedPowers || box == null) return;
+      Scrollable.ensureVisible(
+        box,
+        duration: _still ? Duration.zero : const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+    });
   }
 
   Future<void> _paid(bool Function() action, int price) async {
@@ -416,6 +448,19 @@ class _MzGameScreenState extends State<MzGameScreen>
       );
       return;
     }
+    // The rule of this world: touch a cart, then where it goes.
+    if (tool.isEmpty &&
+        selected == null &&
+        col == 1 &&
+        sim.carts.contains(row * 9 + 1)) {
+      sim.say('Toca otra casilla de la vía.');
+      setState(() {
+        tool = 'cart';
+        cartRow = row;
+        _quickCart = true;
+      });
+      return;
+    }
     if (tool == 'cart') {
       if (cartRow == null) {
         if (col == 1 && sim.carts.contains(row * 9 + 1)) {
@@ -424,7 +469,11 @@ class _MzGameScreenState extends State<MzGameScreen>
         }
       } else {
         sim.moveCart(cartRow!, row);
-        setState(() => cartRow = null);
+        setState(() {
+          cartRow = null;
+          if (_quickCart) tool = '';
+          _quickCart = false;
+        });
       }
       return;
     }
@@ -876,20 +925,23 @@ class _MzGameScreenState extends State<MzGameScreen>
                                         () => _chooseTool('cart'),
                                       ),
                                     if (sim.level.mode != MzMode.challenge)
-                                      _tool(
-                                        'Poderes',
-                                        Icons.auto_awesome,
-                                        expandedPowers,
-                                        () => setState(
-                                          () =>
-                                              expandedPowers = !expandedPowers,
+                                      KeyedSubtree(
+                                        key: _powersKey,
+                                        child: _tool(
+                                          'Poderes',
+                                          Icons.auto_awesome,
+                                          expandedPowers,
+                                          _togglePowers,
                                         ),
                                       ),
                                     if (expandedPowers &&
                                         sim.level.mode != MzMode.challenge) ...[
+                                      _cookies(),
                                       for (final p in MzPower.values)
                                         _tool(
-                                          sim.freePowers[p.index] > 0
+                                          sim.time < sim.humanUntil
+                                              ? '${p.label} · ${(sim.humanUntil - sim.time).ceil()} s'
+                                              : sim.freePowers[p.index] > 0
                                               ? '${p.label} ×${sim.freePowers[p.index]} · Gratis'
                                               : '${p.label} ${p.cost}',
                                           p == MzPower.spray
@@ -989,11 +1041,6 @@ class _MzGameScreenState extends State<MzGameScreen>
   Widget _systemButtons() => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      _systemAction(
-        'Pausa y menú',
-        const MzToolIcon(Icons.home_outlined),
-        saving ? null : _pause,
-      ),
       _systemAction(
         'Pausar',
         const MzToolIcon(Icons.pause_circle_outline),
@@ -1099,6 +1146,39 @@ class _MzGameScreenState extends State<MzGameScreen>
       ),
     );
   }
+
+  /// What the powers are paid with.
+  Widget _cookies() => Padding(
+    padding: const EdgeInsets.only(left: 6, bottom: 5),
+    child: Semantics(
+      label: 'Tienes ${widget.progress.cookies} galletitas',
+      excludeSemantics: true,
+      child: Container(
+        constraints: const BoxConstraints(minWidth: 64),
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        decoration: mzHudDecoration(badge: true),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Flexible(
+              child: FittedBox(
+                child: Icon(Icons.cookie_rounded, color: Color(0xffffe38c)),
+              ),
+            ),
+            Text(
+              'Tienes ${widget.progress.cookies}',
+              style: const TextStyle(
+                fontFamily: 'Nunito',
+                fontSize: 10,
+                fontWeight: FontWeight.w900,
+                color: Color(0xffffe38c),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 
   Widget _tool(String label, IconData icon, bool active, VoidCallback? onTap) =>
       Padding(

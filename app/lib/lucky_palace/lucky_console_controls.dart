@@ -9,7 +9,11 @@ class LuckySpinControl extends StatefulWidget {
     required this.icon,
     required this.enabled,
     required this.onPressed,
+    this.caption,
   });
+
+  /// Words always in sight under the icon, sized to the button.
+  final String? caption;
   final String label;
   final IconData icon;
   final bool enabled;
@@ -88,13 +92,47 @@ class _LuckySpinControlState extends State<LuckySpinControl> {
                           opacity: a,
                           child: ScaleTransition(scale: a, child: child),
                         ),
-                        child: Icon(
-                          widget.icon,
-                          key: ValueKey(widget.icon),
-                          size: 34,
-                          color: widget.enabled
-                              ? const Color(0xff592b30)
-                              : const Color(0xff8c704f),
+                        child: Column(
+                          key: ValueKey((widget.icon, widget.caption)),
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Flexible(
+                              flex: widget.caption == null ? 3 : 2,
+                              child: FittedBox(
+                                child: Icon(
+                                  widget.icon,
+                                  size: 34,
+                                  color: widget.enabled
+                                      ? const Color(0xff592b30)
+                                      : const Color(0xff8c704f),
+                                ),
+                              ),
+                            ),
+                            if (widget.caption case final caption?)
+                              Flexible(
+                                flex: 2,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 1,
+                                  ),
+                                  child: FittedBox(
+                                    child: Text(
+                                      caption,
+                                      textScaler: TextScaler.noScaling,
+                                      maxLines: 1,
+                                      style: const TextStyle(
+                                        fontFamily: 'Nunito',
+                                        fontSize: 15,
+                                        height: 1.1,
+                                        fontWeight: FontWeight.w800,
+                                        color: Color(0xff4a1f25),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            if (widget.caption != null) const Spacer(),
+                          ],
                         ),
                       ),
                     ),

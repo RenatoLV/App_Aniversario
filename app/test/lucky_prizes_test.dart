@@ -350,7 +350,9 @@ void main() {
       await t.tap(gift);
       await ready(t);
       expect(store.coins, 230);
-      expect(t.widget<FilledButton>(gift).onPressed, isNull);
+      // Redeemed: it moves to the closed group at the end.
+      expect(gift, findsNothing);
+      expect(find.text('Ya son tuyos · 1'), findsOneWidget);
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox());
       store.dispose();

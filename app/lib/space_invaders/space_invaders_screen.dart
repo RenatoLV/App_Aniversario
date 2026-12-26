@@ -152,7 +152,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
     }
     if (!mounted) return;
     _frame.value++;
-    final now = (SpaceHudState(_game), _ended);
+    final now = (SpaceHudState(_game), _ended, _runCoins);
     if (now != _shown) setState(() => _shown = now);
   }
 
@@ -208,6 +208,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
   }
 
   void _chooseLevel() => setState(() {
+    _selectedLevel = _unlockedLevel;
     _initRun(_game.leadCat, _selectedLevel);
     _started = false;
     _paused = false;
@@ -290,8 +291,8 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
   }
 
   /// Back to the level that was lost, already unlocked, instead of the one the
-  /// run started from. The endless stretch goes back to the last one.
-  int get _retryLevel => math.min(_game.level, _unlockedLevel);
+  /// run started from. The endless stretch, too, goes on where it stopped.
+  int get _retryLevel => _game.level;
 
   void _retry() {
     _selectedLevel = _retryLevel;
@@ -324,6 +325,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
   void _useMiau() {
     if (!_started || _paused || _ended) return;
     if (_game.tryMiau()) setState(() {});
+    _focusNode.requestFocus();
   }
 
   void _togglePause() {
@@ -331,8 +333,10 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
     setState(() {
       _paused = !_paused;
       _lastTick = null;
+      _leftHeld = _rightHeld = _fireHeld = false;
     });
     GameAudio.instance.pauseGame(_paused);
+    _focusNode.requestFocus();
   }
 
   void _openAudioSettings() {
@@ -348,8 +352,10 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
         setState(() {
           _paused = false;
           _lastTick = null;
+          _leftHeld = _rightHeld = _fireHeld = false;
         });
       }
+      if (mounted) _focusNode.requestFocus();
     });
   }
 
@@ -369,6 +375,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
             'Si la formación llega abajo, la misión termina aunque te queden corazones.\n\n'
             'Monedas y controles:\n'
             '• Desliza el dedo por el espacio o usa las flechas.\n'
+            '• Con teclado: Espacio dispara, X lanza el zarpazo y Esc pausa.\n'
             '• Atrapa monedas doradas en pleno vuelo para sumarlas directo a tu monedero.\n\n'
             'Zarpazo cósmico:\n'
             '• Se carga con 15 disparos que den en un enemigo. Los que fallan no suman.\n'
@@ -379,7 +386,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
             '• Punto rojo: láser que atraviesa enemigos.\n'
             '• Garras: disparo rápido.\n'
             '• Corazón: recupera una vida o activa el escudo.\n'
-            '• Repite la misma arma y se vuelve más fuerte.\n\n'
+            '• Repite un arma en el mismo nivel y vuelve más fuerte, aunque la primera se haya acabado.\n\n'
             'Al llegar un jefe cae un corazón. A mitad de vida se enoja, suelta un arma y usa un ataque especial que siempre deja un espacio para escapar.',
           ),
         ),
@@ -395,8 +402,10 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
         setState(() {
           _paused = false;
           _lastTick = null;
+          _leftHeld = _rightHeld = _fireHeld = false;
         });
       }
+      if (mounted) _focusNode.requestFocus();
     });
   }
 
@@ -415,6 +424,10 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
       if (up) _rightHeld = false;
       return KeyEventResult.handled;
     }
+    // Outside the game, space presses the focused button.
+    if (key == LogicalKeyboardKey.space && !_started) {
+      return KeyEventResult.ignored;
+    }
     if (key == LogicalKeyboardKey.space || key == LogicalKeyboardKey.arrowUp) {
       if (down) {
         _fireHeld = true;
@@ -427,7 +440,10 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
       if (event is KeyDownEvent) _useMiau();
       return KeyEventResult.handled;
     }
-    if (key == LogicalKeyboardKey.keyP && event is KeyDownEvent) {
+    if ((key == LogicalKeyboardKey.keyP || key == LogicalKeyboardKey.escape) &&
+        event is KeyDownEvent &&
+        _started &&
+        !_ended) {
       _togglePause();
       return KeyEventResult.handled;
     }
@@ -454,6 +470,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
               SpaceHudBar(
                 game: _game,
                 best: math.max(_best, _game.score),
+                coins: _runCoins,
                 started: _started,
                 paused: _paused,
                 reduceMotion: _reduceMotion,
@@ -544,7 +561,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
                       if (_game.victory)
                         SpaceVictoryOverlay(
                           score: _game.score,
-                          coins: _game.coinsCollected,
+                          coins: _runCoins,
                           best: math.max(_best, _game.score),
                           reward: _victoryReward ?? 0,
                           firstTime: _firstVictory,
@@ -570,7 +587,10 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
                     _game.tryFire();
                   }
                 },
-                onToggleAutoFire: () => setState(() => _autoFire = !_autoFire),
+                onToggleAutoFire: () {
+                  setState(() => _autoFire = !_autoFire);
+                  _focusNode.requestFocus();
+                },
               ),
             ],
           ),

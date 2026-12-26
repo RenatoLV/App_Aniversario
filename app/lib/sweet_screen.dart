@@ -38,6 +38,13 @@ class _SweetScreenState extends State<SweetScreen>
     with TickerProviderStateMixin {
   late SweetGame _game;
   int _paidBlasts = 0;
+
+  /// Furthest level reached. Past the campaign any of them can be chosen.
+  int _highest = 1;
+  bool get _campaignDone => _highest > sweetLevels.length;
+
+  /// Leaves the party of the spare moves and goes straight to the result.
+  bool _skipParty = false, _partying = false;
   late SweetFrame _frame;
   late final AnimationController _effects;
   late final AnimationController _power;
@@ -73,10 +80,13 @@ class _SweetScreenState extends State<SweetScreen>
         _game = SweetGame.fromJson(saved);
         final paid = saved['paidBlasts'];
         if (paid is int) _paidBlasts = paid.clamp(0, _game.explosions);
+        final highest = saved['highest'];
+        if (highest is int) _highest = highest;
       }
     } catch (_) {
       /* Keep the new board if a saved board is damaged. */
     }
+    _highest = math.max(_highest, _reached);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_game.won || _game.lost) _showResult();
     });
@@ -165,7 +175,10 @@ class _SweetScreenState extends State<SweetScreen>
     _power.forward(from: 0);
   }
 
+  int get _reached => _game.level + (_game.won ? 1 : 0);
+
   Future<void> _save() async {
+    _highest = math.max(_highest, _reached);
     try {
       await widget.store.rewardSweet(
         _game.id,
@@ -184,7 +197,11 @@ class _SweetScreenState extends State<SweetScreen>
       }
       final ok = await widget.store.prefs.setString(
         'sweet.v1',
-        jsonEncode({..._game.toJson(), 'paidBlasts': _paidBlasts}),
+        jsonEncode({
+          ..._game.toJson(),
+          'paidBlasts': _paidBlasts,
+          'highest': _highest,
+        }),
       );
       if (!ok) throw StateError('save');
     } catch (_) {
@@ -226,8 +243,12 @@ class _SweetScreenState extends State<SweetScreen>
     setState(() => _busy = true);
     await _save();
     var signalledClear = false;
+    _skipParty = false;
+    _partying = false;
     for (final frame in _game.frames) {
       if (!mounted) return;
+      if (_skipParty) break;
+      if (_game.won && frame.phase == SweetPhase.victory) _partying = true;
       if (frame.phase == SweetPhase.clear ||
           frame.phase == SweetPhase.enchant) {
         if (!_reduceMotion || !signalledClear) {
@@ -250,6 +271,7 @@ class _SweetScreenState extends State<SweetScreen>
       await Future<void>.delayed(duration);
     }
     if (!mounted) return;
+    _partying = false;
     _armHint();
     if (_game.won) GameAudio.instance.play(GameSfx.kitten);
     setState(() {
@@ -294,12 +316,17 @@ class _SweetScreenState extends State<SweetScreen>
       for (final g in goals)
         if (g.left > 0) _goalLabel(g.goal, g.left),
     ].join(' y ');
-    var rescued = false;
+    var rescued = false, picking = false;
+    final closing = _game.won && _game.level == sweetLevels.length;
     final next = await showGameResult(
       context,
       game: ResultTheme.sweet,
       victory: _game.won,
-      title: _game.won ? '¡Dulce victoria!' : '¡Una combinación más!',
+      title: closing
+          ? '¡Campaña completa!'
+          : _game.won
+          ? '¡Dulce victoria!'
+          : '¡Una combinación más!',
       detail: 'Candy Churu Cat · Nivel ${_game.level}',
       stat: '${_game.score} puntos',
       objective: Column(
@@ -323,6 +350,27 @@ class _SweetScreenState extends State<SweetScreen>
               borderRadius: BorderRadius.circular(6),
               color: const Color(0xff984273),
               backgroundColor: const Color(0xffeedbe7),
+            ),
+          ],
+          if (_game.won && _campaignDone) ...[
+            const SizedBox(height: 14),
+            Builder(
+              builder: (dialog) => SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  key: const ValueKey('sweet-pick-level'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    foregroundColor: const Color(0xff70415b),
+                  ),
+                  onPressed: () {
+                    picking = true;
+                    Navigator.pop(dialog);
+                  },
+                  icon: const Icon(Icons.grid_view_rounded),
+                  label: const Text('Elegir nivel'),
+                ),
+              ),
             ),
           ],
           if (_game.lost && _game.extraMoves > 0) ...[
@@ -354,21 +402,130 @@ class _SweetScreenState extends State<SweetScreen>
           ],
         ],
       ),
-      caption: _game.won
+      caption: closing
+          ? '¡Superaste los 20 niveles con Maru y Lady! +100 monedas. Sigue en el modo infinito, con menos movimientos en cada vuelta, o vuelve a tu nivel favorito.'
+          : _game.won && _replaying
+          ? '¡Objetivos cumplidos otra vez! +100 monedas. Repetir un nivel no suma poderes.'
+          : _game.won
           ? '¡Objetivos cumplidos! +100 monedas. Recuperas un poder de cada tipo para el siguiente nivel.'
           : !onlyJelly
           ? 'Te faltó: $missing. Tus poderes restantes se conservan al reintentar.'
           : 'Te ${layers == 1 ? 'faltó 1 capa' : 'faltaron $layers capas'} en $cells ${cells == 1 ? 'casilla' : 'casillas'}. Tus poderes restantes se conservan al reintentar.',
-      again: _game.won ? 'Siguiente nivel' : 'Reintentar',
+      again: closing
+          ? 'Modo infinito'
+          : _game.won
+          ? 'Siguiente nivel'
+          : 'Reintentar',
     );
     if (!mounted) return;
     if (rescued) {
       await _useExtraMoves();
+    } else if (picking) {
+      // Closing the list without choosing goes back to the result.
+      if (!await _pickLevel() && mounted) {
+        _resultShown = false;
+        unawaited(_showResult());
+      }
     } else if (next == true) {
       await _restart(next: _game.won);
     } else {
       Navigator.pop(context);
     }
+  }
+
+  /// The level just won had been won before.
+  bool get _replaying => _game.level + 1 < _highest;
+
+  Future<bool> _pickLevel() async {
+    if (_busy) return false;
+    final level = await showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: const Color(0xfffff5ed),
+      constraints: BoxConstraints(
+        maxWidth: 560,
+        maxHeight: MediaQuery.sizeOf(context).height * .85,
+      ),
+      builder: (sheet) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            children: [
+              const Text(
+                'Elige un nivel',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontWeight: FontWeight.w900, fontSize: 20),
+              ),
+              const Text(
+                'Empezarás con un tablero nuevo y tus poderes de ahora.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                key: const ValueKey('sweet-endless'),
+                style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+                onPressed: () => Navigator.pop(sheet, _highest),
+                icon: const Icon(Icons.all_inclusive_rounded),
+                label: Text('Modo infinito · nivel $_highest'),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (var n = 1; n <= sweetLevels.length; n++)
+                    OutlinedButton(
+                      key: ValueKey('sweet-level-$n'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(56, 48),
+                        visualDensity: VisualDensity.standard,
+                      ),
+                      onPressed: () => Navigator.pop(sheet, n),
+                      child: Text(
+                        '$n',
+                        semanticsLabel: 'Nivel $n, ${sweetLevels[n - 1].name}',
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (level == null || !mounted || _busy) return false;
+    await _start(level);
+    return true;
+  }
+
+  /// With moves to spare it asks first: it was easy to spend it by accident.
+  Future<void> _askExtraMoves() async {
+    if (_busy) return;
+    if (_game.moves > 5) {
+      final yes = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('¿Usar +5 ahora?'),
+          content: Text(
+            'Te quedan ${_game.moves} movimientos. Si lo guardas, también sirve cuando se acaben.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Usar +5'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Guardarlo'),
+            ),
+          ],
+        ),
+      );
+      if (yes != true || !mounted) return;
+    }
+    await _useExtraMoves();
   }
 
   Future<void> _useExtraMoves() async {
@@ -463,14 +620,21 @@ class _SweetScreenState extends State<SweetScreen>
       );
       if (yes != true || !mounted) return;
     }
+    await _start(
+      _game.level + (next ? 1 : 0),
+      bonus: next && !_replaying ? 1 : 0,
+    );
+  }
+
+  Future<void> _start(int level, {int bonus = 0}) async {
     setState(() {
       _paidBlasts = 0;
       _game = SweetGame(
-        level: _game.level + (next ? 1 : 0),
+        level: level,
         seed: DateTime.now().millisecondsSinceEpoch & 0xffffffff,
-        hammers: _game.hammers + (next ? 1 : 0),
-        switches: _game.switches + (next ? 1 : 0),
-        extraMoves: _game.extraMoves + (next ? 1 : 0),
+        hammers: _game.hammers + bonus,
+        switches: _game.switches + bonus,
+        extraMoves: _game.extraMoves + bonus,
       );
       _resultShown = false;
       _selected = null;
@@ -496,7 +660,7 @@ class _SweetScreenState extends State<SweetScreen>
           'Cada nivel muestra sus objetivos arriba del tablero: limpiar gelatina, juntar premios, romper glaseado, sumar puntos o bajar churus. Debes cumplirlos todos.\n\n'
           'Los churus no se combinan ni se rompen: combina debajo de ellos para bajarlos. Cuando uno esté justo sobre una flecha, deslízalo hacia ella.\n\n'
           'Combina junto al glaseado o al chocolate para romperlos; el chocolate crece si no lo tocas. Combina un premio atado para soltar su lazo.\n\n'
-          'Cada explosión de dulces da 5 monedas y completar un nivel da 100. Llegar a los niveles 5 y 10 desbloquea logros de premio único.\n\nEmpiezas con 3 martillos, 2 cambios libres y un +5; al superar un nivel recuperas uno de cada uno. El martillo y el cambio libre no gastan turno. El +5 también sirve si te quedas sin movimientos.\n\nSi te detienes unos segundos, dos fichas se moverán para darte una pista. Al ganar, los movimientos sobrantes se convierten en una fiesta de rayados.',
+          'Cada explosión de dulces da 5 monedas y completar un nivel da 100. Llegar a los niveles 5 y 10 desbloquea logros de premio único.\n\nEmpiezas con 3 martillos, 2 cambios libres y un +5; al superar un nivel recuperas uno de cada uno. El martillo y el cambio libre no gastan turno. El +5 también sirve si te quedas sin movimientos.\n\nSi te detienes unos segundos, dos fichas se moverán para darte una pista. Al ganar, los movimientos sobrantes se convierten en una fiesta de rayados: toca «Saltar» para ir al resultado.\n\nAl superar los 20 niveles se abre el modo infinito y puedes volver a cualquiera. Repetir un nivel no suma poderes.',
         ),
       ),
       actions: [
@@ -607,7 +771,45 @@ class _SweetScreenState extends State<SweetScreen>
       backgroundColor: const Color(0xfffff5ed),
       appBar: AppBar(
         backgroundColor: const Color(0xfffff5ed),
-        title: const Text('Candy Churu Cat'),
+        titleSpacing: 0,
+        title: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Candy Churu Cat'),
+              AnimatedBuilder(
+                animation: widget.store,
+                builder: (context, _) => Semantics(
+                  label: 'Tu monedero: ${widget.store.coins} monedas',
+                  excludeSemantics: true,
+                  child: Row(
+                    key: const ValueKey('sweet-wallet'),
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.monetization_on_rounded,
+                        color: Color(0xffa86a10),
+                        size: 18,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${widget.store.coins}',
+                        key: const ValueKey('sweet-wallet-balance'),
+                        style: const TextStyle(
+                          color: Color(0xff78512c),
+                          fontSize: 15,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
         actions: [
           if (canExpandBoard(context))
             TabletBoardToggle(
@@ -618,6 +820,12 @@ class _SweetScreenState extends State<SweetScreen>
               },
             ),
           const AudioSettingsButton(),
+          if (_campaignDone)
+            IconButton(
+              tooltip: 'Elegir nivel',
+              onPressed: _busy ? null : _pickLevel,
+              icon: const Icon(Icons.grid_view_rounded),
+            ),
           IconButton(
             tooltip: 'Cómo jugar',
             onPressed: _help,
@@ -691,7 +899,10 @@ class _SweetScreenState extends State<SweetScreen>
                             child: Column(
                               children: [
                                 Text(
-                                  'NIVEL ${_game.level}',
+                                  _game.level > sweetLevels.length
+                                      ? 'INFINITO · NIVEL ${_game.level}'
+                                      : 'NIVEL ${_game.level}',
+                                  textAlign: TextAlign.center,
                                   style: const TextStyle(
                                     fontSize: 12,
                                     letterSpacing: 2,
@@ -718,73 +929,6 @@ class _SweetScreenState extends State<SweetScreen>
                           ),
                           _mascot(CatKind.lady),
                         ],
-                      ),
-                      AnimatedBuilder(
-                        animation: widget.store,
-                        builder: (context, _) => Container(
-                          key: const ValueKey('sweet-wallet'),
-                          margin: const EdgeInsets.only(top: 8, bottom: 8),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xfffff3c5), Color(0xffffdfa1)],
-                            ),
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(
-                              color: const Color(0xfffffff1),
-                              width: 2,
-                            ),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x18a35c47),
-                                blurRadius: 12,
-                                offset: Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.monetization_on_rounded,
-                                color: Color(0xffc9821d),
-                                size: 28,
-                              ),
-                              const SizedBox(width: 9),
-                              const Flexible(
-                                child: Text(
-                                  'Tu monedero',
-                                  style: TextStyle(
-                                    color: Color(0xff78512c),
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Align(
-                                  alignment: Alignment.centerRight,
-                                  child: FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: Text(
-                                      '${widget.store.coins}',
-                                      key: const ValueKey(
-                                        'sweet-wallet-balance',
-                                      ),
-                                      style: const TextStyle(
-                                        color: Color(0xff78512c),
-                                        fontSize: 21,
-                                        fontWeight: FontWeight.w900,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
                       ),
                       const SizedBox(height: 6),
                       Row(
@@ -1016,36 +1160,53 @@ class _SweetScreenState extends State<SweetScreen>
                           ),
                         ),
                       ),
-                      Wrap(
-                        alignment: WrapAlignment.center,
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          _tool(
-                            '🔨',
-                            '${_game.hammers}',
-                            'hammer',
-                            _game.hammers,
+                      if (_partying)
+                        FilledButton.icon(
+                          key: const ValueKey('sweet-skip'),
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(96, 52),
                           ),
-                          _tool(
-                            '🔄',
-                            '${_game.switches}',
-                            'switch',
-                            _game.switches,
-                          ),
-                          OutlinedButton(
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size(48, 48),
-                              visualDensity: VisualDensity.standard,
+                          onPressed: () => setState(() => _skipParty = true),
+                          icon: const Icon(Icons.skip_next_rounded),
+                          label: const Text('Saltar'),
+                        )
+                      else
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            _tool(
+                              '🔨',
+                              '${_game.hammers}',
+                              'hammer',
+                              _game.hammers,
                             ),
-                            onPressed:
-                                _busy || _game.won || _game.extraMoves == 0
-                                ? null
-                                : _useExtraMoves,
-                            child: Text('+5 (${_game.extraMoves})'),
-                          ),
-                        ],
-                      ),
+                            _tool(
+                              '🔄',
+                              '${_game.switches}',
+                              'switch',
+                              _game.switches,
+                            ),
+                            Tooltip(
+                              message: 'Cinco movimientos más',
+                              child: OutlinedButton(
+                                style: _toolStyle(false),
+                                onPressed:
+                                    _busy || _game.won || _game.extraMoves == 0
+                                    ? null
+                                    : _askExtraMoves,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text('+5 (${_game.extraMoves})'),
+                                    const Text('Turnos', style: _toolName),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       const SizedBox(height: 8),
                       if (ended)
                         FilledButton.icon(
@@ -1171,6 +1332,15 @@ class _SweetScreenState extends State<SweetScreen>
       ),
     ),
   );
+  static const _toolName = TextStyle(fontSize: 12, height: 1.2);
+
+  ButtonStyle _toolStyle(bool active) => OutlinedButton.styleFrom(
+    minimumSize: const Size(84, 52),
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    visualDensity: VisualDensity.standard,
+    backgroundColor: active ? const Color(0xffffdba8) : null,
+  );
+
   Widget _tool(
     String icon,
     String count,
@@ -1181,11 +1351,7 @@ class _SweetScreenState extends State<SweetScreen>
         ? 'Martillo: toca una casilla para romperla sin gastar un movimiento'
         : 'Cambio libre: desliza dos fichas vecinas aunque no formen combinación',
     child: OutlinedButton(
-      style: OutlinedButton.styleFrom(
-        minimumSize: const Size(48, 48),
-        visualDensity: VisualDensity.standard,
-        backgroundColor: _booster == type ? const Color(0xffffdba8) : null,
-      ),
+      style: _toolStyle(_booster == type),
       onPressed: _busy || _game.won || _game.lost || remaining <= 0
           ? null
           : () => setState(() {
@@ -1204,7 +1370,16 @@ class _SweetScreenState extends State<SweetScreen>
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 2),
-              child: Text('$icon $count'),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('$icon $count'),
+                  Text(
+                    type == 'hammer' ? 'Martillo' : 'Cambio',
+                    style: _toolName,
+                  ),
+                ],
+              ),
             ),
             if (_booster == type)
               Positioned(

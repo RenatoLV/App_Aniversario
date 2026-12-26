@@ -192,7 +192,10 @@ void main() {
       expect(tester.getRect(find.text('+5 (1)')).bottom, lessThan(size.height));
       expect(tester.takeException(), isNull);
       await tester.tap(find.text('+5 (1)'));
-      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('Usar +5'));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('🐾 31 movimientos'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       await store.prefs.remove('sweet.v1');

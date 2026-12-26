@@ -160,6 +160,16 @@ class _SweetBoardMotion extends CustomPainter {
     final forming = frame.phase == SweetPhase.enchant;
     final rows = <int>{};
     final columns = <int>{};
+    for (final row in frame.beamRows) {
+      rows.add(row);
+      final y = _sweetCenter(row * 9, step).dy;
+      _beam(canvas, Offset(4, y), Offset(size.width - 4, y), ink, alpha);
+    }
+    for (final column in frame.beamColumns) {
+      columns.add(column);
+      final x = _sweetCenter(column, step).dx;
+      _beam(canvas, Offset(x, 4), Offset(x, size.height - 4), ink, alpha);
+    }
     for (final i in frame.affected) {
       if (frame.cells[i].hole) continue;
       final special = frame.cells[i].special;

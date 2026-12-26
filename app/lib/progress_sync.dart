@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -51,7 +52,11 @@ class ProgressSummary {
     final core = object(save['rincon.v1']);
     return ProgressSummary(
       cards: positiveEntries(core['cards']),
-      candyLevel: count(object(save['sweet.v1'])['level'], fallback: 1),
+      // Replaying an old level is not losing the furthest one.
+      candyLevel: math.max(
+        count(object(save['sweet.v1'])['level'], fallback: 1),
+        count(object(save['sweet.v1'])['highest'], fallback: 1),
+      ),
       zombieLevels: positiveEntries(object(save['marusZombies.v1'])['stars']),
       wordladyWins: count(object(save['wordle.v1'])['wins']),
       blockRecord: count(core['best']),

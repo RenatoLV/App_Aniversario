@@ -95,6 +95,27 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
   Timer? autoTimer;
   bool wheelReady = false;
 
+  /// Remembered on this device: it is a way to watch, never progress.
+  static const turboKey = 'lucky.turbo';
+  bool turbo = false;
+  final focus = FocusNode(debugLabel: 'lucky-palace');
+
+  void _toggleTurbo() {
+    setState(() => turbo = !turbo);
+    unawaited(widget.store?.prefs.setBool(turboKey, turbo));
+  }
+
+  /// Space spins as the big button does. A focused button keeps its own key.
+  KeyEventResult _key(FocusNode node, KeyEvent event) {
+    if (event.logicalKey != LogicalKeyboardKey.space ||
+        !node.hasPrimaryFocus ||
+        gallery) {
+      return KeyEventResult.ignored;
+    }
+    if (event is KeyDownEvent && _spinEnabled) _activateSpin();
+    return KeyEventResult.handled;
+  }
+
   /// The confirmed balance stays hidden until the reels show the result.
   bool get _suspense => financial && presentationActive && !visualSettled;
   int? get shownBalance => _suspense && receipt != null
@@ -130,6 +151,7 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
     engine = widget.engine ?? LuckyEngine();
     random = widget.random ?? LuckySeededRandom(20261019);
     mode = widget.initialMode;
+    turbo = widget.store?.prefs.getBool(turboKey) ?? false;
     if (mode == LuckyPlayMode.local &&
         (widget.engine != null || widget.random != null)) {
       mode = LuckyPlayMode.motor;
@@ -151,12 +173,12 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
               }
             }
           }
+          // The fast reels stop before their long sound does.
+          if (turbo && visualSettled && clockPhase?.$2 != true) {
+            GameAudio.instance.stopEffect(GameSfx.casinoSpin);
+          }
           // HUD/controls change only on phase boundaries. The art owns frame ticks.
-          final phase = (
-            clock.isAnimating,
-            visualSettled,
-            clock.isCompleted,
-          );
+          final phase = (clock.isAnimating, visualSettled, clock.isCompleted);
           if (clockPhase != phase) {
             clockPhase = phase;
             if (mounted) setState(() {});
@@ -293,7 +315,7 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
   }
 
   void _setTempo(LuckyRound? next) {
-    tempo = LuckyTempo.forRound(next);
+    tempo = LuckyTempo.forRound(next, turbo: turbo);
     clock.duration = tempo.duration;
   }
 
@@ -675,6 +697,7 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
     autoTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     clock.dispose();
+    focus.dispose();
     networkProbe?.cancel();
     if (audioPausedByUs) GameAudio.instance.pauseGame(false);
     // A late confirmed request stays in its repository; it never needs this widget.
@@ -714,219 +737,237 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
         surface: LuckyPalette.night,
       ),
     ),
-    child: Scaffold(
-      backgroundColor: LuckyPalette.night,
-      body: SafeArea(
-        child: Stack(
-          children: [
-            const Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              height: 13,
-              child: IgnorePointer(
-                child: ExcludeSemantics(
-                  child: CustomPaint(painter: ChristmasGarlandPainter(swags: 4)),
+    child: Focus(
+      focusNode: focus,
+      autofocus: true,
+      onKeyEvent: _key,
+      child: Scaffold(
+        backgroundColor: LuckyPalette.night,
+        body: SafeArea(
+          child: Stack(
+            children: [
+              const Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                height: 13,
+                child: IgnorePointer(
+                  child: ExcludeSemantics(
+                    child: CustomPaint(
+                      painter: ChristmasGarlandPainter(swags: 4),
+                    ),
+                  ),
                 ),
               ),
-            ),
-            LayoutBuilder(
-              builder: (context, constraints) {
-            if (financial) return _responsive(constraints);
-            final horizontal =
-                constraints.maxWidth > 700 &&
-                constraints.maxHeight < constraints.maxWidth * .7;
-            return Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 4, 12, 2),
-                  child: Row(
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  if (financial) return _responsive(constraints);
+                  final horizontal =
+                      constraints.maxWidth > 700 &&
+                      constraints.maxHeight < constraints.maxWidth * .7;
+                  return Column(
                     children: [
-                      IconButton(
-                        tooltip: 'Volver',
-                        onPressed: () => Navigator.maybePop(context),
-                        color: LuckyPalette.goldLight,
-                        icon: const Icon(Icons.arrow_back_rounded),
-                        constraints: const BoxConstraints(
-                          minHeight: 48,
-                          minWidth: 48,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: FittedBox(
-                          alignment: Alignment.centerLeft,
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            'LUCKY PALACE',
-                            style: LuckyPalette.text(18, title: true),
-                            maxLines: 1,
-                          ),
-                        ),
-                      ),
-                      if (!financial)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xff30203c),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: const Color(0xff72516a)),
-                          ),
-                          child: Text(
-                            (mode == LuckyPlayMode.motor || financial)
-                                ? 'Gratis: ${(!frame.settled && round != null) ? round!.before.remaining : bonus.remaining}'
-                                : 'Demo fija',
-                            style: LuckyPalette.text(
-                              12,
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 4, 12, 2),
+                        child: Row(
+                          children: [
+                            IconButton(
+                              tooltip: 'Volver',
+                              onPressed: () => Navigator.maybePop(context),
                               color: LuckyPalette.goldLight,
+                              icon: const Icon(Icons.arrow_back_rounded),
+                              constraints: const BoxConstraints(
+                                minHeight: 48,
+                                minWidth: 48,
+                              ),
                             ),
-                          ),
-                        ),
-                      if (financial)
-                        IconButton(
-                          key: const ValueKey('lucky-paytable'),
-                          tooltip: 'Tabla de pagos',
-                          onPressed: _paytable,
-                          icon: const Icon(
-                            Icons.info_outline_rounded,
-                            color: LuckyPalette.goldLight,
-                          ),
-                        ),
-                      if (financial && widget.enableDeveloperTools)
-                        PopupMenuButton<LuckyPlayMode>(
-                          key: const ValueKey('lucky-options'),
-                          tooltip: 'Opciones',
-                          enabled: !presentationActive,
-                          icon: const Icon(
-                            Icons.more_vert_rounded,
-                            color: LuckyPalette.goldLight,
-                          ),
-                          onSelected: (value) => unawaited(_selectMode(value)),
-                          itemBuilder: (_) => [
-                            for (final item in LuckyPlayMode.values)
-                              PopupMenuItem(
-                                value: item,
-                                key: ValueKey('lucky-mode-${item.name}'),
-                                child: Text(switch (item) {
-                                  LuckyPlayMode.local => 'Jugar con fichas',
-                                  LuckyPlayMode.online => 'Prueba de servidor',
-                                  LuckyPlayMode.motor =>
-                                    'Laboratorio del motor',
-                                  LuckyPlayMode.demo =>
-                                    'Demostraciones visuales',
-                                }),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: FittedBox(
+                                alignment: Alignment.centerLeft,
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  'LUCKY PALACE',
+                                  style: LuckyPalette.text(18, title: true),
+                                  maxLines: 1,
+                                ),
+                              ),
+                            ),
+                            if (!financial)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xff30203c),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                    color: const Color(0xff72516a),
+                                  ),
+                                ),
+                                child: Text(
+                                  (mode == LuckyPlayMode.motor || financial)
+                                      ? 'Gratis: ${(!frame.settled && round != null) ? round!.before.remaining : bonus.remaining}'
+                                      : 'Demo fija',
+                                  style: LuckyPalette.text(
+                                    12,
+                                    color: LuckyPalette.goldLight,
+                                  ),
+                                ),
+                              ),
+                            if (financial)
+                              IconButton(
+                                key: const ValueKey('lucky-paytable'),
+                                tooltip: 'Tabla de pagos',
+                                onPressed: _paytable,
+                                icon: const Icon(
+                                  Icons.info_outline_rounded,
+                                  color: LuckyPalette.goldLight,
+                                ),
+                              ),
+                            if (financial && widget.enableDeveloperTools)
+                              PopupMenuButton<LuckyPlayMode>(
+                                key: const ValueKey('lucky-options'),
+                                tooltip: 'Opciones',
+                                enabled: !presentationActive,
+                                icon: const Icon(
+                                  Icons.more_vert_rounded,
+                                  color: LuckyPalette.goldLight,
+                                ),
+                                onSelected: (value) =>
+                                    unawaited(_selectMode(value)),
+                                itemBuilder: (_) => [
+                                  for (final item in LuckyPlayMode.values)
+                                    PopupMenuItem(
+                                      value: item,
+                                      key: ValueKey('lucky-mode-${item.name}'),
+                                      child: Text(switch (item) {
+                                        LuckyPlayMode.local =>
+                                          'Jugar con fichas',
+                                        LuckyPlayMode.online =>
+                                          'Prueba de servidor',
+                                        LuckyPlayMode.motor =>
+                                          'Laboratorio del motor',
+                                        LuckyPlayMode.demo =>
+                                          'Demostraciones visuales',
+                                      }),
+                                    ),
+                                ],
                               ),
                           ],
                         ),
-                    ],
-                  ),
-                ),
-                if (financial)
-                  ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxHeight:
-                          constraints.maxHeight * (horizontal ? .32 : .35),
-                    ),
-                    child: SingleChildScrollView(
-                      key: const ValueKey('lucky-hud-scroll'),
-                      child: _walletBar(),
-                    ),
-                  ),
-                Expanded(child: gallery ? _gallery() : _machine(!horizontal)),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      if (horizontal && !gallery) Expanded(child: _status()),
+                      ),
                       if (financial)
-                        IconButton(
-                          key: const ValueKey('lucky-history'),
-                          tooltip: 'Historial',
-                          constraints: const BoxConstraints(
-                            minWidth: 48,
-                            minHeight: 48,
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight:
+                                constraints.maxHeight *
+                                (horizontal ? .32 : .35),
                           ),
-                          onPressed: repository == null
-                              ? null
-                              : () => unawaited(_history()),
-                          icon: const Icon(
-                            Icons.history,
-                            color: LuckyPalette.goldLight,
+                          child: SingleChildScrollView(
+                            key: const ValueKey('lucky-hud-scroll'),
+                            child: _walletBar(),
                           ),
                         ),
-                      IconButton(
-                        key: const ValueKey('lucky-pause'),
-                        tooltip: userPaused ? 'Reanudar' : 'Pausar',
-                        constraints: const BoxConstraints(
-                          minWidth: 48,
-                          minHeight: 48,
-                        ),
-                        onPressed: presentationActive ? _togglePause : null,
-                        icon: Icon(
-                          userPaused
-                              ? Icons.play_arrow_rounded
-                              : Icons.pause_rounded,
-                          color: LuckyPalette.goldLight,
+                      Expanded(
+                        child: gallery ? _gallery() : _machine(!horizontal),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            if (horizontal && !gallery)
+                              Expanded(child: _status()),
+                            if (financial)
+                              IconButton(
+                                key: const ValueKey('lucky-history'),
+                                tooltip: 'Historial',
+                                constraints: const BoxConstraints(
+                                  minWidth: 48,
+                                  minHeight: 48,
+                                ),
+                                onPressed: repository == null
+                                    ? null
+                                    : () => unawaited(_history()),
+                                icon: const Icon(
+                                  Icons.history,
+                                  color: LuckyPalette.goldLight,
+                                ),
+                              ),
+                            IconButton(
+                              key: const ValueKey('lucky-pause'),
+                              tooltip: userPaused ? 'Reanudar' : 'Pausar',
+                              constraints: const BoxConstraints(
+                                minWidth: 48,
+                                minHeight: 48,
+                              ),
+                              onPressed: presentationActive
+                                  ? _togglePause
+                                  : null,
+                              icon: Icon(
+                                userPaused
+                                    ? Icons.play_arrow_rounded
+                                    : Icons.pause_rounded,
+                                color: LuckyPalette.goldLight,
+                              ),
+                            ),
+                            AudioSettingsButton(
+                              color: LuckyPalette.goldLight,
+                              onOpen: () {
+                                if (presentationActive && !userPaused) {
+                                  _togglePause();
+                                  soundDialogPaused = true;
+                                }
+                              },
+                              onClose: () {
+                                if (soundDialogPaused) {
+                                  soundDialogPaused = false;
+                                  if (mounted && userPaused) _togglePause();
+                                }
+                              },
+                            ),
+                            if (widget.enableDeveloperTools)
+                              Flexible(
+                                child: TextButton.icon(
+                                  style: TextButton.styleFrom(
+                                    minimumSize: const Size(48, 48),
+                                    foregroundColor: LuckyPalette.goldLight,
+                                  ),
+                                  icon: Icon(
+                                    gallery
+                                        ? Icons.arrow_back_rounded
+                                        : Icons.grid_view_rounded,
+                                  ),
+                                  onPressed: () {
+                                    if (clock.isAnimating) skip();
+                                    setState(() => gallery = !gallery);
+                                  },
+                                  label: Text(
+                                    gallery
+                                        ? 'Volver al gabinete'
+                                        : financial &&
+                                              MediaQuery.textScalerOf(
+                                                    context,
+                                                  ).scale(15) >
+                                                  20
+                                        ? 'Símbolos'
+                                        : 'Explorar símbolos',
+                                    textAlign: TextAlign.center,
+                                    style: LuckyPalette.text(15),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
-                      AudioSettingsButton(
-                        color: LuckyPalette.goldLight,
-                        onOpen: () {
-                          if (presentationActive && !userPaused) {
-                            _togglePause();
-                            soundDialogPaused = true;
-                          }
-                        },
-                        onClose: () {
-                          if (soundDialogPaused) {
-                            soundDialogPaused = false;
-                            if (mounted && userPaused) _togglePause();
-                          }
-                        },
-                      ),
-                      if (widget.enableDeveloperTools)
-                        Flexible(
-                          child: TextButton.icon(
-                            style: TextButton.styleFrom(
-                              minimumSize: const Size(48, 48),
-                              foregroundColor: LuckyPalette.goldLight,
-                            ),
-                            icon: Icon(
-                              gallery
-                                  ? Icons.arrow_back_rounded
-                                  : Icons.grid_view_rounded,
-                            ),
-                            onPressed: () {
-                              if (clock.isAnimating) skip();
-                              setState(() => gallery = !gallery);
-                            },
-                            label: Text(
-                              gallery
-                                  ? 'Volver al gabinete'
-                                  : financial &&
-                                        MediaQuery.textScalerOf(
-                                              context,
-                                            ).scale(15) >
-                                            20
-                                  ? 'Símbolos'
-                                  : 'Explorar símbolos',
-                              textAlign: TextAlign.center,
-                              style: LuckyPalette.text(15),
-                            ),
-                          ),
-                        ),
                     ],
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
-          ],
+                  );
+                },
+              ),
+            ],
+          ),
         ),
       ),
     ),
@@ -1280,7 +1321,8 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
             style: LuckyPalette.text(14),
           ),
         ),
-        if (mode == LuckyPlayMode.local) _autoButton(),
+        if (mode == LuckyPlayMode.local)
+          Row(children: [_turboButton(), _autoButton()]),
         if (problems[repository] != null || storageError != null)
           Text(
             problems[repository] ?? storageError!,
@@ -1384,68 +1426,94 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
         children: [
           Row(
             children: [
-              Expanded(child: SizedBox(
-            height: 48,
-            child: TextButton.icon(
-              key: const ValueKey('lucky-details'),
-              onPressed: () => unawaited(_details()),
-              icon: Icon(
-                problem
-                    ? Icons.warning_amber_rounded
-                    : pending
-                    ? Icons.restore_rounded
-                    : refill
-                    ? Icons.add_circle_outline
-                    : Icons.receipt_long_rounded,
-                size: 20,
-              ),
-              label: Semantics(
-                liveRegion: true,
-                label: problem
-                    ? 'Revisar aviso de guardado o recuperación'
-                    : userPaused
-                    ? 'Partida en pausa'
-                    : waiting
-                    ? 'Guardando'
-                    : presentationActive && !visualSettled
-                    ? 'Girando'
-                    : _summaryResult,
-                excludeSemantics: true,
-                child: Text(
-                  problem
-                      ? 'Revisar aviso'
-                      : pending
-                      ? 'Ver pendiente'
-                      : refill
-                      ? 'Recargar fichas'
-                      : userPaused
-                      ? 'Pausa'
-                      : waiting
-                      ? 'Guardando'
-                      : presentationActive && !visualSettled
-                      ? 'Girando…'
-                      : policy.compact
-                      ? 'Último giro'
-                      : _summaryResult,
-                  key: ValueKey(
-                    userPaused ||
-                            waiting ||
-                            presentationActive && !visualSettled
-                        ? 'lucky-status'
-                        : 'lucky-net',
+              Expanded(
+                child: SizedBox(
+                  height: 48,
+                  child: TextButton.icon(
+                    key: const ValueKey('lucky-details'),
+                    onPressed: () => unawaited(_details()),
+                    icon: Icon(
+                      problem
+                          ? Icons.warning_amber_rounded
+                          : pending
+                          ? Icons.restore_rounded
+                          : refill
+                          ? Icons.add_circle_outline
+                          : Icons.receipt_long_rounded,
+                      size: 20,
+                    ),
+                    label: Semantics(
+                      liveRegion: true,
+                      label: problem
+                          ? 'Revisar aviso de guardado o recuperación'
+                          : userPaused
+                          ? 'Partida en pausa'
+                          : waiting
+                          ? 'Guardando'
+                          : presentationActive && !visualSettled
+                          ? 'Girando'
+                          : _summaryResult,
+                      excludeSemantics: true,
+                      child: Text(
+                        problem
+                            ? 'Revisar aviso'
+                            : pending
+                            ? 'Ver pendiente'
+                            : refill
+                            ? 'Recargar fichas'
+                            : userPaused
+                            ? 'Pausa'
+                            : waiting
+                            ? 'Guardando'
+                            : presentationActive && !visualSettled
+                            ? 'Girando…'
+                            : policy.compact
+                            ? 'Último giro'
+                            : _summaryResult,
+                        key: ValueKey(
+                          userPaused ||
+                                  waiting ||
+                                  presentationActive && !visualSettled
+                              ? 'lucky-status'
+                              : 'lucky-net',
+                        ),
+                        style: LuckyPalette.text(13),
+                      ),
+                    ),
                   ),
-                  style: LuckyPalette.text(13),
                 ),
               ),
-            ),
-          ),),
-              if (mode == LuckyPlayMode.local) _autoButton(),
+              if (mode == LuckyPlayMode.local) ...[
+                _turboButton(),
+                _autoButton(),
+              ],
             ],
           ),
         ],
       ),
     );
   }
+
+  Widget _turboButton() => Semantics(
+    toggled: turbo,
+    child: IconButton(
+      key: const ValueKey('lucky-turbo'),
+      tooltip: turbo
+          ? 'Modo Turbo activado: giros de segundo y medio'
+          : 'Activar Modo Turbo',
+      isSelected: turbo,
+      onPressed: _toggleTurbo,
+      style: IconButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        backgroundColor: turbo ? LuckyPalette.goldLight : null,
+        foregroundColor: turbo ? LuckyPalette.ink : null,
+      ),
+      icon: Icon(
+        Icons.bolt_rounded,
+        color: turbo ? LuckyPalette.ink : LuckyPalette.goldLight,
+      ),
+    ),
+  );
 
   Widget _autoButton() {
     final running = autoLeft > 0 || autoTimer?.isActive == true;
@@ -1454,8 +1522,7 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
       tooltip: running
           ? 'Detener giros automáticos, quedan $autoLeft'
           : 'Girar $autoRounds veces automáticamente',
-      onPressed:
-          running || (_autoAvailable && !waiting && !presentationActive)
+      onPressed: running || (_autoAvailable && !waiting && !presentationActive)
           ? _toggleAuto
           : null,
       icon: Badge(
@@ -1607,7 +1674,20 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
       ? 'Confirmando giro'
       : bonus.remaining > 0
       ? 'Girar gratis'
-      : 'Girar';
+      : 'Girar · ${payRules.wager}';
+
+  /// Short words that fit inside the button.
+  String get _spinCaption => recovered != null
+      ? 'Pendiente'
+      : userPaused
+      ? 'Seguir'
+      : presentationActive
+      ? 'Omitir'
+      : waiting
+      ? 'Espera…'
+      : bonus.remaining > 0
+      ? 'Girar gratis'
+      : 'Girar · ${payRules.wager}';
   bool get _spinEnabled =>
       !backgrounded &&
       (presentationActive || !financial || (!waiting && wallet != null));
@@ -1716,6 +1796,7 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
                   ? LuckySpinControl(
                       key: const ValueKey('lucky-spin'),
                       label: _spinLabel,
+                      caption: _spinCaption,
                       icon: userPaused
                           ? Icons.play_arrow_rounded
                           : presentationActive
@@ -1759,10 +1840,10 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
                       width: 64,
                       height: 68,
                       child: MotionAccent(
-                        progress:
-                            ((seconds - LuckyTempo.settle) /
-                                    .52)
-                                .clamp(0.0, 1.0),
+                        progress: ((seconds - LuckyTempo.settle) / .52).clamp(
+                          0.0,
+                          1.0,
+                        ),
                         motif: portrait
                             ? MotionMotif.glint
                             : MotionMotif.ribbon,

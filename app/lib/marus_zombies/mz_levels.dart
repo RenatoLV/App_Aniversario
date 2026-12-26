@@ -30,7 +30,13 @@ class MzLevel {
           MzCat.barrier,
           MzCat.ice,
           MzCat.catapult,
-          MzCat.values[7 + world.index.clamp(0, 3)],
+          // The one its world unlocks.
+          switch (world) {
+            MzWorld.pirates => MzCat.spring,
+            MzWorld.west => MzCat.lightning,
+            MzWorld.future => MzCat.laser,
+            _ => MzCat.boomerang,
+          },
         ]
       : mzUnlockedCats(world == MzWorld.cemetery ? 10 : id);
   List<MzEnemy> get enemies => [

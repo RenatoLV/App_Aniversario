@@ -59,6 +59,7 @@ class SpaceHudBar extends StatelessWidget {
     super.key,
     required this.game,
     required this.best,
+    required this.coins,
     required this.started,
     required this.paused,
     required this.reduceMotion,
@@ -68,6 +69,9 @@ class SpaceHudBar extends StatelessWidget {
 
   final SpaceInvadersGame game;
   final int best;
+
+  /// Everything the run has paid so far, prizes included.
+  final int coins;
   final bool started, paused, reduceMotion;
   final VoidCallback? onPause;
   final VoidCallback onHelp;
@@ -174,10 +178,10 @@ class SpaceHudBar extends StatelessWidget {
           ],
         ),
         Semantics(
-          label: '${game.coinsCollected} monedas recogidas',
+          label: '$coins monedas ganadas en esta partida',
           excludeSemantics: true,
           child: _Pop(
-            value: game.coinsCollected,
+            value: coins,
             still: reduceMotion,
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -185,7 +189,7 @@ class SpaceHudBar extends StatelessWidget {
                 const CustomPaint(size: Size(18, 16), painter: _CoinPainter()),
                 const SizedBox(width: 2),
                 Text(
-                  spaceNumber(game.coinsCollected),
+                  spaceNumber(coins),
                   key: const ValueKey('space-coins'),
                   style: const TextStyle(
                     color: _gold,

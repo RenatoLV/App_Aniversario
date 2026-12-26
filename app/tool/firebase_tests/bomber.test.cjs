@@ -101,7 +101,20 @@ async function main(){
   await api(a,'leave',{room:restartedAgain.room});
   const declined=await api(a,'invite',{target:c.id,mapId:2,cat:'lady'});
   await api(c,'decline',{room:declined.room});assert.equal(await rt(c,'bomberInvites/'+c.id+'/'+declined.room),null);
-  await api(a,'leave',{room:declined.room});
+  room=await rt(a,'bomberRooms/'+declined.room);assert.equal(room.state.status,'abandoned','a refusal closes the room at once');assert.equal(room.state.declined,true);
+  // One queue: different arenas meet, in one of the two chosen.
+  const roof=await api(a,'find',{mapId:1}),temple=await api(c,'find',{mapId:3});assert.equal(roof.room,temple.room);
+  room=await rt(a,'bomberRooms/'+roof.room);assert([1,3].includes(room.state.board.mapId));assert.equal(room.state.status,'ready');
+  await api(a,'rematch',{room:roof.room});await api(b,'rematch',{room:roof.room},false);
+  await api(a,'leave',{room:roof.room});await api(c,'leave',{room:roof.room});
+  // A rematch: first the request, then the answer, in the same arena.
+  const again=await api(a,'rematch',{room:roof.room,cat:'maru'});assert.notEqual(again.room,roof.room);
+  assert.equal((await rt(c,'bomberRooms/'+roof.room+'/rematch')).uid,a.id);
+  assert((await rt(c,'bomberInvites/'+c.id))[again.room]);
+  const yes=await api(c,'rematch',{room:roof.room,cat:'lady'});assert.equal(yes.room,again.room);
+  assert.equal((await rt(a,'bomberRooms/'+again.room)).state.board.mapId,room.state.board.mapId);
+  assert.equal(await rt(c,'bomberInvites/'+c.id+'/'+again.room),null);
+  await api(a,'leave',{room:again.room});await api(c,'leave',{room:again.room});
   // The daily cleaning removes old matches and their leftovers, nothing else.
   const fresh=await api(a,'find',{mapId:0}),stale='stale-room-000000',ago=Date.now()-7200000;
   await rt('admin','bomberRooms/'+stale,'PUT',{state:{status:'finished',createdAt:ago}});

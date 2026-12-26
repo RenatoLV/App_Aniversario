@@ -17,8 +17,18 @@ class LuckyTempo {
         null,
       );
 
-  factory LuckyTempo.forRound(LuckyRound? round) {
+  /// [turbo] keeps the same drawing in about a second and a half, without
+  /// suspense; only a big prize stays a little longer.
+  factory LuckyTempo.forRound(LuckyRound? round, {bool turbo = false}) {
     if (round == null) return LuckyTempo.steady();
+    if (turbo) {
+      final big = round.evaluation.total >= round.rules.wager * 20;
+      return LuckyTempo._(
+        [0, .9, big ? 2.7 : 1.5],
+        const [0, settle, LuckyDemoFrame.duration],
+        null,
+      );
+    }
     final from = tensionColumn(round);
     final wall = <double>[0], art = <double>[0];
     void reach(double artSecond, double wallSeconds) {

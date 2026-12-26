@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
@@ -44,6 +45,25 @@ class _LeapScreenState extends State<LeapScreen>
   final _focus = FocusNode(), _captureKey = GlobalKey();
   final Map<int, double> _touches = {};
   final Map<int, Offset> _dragOrigins = {};
+
+  /// Fingers that are down but have not moved: holding steers to their side,
+  /// after a moment, so that a drag does not begin with a pull.
+  final Map<int, (double, double)> _holds = {};
+  final Set<int> _dragging = {};
+  static const _holdDelay = .12;
+
+  void _steerHolds() => _holds.removeWhere((pointer, hold) {
+    if (_game.clock - hold.$1 < _holdDelay) return false;
+    _touches[pointer] = hold.$2;
+    return true;
+  });
+
+  void _foldUmbrella() {
+    if (!_running || !_game.closeUmbrella()) return;
+    GameAudio.instance.play(GameSfx.paper);
+    setState(() {});
+  }
+
   StreamSubscription<dynamic>? _tiltSubscription;
   bool _tiltEnabled = false;
   double _tiltDirection = 0;
@@ -207,7 +227,9 @@ class _LeapScreenState extends State<LeapScreen>
         ufos = _game.ufos,
         landings = _game.landings,
         umbrellas = _game.umbrellas,
-        springs = _game.springJumps;
+        springs = _game.springJumps,
+        broken = _game.stormsBroken;
+    _steerHolds();
     _game.step(
       (elapsed - previous).inMicroseconds / 1000000,
       _direction,
@@ -231,6 +253,10 @@ class _LeapScreenState extends State<LeapScreen>
       GameAudio.instance.play(GameSfx.abduction);
       HapticFeedback.heavyImpact();
     }
+    if (_game.stormsBroken > broken) {
+      GameAudio.instance.play(GameSfx.clear);
+      HapticFeedback.mediumImpact();
+    }
     if (_game.umbrellas > umbrellas) GameAudio.instance.play(GameSfx.paper);
     if (_game.landings > landings) {
       _springLanding = _game.springJumps > springs;
@@ -252,6 +278,7 @@ class _LeapScreenState extends State<LeapScreen>
       _record();
       _touches.clear();
       _dragOrigins.clear();
+      _holds.clear();
       _left = false;
       _right = false;
     }
@@ -302,6 +329,7 @@ class _LeapScreenState extends State<LeapScreen>
       _rocketFlash.reset();
       _touches.clear();
       _dragOrigins.clear();
+      _holds.clear();
       _left = false;
       _right = false;
     });
@@ -317,6 +345,7 @@ class _LeapScreenState extends State<LeapScreen>
     GameAudio.instance.pauseGame(pause);
     _touches.clear();
     _dragOrigins.clear();
+    _holds.clear();
     _left = false;
     _right = false;
     if (pause) {
@@ -433,6 +462,15 @@ class _LeapScreenState extends State<LeapScreen>
                 style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
               ),
               const Text('Equipa una estela para verla detrás de Maru o Lady.'),
+              const SizedBox(height: 6),
+              Text(
+                'Tienes ${widget.store.coins} 🪙',
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w900,
+                  color: Color(0xff7a4e07),
+                ),
+              ),
               if (shopError case final String error)
                 Semantics(
                   liveRegion: true,
@@ -517,6 +555,7 @@ class _LeapScreenState extends State<LeapScreen>
     _physics.stop();
     _touches.clear();
     _dragOrigins.clear();
+    _holds.clear();
     _left = false;
     _right = false;
     try {
@@ -584,6 +623,22 @@ class _LeapScreenState extends State<LeapScreen>
     }
     _focus.dispose();
     super.dispose();
+  }
+
+  /// The panel of the active power; with the umbrella it also folds it.
+  Widget _statusTap({required Widget child}) {
+    if (_game.umbrellaTime <= 0 || _game.boosting || _game.abducting) {
+      return IgnorePointer(child: child);
+    }
+    return Semantics(
+      button: true,
+      child: GestureDetector(
+        key: const ValueKey('leap-fold-umbrella'),
+        behavior: HitTestBehavior.opaque,
+        onTap: _foldUmbrella,
+        child: child,
+      ),
+    );
   }
 
   Widget _control(int direction) => Listener(
@@ -733,6 +788,12 @@ class _LeapScreenState extends State<LeapScreen>
               return KeyEventResult.handled;
             }
             if (event is KeyDownEvent &&
+                (event.logicalKey == LogicalKeyboardKey.arrowDown ||
+                    event.logicalKey == LogicalKeyboardKey.keyS)) {
+              _foldUmbrella();
+              return KeyEventResult.handled;
+            }
+            if (event is KeyDownEvent &&
                 (event.logicalKey == LogicalKeyboardKey.space ||
                     event.logicalKey == LogicalKeyboardKey.escape)) {
               _pause(!_paused);
@@ -759,9 +820,9 @@ class _LeapScreenState extends State<LeapScreen>
                               onPointerDown: (e) {
                                 if (_running) {
                                   _dragOrigins[e.pointer] = e.localPosition;
-                                  setState(
-                                    () => _touches[e.pointer] =
-                                        e.localPosition.dx < c.maxWidth / 2
+                                  _holds[e.pointer] = (
+                                    _game.clock,
+                                    e.localPosition.dx < c.maxWidth / 2
                                         ? -1
                                         : 1,
                                   );
@@ -770,8 +831,18 @@ class _LeapScreenState extends State<LeapScreen>
                               onPointerMove: (e) {
                                 final origin = _dragOrigins[e.pointer];
                                 if (_running && origin != null) {
-                                  final dx = e.localPosition.dx - origin.dx;
-                                  if (dx.abs() > 8) {
+                                  final delta = e.localPosition - origin;
+                                  final dx = delta.dx;
+                                  if (delta.dy > 56 &&
+                                      delta.dy > dx.abs() * 1.8) {
+                                    _foldUmbrella();
+                                  }
+                                  // Once it moved, the drag follows the finger
+                                  // all the way, back to the center included.
+                                  if (dx.abs() > 8 ||
+                                      _dragging.contains(e.pointer)) {
+                                    _dragging.add(e.pointer);
+                                    _holds.remove(e.pointer);
                                     _touches[e.pointer] = (dx / (60 * scale))
                                         .clamp(-1.0, 1.0);
                                   }
@@ -779,10 +850,14 @@ class _LeapScreenState extends State<LeapScreen>
                               },
                               onPointerUp: (e) => setState(() {
                                 _touches.remove(e.pointer);
+                                _holds.remove(e.pointer);
+                                _dragging.remove(e.pointer);
                                 _dragOrigins.remove(e.pointer);
                               }),
                               onPointerCancel: (e) => setState(() {
                                 _touches.remove(e.pointer);
+                                _holds.remove(e.pointer);
+                                _dragging.remove(e.pointer);
                                 _dragOrigins.remove(e.pointer);
                               }),
                               child: CustomPaint(
@@ -923,9 +998,9 @@ class _LeapScreenState extends State<LeapScreen>
                             ),
                           ),
                           Positioned(
-                            top: 105,
-                            left: 0,
-                            right: 0,
+                            // Low and to one side: the way up stays in sight.
+                            left: 12,
+                            bottom: 150,
                             child: IgnorePointer(
                               child: AnimatedBuilder(
                                 animation: _rocketFlash,
@@ -942,8 +1017,11 @@ class _LeapScreenState extends State<LeapScreen>
                                       child: Transform.scale(
                                         scale: .82 + _rocketFlash.value * .18,
                                         child: Container(
-                                          width: 132,
-                                          height: 132,
+                                          key: const ValueKey(
+                                            'leap-rocket-card',
+                                          ),
+                                          width: 72,
+                                          height: 72,
                                           clipBehavior: Clip.antiAlias,
                                           decoration: BoxDecoration(
                                             borderRadius: BorderRadius.circular(
@@ -966,7 +1044,7 @@ class _LeapScreenState extends State<LeapScreen>
                                           child: Image.asset(
                                             'assets/gato_cohete.png',
                                             fit: BoxFit.cover,
-                                            cacheWidth: 256,
+                                            cacheWidth: 216,
                                           ),
                                         ),
                                       ),
@@ -1144,31 +1222,33 @@ class _LeapScreenState extends State<LeapScreen>
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 _control(-1),
-                                Flexible(
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                    ),
-                                    child: TextButton.icon(
-                                      onPressed: _toggleTilt,
-                                      icon: Icon(
-                                        Icons.screen_rotation,
-                                        color: _tiltEnabled
-                                            ? Colors.lightGreenAccent
-                                            : Colors.white,
+                                // Browsers have no channel for the sensor.
+                                if (!kIsWeb)
+                                  Flexible(
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
                                       ),
-                                      label: Text(
-                                        _tiltEnabled
-                                            ? 'Inclinación ON'
-                                            : 'Inclinación OFF',
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 11,
+                                      child: TextButton.icon(
+                                        onPressed: _toggleTilt,
+                                        icon: Icon(
+                                          Icons.screen_rotation,
+                                          color: _tiltEnabled
+                                              ? Colors.lightGreenAccent
+                                              : Colors.white,
+                                        ),
+                                        label: Text(
+                                          _tiltEnabled
+                                              ? 'Inclinación ON'
+                                              : 'Inclinación OFF',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 11,
+                                          ),
                                         ),
                                       ),
                                     ),
                                   ),
-                                ),
                                 _control(1),
                               ],
                             ),
@@ -1181,8 +1261,11 @@ class _LeapScreenState extends State<LeapScreen>
                               bottom: 86,
                               left: 24,
                               right: 24,
-                              child: IgnorePointer(
+                              child: _statusTap(
                                 child: Container(
+                                  constraints: BoxConstraints(
+                                    minHeight: _game.umbrellaTime > 0 ? 48 : 0,
+                                  ),
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 12,
                                     vertical: 8,
@@ -1209,7 +1292,7 @@ class _LeapScreenState extends State<LeapScreen>
                                                   ? '🛸 Subiendo con la nave'
                                                   : '🛸 Bajando a la plataforma'
                                             : _game.umbrellaTime > 0
-                                            ? '☂️ Paraguas · ${_game.umbrellaTime.ceil()} s'
+                                            ? '☂️ Paraguas · ${_game.umbrellaTime.ceil()} s · toca para cerrarlo'
                                             : '👽 ¡De vuelta en las nubes!',
                                         textAlign: TextAlign.center,
                                         style: const TextStyle(
@@ -1416,7 +1499,7 @@ class _LeapScreenState extends State<LeapScreen>
                                                   ),
                                                   const SizedBox(height: 8),
                                                   const Text(
-                                                    'Arrastra el dedo a izquierda o derecha para dirigir el salto. También puedes mantener un lado o usar las flechas.\n\n🚀 Cohete: impulso de 2,4 s.\n🛸 OVNI: la nave te recoge y te lleva arriba.\n☂️ Paraguas: caída lenta durante 8 s.\nLos trampolines dorados te impulsan más alto.\nEvita las nubes eléctricas.',
+                                                    'Arrastra el dedo a izquierda o derecha para dirigir el salto. También puedes mantener un lado o usar las flechas.\n\n🚀 Cohete: impulso de 2,4 s que rompe los peligros.\n🛸 OVNI: la nave te recoge y te lleva arriba.\n☂️ Paraguas: caída lenta durante 8 s; tócalo o desliza hacia abajo para cerrarlo.\nLos trampolines dorados te impulsan más alto.\nEvita cristales, cables, nubes eléctricas, portales y naves.',
                                                     textAlign: TextAlign.center,
                                                     style: TextStyle(
                                                       fontSize: 13,
@@ -1529,6 +1612,25 @@ class LeapWorldPainter extends CustomPainter {
     this.trail = 'rainbow',
     super.repaint,
   });
+
+  /// How much it snows at a height: outdoors, never in the cave nor in space.
+  static double snowAt(double height) =>
+      ((height - LeapGame.meadowHeight) / 400).clamp(0.0, 1.0) *
+      ((LeapGame.spaceHeight - height) / 900).clamp(0.0, 1.0);
+
+  /// Two arms of stars turning behind the feet: place, color and strength.
+  static List<(Offset, int, double)> galaxyArm(double clock) => [
+    for (var arm = 0; arm < 2; arm++)
+      for (var i = 0; i < 15; i++)
+        (
+          Offset.fromDirection(
+            arm * math.pi + i * .36 - clock * 3.4,
+            4 + i * 1.9,
+          ).scale(1, .72),
+          (arm + i ~/ 5) % 3,
+          1 - i / 19,
+        ),
+  ];
 
   void _zoneHazard(
     Canvas canvas,
@@ -1754,7 +1856,8 @@ class LeapWorldPainter extends CustomPainter {
       );
       canvas.drawCircle(Offset(x, y), n % 4 == 0 ? 1.7 : .8, p);
     }
-    if (heaven < .4) {
+    final snow = snowAt(game.camera + height * .5);
+    if (snow > 0) {
       // Multi-depth falling snow responding smoothly to clock and vertical climb.
       for (var i = 0; i < 34; i++) {
         final near = i % 3 == 0;
@@ -1763,10 +1866,8 @@ class LeapWorldPainter extends CustomPainter {
         final scroll = game.camera * (near ? .38 : .18);
         final fall = game.clock * (near ? 54 : 30);
         final y = ((i * 83.3 + fall + scroll) % (height + 24)) - 12;
-        final alpha = ((1 - space * .55) * (near ? .72 : .42)).clamp(
-          0.14,
-          0.78,
-        );
+        final alpha =
+            snow * ((1 - space * .55) * (near ? .72 : .42)).clamp(0.14, 0.78);
         canvas.drawCircle(
           Offset(x, y),
           near ? 2.4 : 1.35,
@@ -1908,6 +2009,43 @@ class LeapWorldPainter extends CustomPainter {
               Color(0xff90d6ff),
               Color(0xffb7a0e9),
             ];
+      if (trail == 'galaxy') {
+        final heart = Offset(
+          game.x - game.vx.sign * math.min(game.vx.abs() * .05, 14),
+          foot + 34,
+        );
+        canvas.drawCircle(
+          heart,
+          15,
+          Paint()
+            ..shader = ui.Gradient.radial(heart, 15, const [
+              Color(0xccfff3d6),
+              Color(0x00926bff),
+            ]),
+        );
+        for (final (at, color, strength) in galaxyArm(game.clock)) {
+          final center = heart + at;
+          final paint = Paint()
+            ..color = colors[color].withValues(alpha: strength * .9);
+          canvas.drawCircle(center, .9 + strength * 1.9, paint);
+          if (at.distance > 14 && color == 1) {
+            // A few of them twinkle as small crosses.
+            paint.strokeWidth = 1;
+            final reach = 3.4 + math.sin(game.clock * 7 + at.dx);
+            canvas
+              ..drawLine(
+                center.translate(-reach, 0),
+                center.translate(reach, 0),
+                paint,
+              )
+              ..drawLine(
+                center.translate(0, -reach),
+                center.translate(0, reach),
+                paint,
+              );
+          }
+        }
+      }
       final count = trail == 'rainbow' ? 6 : 3;
       final trailOffset = game.vx.abs() < 1
           ? 0.0
@@ -1951,7 +2089,7 @@ class LeapWorldPainter extends CustomPainter {
           );
         }
       }
-      for (var n = 0; n < 14 && trail != 'rainbow'; n++) {
+      for (var n = 0; n < 14 && trail != 'rainbow' && trail != 'galaxy'; n++) {
         final age = (game.clock * 1.4 + n / 14) % 1;
         final spread = math.sin(n * 2.4 + game.clock * 2) * (4 + age * 17);
         final at = Offset(
@@ -2022,11 +2160,7 @@ class LeapWorldPainter extends CustomPainter {
       final y = height - (platform.y - game.camera) + vanish * 14;
       if (y < -40 || y > height + 40) continue;
       if (platform.kind == LeapPlatformKind.storm &&
-          !const [
-            LeapWorldZone.skyscrapers,
-            LeapWorldZone.upperSky,
-            LeapWorldZone.heaven,
-          ].contains(game.zoneAt(platform.y))) {
+          game.zoneAt(platform.y) != LeapWorldZone.skyscrapers) {
         _zoneHazard(
           canvas,
           Offset(platform.x, y),
@@ -2270,6 +2404,23 @@ class LeapWorldPainter extends CustomPainter {
           ),
         );
         tp.paint(canvas, Offset(platform.x - 6, y + 14));
+      }
+    }
+    for (final (x, y, since) in game.stormBursts) {
+      final t = ((game.clock - since) / .5).clamp(0.0, 1.0);
+      final center = Offset(x, height - (y - game.camera));
+      for (var i = 0; i < 10; i++) {
+        final way = Offset.fromDirection(i * math.pi / 5 + i % 3, 12 + t * 46);
+        canvas.drawLine(
+          center + way,
+          center + way * (1 + .22 * (1 - t)),
+          Paint()
+            ..color =
+                (i.isEven ? const Color(0xffffe39a) : const Color(0xffffffff))
+                    .withValues(alpha: 1 - t)
+            ..strokeWidth = 3 * (1 - t) + .5
+            ..strokeCap = StrokeCap.round,
+        );
       }
     }
     for (final pickup in game.pickups) {

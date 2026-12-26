@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -18,7 +19,7 @@ import 'bomber_painter.dart';
 import 'bomber_simulation.dart';
 
 /// What the menu should start after this match closes.
-enum BomberNext { again, harder }
+enum BomberNext { again, harder, rematch }
 
 String bomberMessage(Object error) {
   final text = '$error';
@@ -33,7 +34,12 @@ class BomberGameScreen extends StatefulWidget {
     required this.sim,
     required this.store,
     this.room,
+    this.connect,
   });
+
+  /// Tests replace the link with Firebase.
+  @visibleForTesting
+  final BomberNetwork Function(String room, BomberSimulation sim)? connect;
   final GameStore store;
   final BomberSimulation sim;
   final String? room;
@@ -78,7 +84,8 @@ class _BomberGameScreenState extends State<BomberGameScreen>
       if (effect == 'explosion') HapticFeedback.mediumImpact();
     };
     if (widget.room != null) {
-      network = BomberNetwork(widget.room!, sim)..start();
+      network = (widget.connect ?? BomberNetwork.new)(widget.room!, sim)
+        ..start();
     }
     ticker = createTicker(_tick)..start();
   }
@@ -146,6 +153,43 @@ class _BomberGameScreenState extends State<BomberGameScreen>
     if (!mounted) return;
     _messageAt = localTime;
     setState(() => message = text);
+  }
+
+  /// Plays against the AI without leaving the queue: the search keeps its place
+  /// and this screen comes back as soon as a rival appears.
+  Future<void> _practice() async {
+    final navigator = Navigator.of(context), here = ModalRoute.of(context);
+    BomberNext? next;
+    do {
+      final cat = _catOf(sim, sim.localId);
+      final route = MaterialPageRoute<BomberNext>(
+        builder: (_) => BomberGameScreen(
+          store: widget.store,
+          sim: BomberSimulation.training(
+            mapId: valueNum(sim.board['mapId']).toInt().clamp(0, 3),
+            cat: cat,
+            outfit: _outfitOf(sim, sim.localId).toJson(),
+            level: settings.level,
+            seed: DateTime.now().millisecondsSinceEpoch & 0x7fffffff,
+          ),
+        ),
+      );
+      void found() {
+        if (route.isActive && const {'ready', 'playing'}.contains(sim.status)) {
+          navigator.popUntil((r) => r == here);
+        }
+      }
+
+      sim.addListener(found);
+      next = await navigator.push(route);
+      if (!mounted) return;
+      sim.removeListener(found);
+      if (next == BomberNext.harder) {
+        settings.level = BomberLevel.values[settings.level.index + 1];
+        unawaited(settings.save());
+      }
+    } while (next != null && sim.status == 'waiting');
+    focus.requestFocus();
   }
 
   void _release() {
@@ -233,6 +277,10 @@ class _BomberGameScreenState extends State<BomberGameScreen>
     } else {
       keys.add(key);
     }
+    if (key == LogicalKeyboardKey.escape && event is KeyDownEvent) {
+      if (!_leaving) unawaited(_options());
+      return;
+    }
     if (key == LogicalKeyboardKey.space && event is KeyDownEvent) {
       bomb();
       return;
@@ -319,6 +367,7 @@ class _BomberGameScreenState extends State<BomberGameScreen>
               children: [
                 SizedBox(height: height, child: _board(arena)),
                 Expanded(child: _controls(arena)),
+                if (_hasKeyboard) _keysHint(),
               ],
             );
           },
@@ -344,7 +393,24 @@ class _BomberGameScreenState extends State<BomberGameScreen>
                 ],
               ),
       ),
+      if (_hasKeyboard && !_showResult) _keysHint(),
     ],
+  );
+
+  /// Browsers also report the system they run on.
+  static bool get _hasKeyboard => const {
+    TargetPlatform.windows,
+    TargetPlatform.macOS,
+    TargetPlatform.linux,
+  }.contains(defaultTargetPlatform);
+
+  Widget _keysHint() => const Padding(
+    padding: EdgeInsets.fromLTRB(12, 2, 12, 4),
+    child: Text(
+      'WASD o flechas: moverte · Espacio: bomba · Esc: opciones',
+      textAlign: TextAlign.center,
+      style: TextStyle(color: Colors.white70, fontSize: 12),
+    ),
   );
 
   Widget _controls(BomberArena arena) => Row(
@@ -518,6 +584,11 @@ class _BomberGameScreenState extends State<BomberGameScreen>
     );
   }
 
+  int get _waited =>
+      ((sim.now - valueNum(sim.state['createdAt'], sim.now + .0)) / 1000)
+          .floor()
+          .clamp(0, 60);
+
   Widget _waiting(BomberArena arena) {
     final counting = sim.status == 'playing' && sim.countdown > 0,
         searching = sim.status == 'waiting';
@@ -566,12 +637,36 @@ class _BomberGameScreenState extends State<BomberGameScreen>
                 ),
                 if (searching) ...[
                   const SizedBox(height: 8),
+                  Text(
+                    'Llevas ${_waited}s de 60',
+                    key: const ValueKey('bomber-waited'),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  FilledButton(
+                    style: _primary(arena).copyWith(
+                      minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
+                      textStyle: const WidgetStatePropertyAll(
+                        TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                      ),
+                    ),
+                    onPressed: _leaving ? null : _practice,
+                    child: const Text(
+                      'Practicar contra la IA',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
                   const Text(
-                    'La espera dura hasta un minuto.',
+                    'Sigues en la fila: volverás aquí si aparece un rival.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.white),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 10),
                   OutlinedButton(
                     style: OutlinedButton.styleFrom(
                       foregroundColor: Colors.white,
@@ -602,7 +697,13 @@ class _BomberGameScreenState extends State<BomberGameScreen>
             : null;
     final total = sim.coins + (won ? GameStore.bomberWinCoins : 0);
     final winnerId = draw ? sim.localId : winner as String;
-    final (title, detail) = !started
+    final declined = sim.state['declined'] == true;
+    final (title, detail) = declined
+        ? (
+            'Ahora no puede jugar',
+            'Rechazó tu invitación. Busca otro rival o juega contra la IA.',
+          )
+        : !started
         ? (
             'No apareció un rival',
             'Prueba otra vez o juega contra la IA mientras tanto.',
@@ -665,8 +766,50 @@ class _BomberGameScreenState extends State<BomberGameScreen>
                 ),
               if (message.isNotEmpty) _notices(),
               const SizedBox(height: 18),
+              if (network != null && started && sim.rival != null) ...[
+                ValueListenableBuilder(
+                  valueListenable: network!.rematch,
+                  builder: (context, asked, _) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (asked)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Semantics(
+                            liveRegion: true,
+                            child: Text(
+                              '${objectMap(sim.members[sim.rival])['name'] ?? 'Tu rival'} quiere la revancha',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Color(0xffffe3a3),
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
+                      FilledButton(
+                        style: _primary(arena),
+                        onPressed: _leaving
+                            ? null
+                            : () => _exit(BomberNext.rematch),
+                        child: Text(
+                          asked ? 'Aceptar revancha' : 'Pedir revancha',
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
               FilledButton(
-                style: _primary(arena),
+                style: network != null && started
+                    ? FilledButton.styleFrom(
+                        backgroundColor: Colors.white24,
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(48, 52),
+                      )
+                    : _primary(arena),
                 onPressed: _leaving ? null : () => _exit(BomberNext.again),
                 child: Text(
                   network == null ? 'Jugar de nuevo' : 'Buscar otra partida',
@@ -746,10 +889,22 @@ class _PlayerCard extends StatelessWidget {
       // Each fish adds 15 %; show how many it took.
       (KittenPower.fish, '${(math.log(speed) / math.log(1.15)).round()}'),
     ];
+    int left(String key) =>
+        math.max(0, ((valueNum(stats[key]) - sim.now) / 1000).ceil());
+    final box = left('boxUntil'), cake = left('shieldUntil');
+    final effects = [
+      if (alive && stats['paw'] == true)
+        (KittenPower.paw, 'Lista', 'patita de la suerte lista'),
+      if (alive && box > 0)
+        (KittenPower.box, '$box s', 'atraviesa cajas $box segundos'),
+      if (alive && cake > 0)
+        (KittenPower.cake, '$cake s', 'escudo $cake segundos'),
+    ];
     return Semantics(
       label:
           '$name: ${pips[0].$2} bombas, alcance ${pips[1].$2}, velocidad ${pips[2].$2}'
-          '${mine ? ', $coins monedas' : ''}${alive ? '' : ', eliminado'}',
+          '${mine ? ', $coins monedas' : ''}${alive ? '' : ', eliminado'}'
+          '${[for (final e in effects) ', ${e.$3}'].join()}',
       excludeSemantics: true,
       // The icons shrink if the text takes their room; the label says it all.
       child: MediaQuery.withClampedTextScaling(
@@ -829,6 +984,46 @@ class _PlayerCard extends StatelessWidget {
                         ],
                       ),
                     ),
+                    // Always there, so the arena does not move under the thumb.
+                    SizedBox(
+                      height: 18,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Row(
+                          children: [
+                            for (final (power, value, _) in effects)
+                              Container(
+                                margin: const EdgeInsets.only(right: 4),
+                                padding: const EdgeInsets.fromLTRB(3, 1, 6, 1),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xffffe3a3),
+                                  borderRadius: BorderRadius.circular(9),
+                                ),
+                                child: Row(
+                                  children: [
+                                    SizedBox.square(
+                                      dimension: 14,
+                                      child: CustomPaint(
+                                        painter: BomberPowerPainter(power),
+                                      ),
+                                    ),
+                                    Text(
+                                      ' $value',
+                                      style: const TextStyle(
+                                        color: Color(0xff2a2430),
+                                        fontSize: 11,
+                                        height: 1.1,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -888,7 +1083,7 @@ class _BomberOptionsSheetState extends State<BomberOptionsSheet> {
           Text('Cómo jugar', style: text.titleMedium),
           const SizedBox(height: 4),
           const Text(
-            'Rompe cajas, junta poderes y sé el último gatito en pie. La bomba explota en 2,8 segundos y las casillas rojas marcan hasta dónde llega. Las paredes frenan el fuego. Ganar entrega 150 monedas. En el computador usa las flechas o WASD, y la barra espaciadora para la bomba.',
+            'Rompe cajas, junta poderes y sé el último gatito en pie. La bomba explota en 2,8 segundos y las casillas rojas marcan hasta dónde llega. Las paredes frenan el fuego. Ganar entrega 150 monedas. En el computador usa las flechas o WASD, la barra espaciadora para la bomba y Esc para estas opciones.',
           ),
           const SizedBox(height: 10),
           const BomberPowerList(),

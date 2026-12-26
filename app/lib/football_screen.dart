@@ -5,6 +5,7 @@ import 'christmas_season.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'cat_character.dart';
+import 'audio_settings_panel.dart';
 import 'football_game.dart';
 import 'game_audio.dart';
 import 'house_day_cycle.dart';
@@ -12,6 +13,7 @@ import 'patio_art.dart';
 import 'patio_weather_bar.dart';
 import 'patio_weather.dart';
 import 'store.dart';
+import 'text_cache.dart';
 
 class FootballScreen extends StatefulWidget {
   const FootballScreen({
@@ -118,7 +120,9 @@ class _FootballScreenState extends State<FootballScreen>
         () => _message = switch (result) {
           FootballResult.goal =>
             game.surprised
-                ? '¡Golazo con curva! +${game.goalCoins} monedas'
+                ? game.goalCoins < GameStore.footballGoalCoins
+                      ? '¡Golazo con curva! +${game.goalCoins} por repetir esquina · Cambia y gana +40'
+                      : '¡Golazo con curva! +${game.goalCoins} monedas'
                 : game.goalCoins < GameStore.footballGoalCoins
                 ? '¡Gol! +${game.goalCoins} · Cambia de esquina y gana más'
                 : '¡Gol! +${game.goalCoins} monedas',
@@ -134,6 +138,28 @@ class _FootballScreenState extends State<FootballScreen>
         },
       );
     }
+  }
+
+  void _help() {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: const Text('Cómo jugar'),
+        content: const Text(
+          'Tiro: toca el balón o cerca de él, desliza hacia la portería y suelta. La línea muestra hasta dónde llega.\n\n'
+          'Curva: dibuja un arco y la línea cambia a naranja. Engaña al portero si no se la espera.\n\n'
+          'Portero: recuerda tus esquinas y también tus curvas. Un «!» avisa que te leyó y un «?!» que lo sorprendiste.\n\n'
+          'Monedas: un gol da 40. Si repites la esquina de tu último gol da 20 y después 10. Los tiros atajados no bajan el premio.',
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Entendido'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -158,8 +184,17 @@ class _FootballScreenState extends State<FootballScreen>
     clock: widget.clock,
     builder: (context, light) => Scaffold(
       appBar: AppBar(
-        title: const Text('Fútbol de patitas'),
+        title: const FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text('Fútbol de patitas'),
+        ),
         actions: [
+          IconButton(
+            tooltip: 'Cómo jugar',
+            icon: const Icon(Icons.help_outline_rounded),
+            onPressed: _help,
+          ),
+          const AudioSettingsButton(),
           IconButton(
             key: const ValueKey('goal-pause'),
             tooltip: _manualPaused ? 'Reanudar' : 'Pausar',
@@ -170,29 +205,6 @@ class _FootballScreenState extends State<FootballScreen>
               setState(() => _manualPaused = !_manualPaused);
               _syncPause();
             },
-          ),
-          AnimatedBuilder(
-            animation: widget.store,
-            builder: (context, _) => Center(
-              child: Padding(
-                padding: const EdgeInsets.only(right: 14),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.monetization_on_rounded,
-                      color: Color(0xffbe903d),
-                      size: 20,
-                    ),
-                    const SizedBox(width: 5),
-                    Text(
-                      '${widget.store.coins}',
-                      key: const ValueKey('goal-coins'),
-                      style: const TextStyle(fontWeight: FontWeight.w800),
-                    ),
-                  ],
-                ),
-              ),
-            ),
           ),
         ],
       ),
@@ -222,6 +234,27 @@ class _FootballScreenState extends State<FootballScreen>
                         style: const TextStyle(
                           fontSize: 21,
                           fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      AnimatedBuilder(
+                        animation: widget.store,
+                        builder: (context, _) => Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.monetization_on_rounded,
+                              color: Color(0xffbe903d),
+                              size: 20,
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              '${widget.store.coins}',
+                              key: const ValueKey('goal-coins'),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       Text(
@@ -289,13 +322,14 @@ class _FootballScreenState extends State<FootballScreen>
                               onPointerDown: (event) {
                                 if (_paused ||
                                     _pointer != null ||
-                                    !game.ready ||
-                                    (position(event.localPosition) - game.ball)
+                                    (position(event.localPosition) -
+                                                FootballGame.origin)
                                             .distance >
                                         math.max(
-                                          FootballGame.radius + 12,
-                                          26 * FootballGame.width / width,
-                                        )) {
+                                          64,
+                                          48 * FootballGame.width / width,
+                                        ) ||
+                                    !game.rearm()) {
                                   return;
                                 }
                                 _pointer = event.pointer;
@@ -552,25 +586,64 @@ class FootballPainter extends CustomPainter {
     c.translate(-55, -100);
     final CatPainter painter = keeper == CatKind.maru
         ? MaruPainter(
+            turn: game.glance * .4,
             phase: breeze.value,
             joy: game.result == FootballResult.save ? 1 : 0,
             outfit: outfit,
           )
         : LadyPainter(
+            turn: game.glance * .4,
             phase: breeze.value,
             joy: game.result == FootballResult.save ? 1 : 0,
             outfit: outfit,
           );
     painter.paint(c, const Size(110, 110));
     c.restore();
+    // What he makes of the shot, for as long as it flies.
+    final thought = !game.flying || game.result != null
+        ? null
+        : game.surprised
+        ? '?!'
+        : game.anticipated
+        ? '!'
+        : null;
+    if (thought != null) {
+      final at = Offset(game.keeperX + 34, 112);
+      c.drawCircle(at, 15, Paint()..color = const Color(0xfffffbea));
+      final label = textCache.get(
+        'goal-thought$thought',
+        () => TextSpan(
+          text: thought,
+          style: TextStyle(
+            fontSize: 19,
+            fontWeight: FontWeight.w900,
+            color: game.surprised
+                ? const Color(0xffb3492c)
+                : const Color(0xff2d6b4a),
+          ),
+        ),
+      );
+      label.paint(c, at - Offset(label.width / 2, label.height / 2));
+    }
+    if (game.canRearm) {
+      // The next ball is already there to be taken.
+      c.drawCircle(
+        FootballGame.origin,
+        FootballGame.radius,
+        Paint()..color = const Color(0x99ffffff),
+      );
+    }
     if (game.aim != null && (game.aim! - game.ball).distance > 5) {
       final delta = game.aim! - game.ball;
       final power = game.aimPower;
-      final strength = Color.lerp(
-        const Color(0xffffd96f),
-        const Color(0xff94efb1),
-        power,
-      )!;
+      final bent = game.aimCurve != 0;
+      final strength = bent
+          ? const Color(0xffff9d4d)
+          : Color.lerp(
+              const Color(0xffffd96f),
+              const Color(0xff94efb1),
+              power,
+            )!;
       c.drawRRect(
         RRect.fromRectAndRadius(
           const Rect.fromLTWH(140, 551, 120, 9),
@@ -585,7 +658,7 @@ class FootballPainter extends CustomPainter {
         ),
         Paint()..color = strength,
       );
-      final length = math.min(delta.distance, 170.0);
+      final length = game.aimLength;
       final dir = delta / delta.distance;
       final p = Paint()
         ..color = strength.withValues(alpha: .9)
@@ -597,6 +670,21 @@ class FootballPainter extends CustomPainter {
           game.ball +
           dir * n +
           side * (math.tan(game.aimCurve) * n * (1 - n / length));
+      if (bent) {
+        final label = textCache.get(
+          'goal-bend',
+          () => const TextSpan(
+            text: 'Con curva',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: Colors.white,
+              shadows: [Shadow(blurRadius: 4, color: Color(0xff1d3527))],
+            ),
+          ),
+        );
+        label.paint(c, Offset(268, 555 - label.height / 2));
+      }
       for (var n = 28.0; n < length; n += 17) {
         c.drawLine(along(n), along(n + 7), p);
       }

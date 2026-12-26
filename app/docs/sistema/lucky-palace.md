@@ -37,6 +37,9 @@ El arte usa una línea de tiempo fija de 6,2 s: los rodillos paran entre 2,00 y 
 | Dos Scatter a la vista y rodillos pendientes | Cada rodillo restante frena 0,7 s más y se ilumina |
 | Sin premio | Termina en 3,95 s |
 | Premio de 20 veces la apuesta o más | Un segundo extra de celebración |
+| Modo Turbo | Acorta la tirada a ~1,5 s (2,7 s en premios grandes para que alcancen a verse) |
+
+El botón principal muestra «Girar · 25» y en web responde a la barra espaciadora. En Patita de la Suerte hay botón directo «Otro igual · 10», aviso de ruleta diaria, pincel proporcional al boleto y máscara optimizada (`scratch_mask.dart`). En Premios, los ya canjeados se agrupan abajo y los controles 360° miden al menos 48 × 48.
 
 El suspenso aparece solo si el tercer Scatter todavía es posible. No se muestran «casi premios» falsos.
 

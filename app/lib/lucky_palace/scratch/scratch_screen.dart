@@ -7,6 +7,7 @@ import '../../audio_settings_panel.dart';
 import '../../store.dart';
 import '../lucky_prize_screen.dart';
 import '../art/lucky_cabinet_art.dart';
+import '../data/lucky_daily_wheel.dart';
 import '../data/lucky_database.dart';
 import '../data/lucky_models.dart';
 import '../data/local_lucky_repository.dart';
@@ -54,7 +55,8 @@ class _ScratchScreenState extends State<ScratchScreen>
       active = true,
       historyView = false,
       touched = false,
-      allowPop = false;
+      allowPop = false,
+      wheelReady = false;
   int? balance;
   String? error;
   Timer? saveTimer;
@@ -109,8 +111,19 @@ class _ScratchScreenState extends State<ScratchScreen>
         }
       });
       if (dirty) await _flush();
+      await _checkWheel();
     } catch (e) {
       _fail(e);
+    }
+  }
+
+  Future<void> _checkWheel() async {
+    if (widget.store == null || repo == null) return;
+    try {
+      final ready = await LuckyDailyWheel(repo!.storage).available();
+      if (mounted) setState(() => wheelReady = ready);
+    } catch (_) {
+      // Only a reminder dot; the prize screen explains and retries.
     }
   }
 
@@ -129,6 +142,7 @@ class _ScratchScreenState extends State<ScratchScreen>
     try {
       final next = await repo!.balance();
       if (mounted) setState(() => balance = next);
+      await _checkWheel();
     } catch (e) {
       _fail(e);
     }
@@ -408,7 +422,7 @@ class _ScratchScreenState extends State<ScratchScreen>
                       ),
                     ),
                   Text(
-                    'Rasca con un pincel de 36 dp. Al descubrir el 60% se revela el resto. Revelar todo no cobra ni vuelve a conceder premios. El resultado se guarda antes de mostrar el boleto.',
+                    'Rasca con el dedo o con el ratón. Al descubrir el 60% se revela el resto. Revelar todo no cobra ni vuelve a conceder premios. El resultado se guarda antes de mostrar el boleto.',
                     style: LuckyPalette.text(16),
                   ),
                   if (ticket != null) ...[
@@ -595,7 +609,9 @@ class _ScratchScreenState extends State<ScratchScreen>
                 height: 13,
                 child: IgnorePointer(
                   child: ExcludeSemantics(
-                    child: CustomPaint(painter: ChristmasGarlandPainter(swags: 4)),
+                    child: CustomPaint(
+                      painter: ChristmasGarlandPainter(swags: 4),
+                    ),
                   ),
                 ),
               ),
@@ -694,9 +710,15 @@ class _ScratchScreenState extends State<ScratchScreen>
       if (widget.store != null)
         IconButton(
           key: const ValueKey('scratch-prizes'),
-          tooltip: 'Premios de Lucky Palace',
+          tooltip: wheelReady
+              ? 'Premios de Lucky Palace. Tu ruleta diaria está lista'
+              : 'Premios de Lucky Palace',
           onPressed: busy ? null : _openPrizes,
-          icon: const Icon(Icons.card_giftcard_rounded),
+          icon: Badge(
+            isLabelVisible: wheelReady,
+            backgroundColor: LuckyPalette.pink,
+            child: const Icon(Icons.card_giftcard_rounded),
+          ),
         )
       else
         IconButton(
@@ -753,12 +775,31 @@ class _ScratchScreenState extends State<ScratchScreen>
                         ),
                       ],
                     )
-                  : Image.asset(
-                      t.asset('cover_preview'),
-                      width: 28,
-                      height: 40,
-                      cacheWidth: 56,
-                      excludeFromSemantics: true,
+                  : Row(
+                      children: [
+                        Image.asset(
+                          t.asset('cover_preview'),
+                          width: 28,
+                          height: 40,
+                          cacheWidth: 56,
+                          excludeFromSemantics: true,
+                        ),
+                        const SizedBox(width: 6),
+                        SizedBox(
+                          width: 78,
+                          height: 38,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              // Two short lines: the last word goes below.
+                              t.title.replaceFirst(RegExp(r' (?=\S+$)'), '\n'),
+                              style: LuckyPalette.text(13),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                      ],
                     ),
             ),
           ),
@@ -805,14 +846,54 @@ class _ScratchScreenState extends State<ScratchScreen>
               ? compact
                     ? 'Ver resultado'
                     : 'Premio ${ticket!.gross} · Neto ${ticket!.net >= 0 ? '+' : ''}${ticket!.net}'
-              : 'Rasca · ${(v * 100).floor()}%',
+              : 'Rasca · ${(v * 100).floor()}% / ${(ScratchRules.autoReveal * 100).round()}%',
           key: const ValueKey('scratch-status'),
           style: LuckyPalette.text(14),
         ),
       ),
     ),
   );
-  Widget _primary() => SizedBox(
+
+  /// The ticket is over and it was not opened from the history.
+  bool get _again =>
+      !busy &&
+      error == null &&
+      !historyView &&
+      !catalog &&
+      ticket?.revealed == true;
+  bool get _short => balance != null && balance! < ScratchRules.cost;
+
+  Widget _primary() {
+    if (!_again) return _mainButton();
+    final other = OutlinedButton(
+      key: const ValueKey('scratch-other'),
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(48, 64),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        foregroundColor: LuckyPalette.goldLight,
+        side: BorderSide(color: Color(theme.accent)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      ),
+      onPressed: () => unawaited(_catalog()),
+      child: Text(
+        'ELEGIR OTRO',
+        textAlign: TextAlign.center,
+        style: LuckyPalette.text(14, title: true),
+      ),
+    );
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(flex: 5, child: _mainButton()),
+          const SizedBox(width: 8),
+          Expanded(flex: 4, child: other),
+        ],
+      ),
+    );
+  }
+
+  Widget _mainButton() => SizedBox(
     width: double.infinity,
     child: FilledButton(
       key: const ValueKey('scratch-primary'),
@@ -832,7 +913,7 @@ class _ScratchScreenState extends State<ScratchScreen>
           : catalog
           ? () => unawaited(_open())
           : ticket?.revealed == true
-          ? () => unawaited(_catalog())
+          ? () => unawaited(_short ? _details() : _open())
           : () => unawaited(_reveal()),
       child: Text(
         error != null
@@ -846,7 +927,7 @@ class _ScratchScreenState extends State<ScratchScreen>
                   ? 'CONTINUAR BOLETO'
                   : 'ABRIR · ${ScratchRules.cost} FICHAS')
             : ticket?.revealed == true
-            ? 'OTRO BOLETO'
+            ? (_short ? 'RECARGAR FICHAS' : 'OTRO IGUAL · ${ScratchRules.cost}')
             : 'REVELAR TODO',
         textAlign: TextAlign.center,
         style: LuckyPalette.text(14, title: true, color: LuckyPalette.ink),

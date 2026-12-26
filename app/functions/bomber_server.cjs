@@ -21,17 +21,32 @@ async function member(uid,cat) {
 const clothes=outfit=>Object.fromEntries(['neck','head','eyes','body'].map(slot=>[slot,outfit?.[slot]])
   .filter(([,id])=>typeof id==='string'&&/^[\w-]{1,60}$/.test(id)));
 function motion(first,board) {const x=first?1.5:board.columns-1.5,y=first?board.rows-1.5:1.5;return {x,y,gx:Math.floor(x),gy:Math.floor(y),cell:E.key(Math.floor(x),Math.floor(y)),vx:0,vy:0,at:Date.now()};}
-async function join(id,uid,kitten) {
+/** Two arenas chosen, one queue: the draw decides. The seed stays the same. */
+function arenaFor(state,mapId,draw) {
+  const board=state.board;
+  if(mapId!==undefined&&mapId!==board.mapId&&draw()===1) state.board=E.board(board.seed,board.columns,board.rows,mapId);
+}
+async function join(id,uid,kitten,mapId) {
+  const pick=crypto.randomInt(2);
   const joined=await room(id).transaction(data=>{
     if(!data) return data; // A cold RTDB transaction retries with the server value.
     if(data.members?.[uid] && ['ready','playing','settling'].includes(data.state.status)) return data;
     if(data.state.status!=='waiting'||Date.now()-data.state.createdAt>WAIT||data.members[uid]||Object.keys(data.members).length!==1) return;
     if(data.invitedUid&&data.invitedUid!==uid) return;
+    arenaFor(data.state,mapId,()=>pick);
     data.members[uid]=kitten;data.state.players[uid]=E.player();data.state.status='ready';
     data.motion[uid]=motion(false,data.state.board);data.presence[uid]={online:true,at:Date.now()};return data;
   });
   if(!joined.committed||!joined.snapshot.child('members').child(uid).exists()) throw Error('La invitación expiró o la sala ya está ocupada.');
   await database().ref(`bomberUsers/${uid}/room`).set(id);
+}
+/** Who waits longest plays first: one ticket at a time, taken or left. */
+async function meet(slotRef,uid,mine,kitten,mapId) {
+  let candidate=null;const ticket=()=>({uid,room:mine.key,until:Date.now()+TICKET});
+  await slotRef.transaction(slot=>{candidate=null;if(slot&&slot.uid!==uid&&slot.until>Date.now()) {candidate=slot;return null;}return ticket();});
+  if(!candidate) return mine.key;
+  try {await join(candidate.room,uid,kitten,mapId);await mine.remove();return candidate.room;}
+  catch (_) {await slotRef.transaction(slot=>slot||ticket());return mine.key;}
 }
 const WAIT=60000,TICKET=60000;
 /** A room worth returning to: nobody can join one after its waiting time. */
@@ -63,12 +78,12 @@ exports.bomberMatch=onRequest({region:'us-central1',cors:true,maxInstances:4,mem
   try {
     const token=(req.get('Authorization')||'').match(/^Bearer (.+)$/)?.[1];if(!token) return res.status(401).json({error:'Inicia sesión con Google.'});
     const {uid}=await getAuth().verifyIdToken(token),input=req.body||{},rtdb=database();
-    if(['find','invite','accept'].includes(input.action)) {
+    if(['find','invite','accept','rematch'].includes(input.action)) {
       const assigned=(await rtdb.ref(`bomberUsers/${uid}/room`).get()).val();
       if(validRoom(assigned)) {
         const old=(await room(assigned).child('state').get()).val();
         if(open(old)) {
-          if(input.action==='find'||(input.action==='accept'&&input.room===assigned)) return res.json({room:assigned});throw Error('Termina o cancela tu partida anterior.');
+          if(['find','rematch'].includes(input.action)||(input.action==='accept'&&input.room===assigned)) return res.json({room:assigned});throw Error('Termina o cancela tu partida anterior.');
         }
       }
       const kitten=await member(uid,input.cat||'maru');
@@ -78,23 +93,34 @@ exports.bomberMatch=onRequest({region:'us-central1',cors:true,maxInstances:4,mem
         if(!data||data.until<Date.now()) throw Error('Esta invitación expiró.');
         await join(input.room,uid,kitten);await invite.remove();return res.json({room:input.room});
       }
-      const mapId=input.mapId??0;if(!Number.isInteger(mapId)||mapId<0||mapId>3) throw Error('Arena inválida.');
+      let mapId=input.mapId??0,target=input.action==='invite'?input.target:null;
+      if(input.action==='rematch') {
+        if(!validRoom(input.room)) throw Error('Sala inválida.');
+        const old=(await room(input.room).get()).val();
+        if(!old?.members?.[uid]) throw Error('No perteneces a esta partida.');
+        target=Object.keys(old.members).find(u=>u!==uid);
+        if(!target||!['finished','abandoned'].includes(old.state.status)) throw Error('Esta partida todavía no termina.');
+        mapId=old.state.board.mapId||0;
+      }
+      if(!Number.isInteger(mapId)||mapId<0||mapId>3) throw Error('Arena inválida.');
       if(input.action==='invite'&&(typeof input.target!=='string'||input.target===uid||!/^[\w-]{1,128}$/.test(input.target)||(await getFirestore().doc(`user_directory/${input.target}`).get()).exists===false)) throw Error('Jugador no disponible.');
       const myRoom=room(rtdb.ref('bomberRooms').push().key),seed=crypto.randomInt(0,2147483647);
-      await myRoom.set({members:{[uid]:kitten},state:E.create(seed,uid,mapId),motion:{[uid]:motion(true,E.board(seed,E.config.columns,E.config.rows,mapId))},presence:{[uid]:{online:true,at:Date.now()}},...(input.action==='invite'?{invitedUid:input.target}:{})});
+      await myRoom.set({members:{[uid]:kitten},state:E.create(seed,uid,mapId),motion:{[uid]:motion(true,E.board(seed,E.config.columns,E.config.rows,mapId))},presence:{[uid]:{online:true,at:Date.now()}},...(target?{invitedUid:target}:{})});
       let chosen=myRoom.key;
-      if(input.action==='invite') await rtdb.ref(`bomberInvites/${input.target}/${chosen}`).set({room:chosen,name:kitten.name,fromUid:uid,mapId,until:Date.now()+TICKET});
-      else {
-        let candidate=null;const lobby=rtdb.ref(`bomberLobby/${mapId}`);
-        await lobby.transaction(slot=>{candidate=null;if(slot&&slot.uid!==uid&&slot.until>Date.now()) {candidate=slot;return null;}return {uid,room:myRoom.key,until:Date.now()+TICKET};});
-        if(candidate) {
-          try {await join(candidate.room,uid,kitten);chosen=candidate.room;await myRoom.remove();}
-          catch (_) {await lobby.transaction(slot=>slot||{uid,room:myRoom.key,until:Date.now()+TICKET});}
-        }
-      }
+      if(input.action==='find') chosen=await meet(rtdb.ref('bomberLobby/all'),uid,myRoom,kitten,mapId);
+      if(input.action==='rematch') chosen=await meet(room(input.room).child('rematch'),uid,myRoom,kitten);
+      // Whoever already left the results finds the rematch among the invitations.
+      if(target&&chosen===myRoom.key) await rtdb.ref(`bomberInvites/${target}/${chosen}`).set({room:chosen,name:kitten.name,fromUid:uid,mapId,until:Date.now()+TICKET});
+      else if(target) await rtdb.ref(`bomberInvites/${uid}/${chosen}`).remove();
       await rtdb.ref(`bomberUsers/${uid}/room`).set(chosen);return res.json({room:chosen});
     }
-    if(input.action==='decline') {if(!validRoom(input.room)) throw Error('Invitación inválida.');await rtdb.ref(`bomberInvites/${uid}/${input.room}`).remove();return res.json({ok:true});}
+    if(input.action==='decline') {if(!validRoom(input.room)) throw Error('Invitación inválida.');await rtdb.ref(`bomberInvites/${uid}/${input.room}`).remove();
+      const wanted=room(input.room);
+      if((await wanted.child('invitedUid').get()).val()===uid) await wanted.child('state').transaction(s=>{
+        if(s?.status!=='waiting') return s;
+        s.status='abandoned';s.declined=true;s.result={winner:'draw',at:Date.now()};return s;
+      });
+      return res.json({ok:true});}
     if(!validRoom(input.room)) throw Error('Sala inválida.');
     const ref=room(input.room),data=(await ref.get()).val();if(!data?.members?.[uid]) throw Error('No perteneces a esta partida.');
     if(input.action==='ready') {
@@ -110,7 +136,7 @@ exports.bomberMatch=onRequest({region:'us-central1',cors:true,maxInstances:4,mem
       await settle(input.room,(s,_,now)=>{if(['waiting','ready'].includes(s.status)&&now-s.createdAt>WAIT) {s.status='abandoned';s.result={winner:'draw',at:now};}});
     } else if(input.action==='leave') {
       await ref.child('state').transaction(s=>{if(!s||['finished','abandoned'].includes(s.status)) return s;s.status='abandoned';s.result={winner:Object.keys(s.players).find(u=>u!==uid)||'draw',at:Date.now()};return s;});
-      await rtdb.ref(`bomberLobby/${data.state.board.mapId||0}`).transaction(slot=>slot?.uid===uid&&slot.room===input.room?null:slot);
+      await rtdb.ref('bomberLobby/all').transaction(slot=>slot?.uid===uid&&slot.room===input.room?null:slot);
       if(data.invitedUid) await rtdb.ref(`bomberInvites/${data.invitedUid}/${input.room}`).remove();
     } else throw Error('Acción inválida.');
     return res.json({ok:true});
@@ -151,4 +177,4 @@ async function clean(now=Date.now()) {
 exports.bomberCleanup=onSchedule({schedule:'every day 05:00',timeZone:'America/Santiago',region:'us-central1',maxInstances:1,memory:'256MiB'},async()=>{
   logger.info('Salas antiguas borradas',{rooms:await clean()});
 });
-Object.defineProperty(module.exports,'internals',{value:{open,clean,touches,clothes},enumerable:false});
+Object.defineProperty(module.exports,'internals',{value:{open,clean,touches,clothes,arenaFor},enumerable:false});

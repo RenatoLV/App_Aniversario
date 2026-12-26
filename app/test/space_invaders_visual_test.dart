@@ -150,6 +150,9 @@ void main() {
         .where((e) => e.kind == SpaceEnemyKind.diver)
         .toList();
     expect(divers.length, greaterThan(1));
+    for (final d in divers) {
+      d.diveTimer = 0;
+    }
     final start = {for (final d in divers) d: d.x};
     var sum = 0.0, count = 0;
     for (var i = 0; i < 84; i++) {

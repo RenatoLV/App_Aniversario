@@ -152,6 +152,12 @@ void main() {
 
     for (var i = 2; i < 15; i++) {
       expect(game.miauReady, isFalse);
+      // At the rhythm of a real weapon.
+      for (var wait = 0; wait < 14; wait++) {
+        game
+          ..lives = 3
+          ..step(1 / 60);
+      }
       game.bullets.add(shotAt(target));
       game.step(1 / 60);
     }

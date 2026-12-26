@@ -15,9 +15,12 @@
 - `blockStages` cambia el color del tablero al pasar 1.000, 2.500, 5.000 y 10.000 puntos. No cambia la dificultad.
 - Con animaciones reducidas quedan los textos y un desvanecido corto.
 
-## Arrastre
+## Arrastre y bandejas
 
-La pieza flota 48 px sobre el dedo (con mouse va en el puntero). `BlockGhost.snap` la lleva a la casilla libre más cercana, hasta 0,85 casillas. Las líneas que se completarían se encienden antes de soltar. Una pieza apagada en la bandeja no cabe en ningún lugar.
+- La pieza flota 48 px sobre el dedo; con ratón va directo en el puntero desde el primer arrastre y muestra vista previa al pasar sobre el tablero. Al tocar una casilla sin espacio exacto, busca la posición más cercana que cubra esa casilla.
+- `BlockGhost.snap` la lleva a la casilla libre más cercana, hasta 0,85 casillas. Las líneas que se completarían se encienden antes de soltar. Una pieza apagada en la bandeja no cabe en ningún lugar.
+- Al recargar la bandeja (`refill()`), si existe alguna pieza jugable para el tablero actual, se garantiza al menos una colocable.
+- En pantallas anchas (>= `minimumSplitWidth`) abre directo en vista extendida salvo preferencia guardada.
 
 ## Cuidado
 

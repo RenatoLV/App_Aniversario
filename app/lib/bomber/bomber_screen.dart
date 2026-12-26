@@ -90,7 +90,8 @@ class _BomberScreenState extends State<BomberScreen> {
       busy = true;
       error = '';
     });
-    var again = false;
+    BomberNext? next;
+    var played = '';
     try {
       // The server reads the saved wardrobe; finish any recent outfit change
       // before asking it to create the room's immutable character appearance.
@@ -111,15 +112,18 @@ class _BomberScreenState extends State<BomberScreen> {
         unawaited(BomberNetwork.request('leave', room: id));
         return;
       }
-      again =
-          await _open(BomberSimulation.network(Backend.uid!), id) ==
-          BomberNext.again;
+      next = await _open(BomberSimulation.network(Backend.uid!), id);
+      played = id;
     } catch (e) {
       if (mounted) setState(() => error = bomberMessage(e));
     } finally {
       if (mounted) setState(() => busy = false);
     }
-    if (again && mounted) unawaited(_connect('find'));
+    if (!mounted) return;
+    if (next == BomberNext.again) unawaited(_connect('find'));
+    if (next == BomberNext.rematch) {
+      unawaited(_connect('rematch', room: played));
+    }
   }
 
   Future<void> _decline(String room) async {
@@ -185,7 +189,15 @@ class _BomberScreenState extends State<BomberScreen> {
               const SizedBox(height: 18),
               _modes(arena),
               const SizedBox(height: 12),
-              if (online) ..._people(arena) else _levels(arena),
+              if (online) ...[
+                const Text(
+                  'Si tu rival eligió otra arena, se sortea entre las dos.',
+                  style: TextStyle(color: Colors.white),
+                ),
+                const SizedBox(height: 10),
+                ..._people(arena),
+              ] else
+                _levels(arena),
             ],
           ),
         ),

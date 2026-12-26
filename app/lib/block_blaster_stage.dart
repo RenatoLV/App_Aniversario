@@ -274,6 +274,22 @@ class BlockGhost {
   final Set<int> cells;
   final Set<int> lines = {};
 
+  /// Where a tap on [tile] leaves the piece: it starts there or, without room,
+  /// goes to the nearest spot that still covers the tile.
+  static int? at(BlockGame game, int shape, int tile) {
+    const n = BlockGame.size;
+    final x = tile % n, y = tile ~/ n;
+    int? best;
+    var nearest = double.infinity;
+    for (final c in BlockGame.shapes[shape]) {
+      final away = Offset(c.x.toDouble(), c.y.toDouble()).distance;
+      if (away >= nearest || !game.fits(shape, x - c.x, y - c.y)) continue;
+      nearest = away;
+      best = (y - c.y) * n + x - c.x;
+    }
+    return best;
+  }
+
   /// The free spot nearest to [x], [y] (in cells), like a small magnet.
   static int? snap(BlockGame game, int shape, double x, double y) {
     int? best;
@@ -669,10 +685,12 @@ class BlockPartyPainter extends CustomPainter {
           math.min(wanted, most) *
           (big ? Curves.easeOutBack.transform(enter) : enter);
       final half = Offset(fill.width, fill.height) / 2;
-      final double x = at.dx.clamp(
-        math.min(half.dx * zoom + 4, size.width / 2),
-        math.max(size.width - half.dx * zoom - 4, size.width / 2),
-      ).toDouble();
+      final double x = at.dx
+          .clamp(
+            math.min(half.dx * zoom + 4, size.width / 2),
+            math.max(size.width - half.dx * zoom - 4, size.width / 2),
+          )
+          .toDouble();
       final bounds = Rect.fromCenter(
         center: Offset.zero,
         width: fill.width + 16,

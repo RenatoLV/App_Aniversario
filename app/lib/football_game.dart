@@ -12,36 +12,48 @@ class FootballKeeperMemory {
   static const capacity = 16, minimumShots = 3;
   final List<FootballZone> _shots = [];
 
-  /// A bend surprises him only when the previous on-target shot was straight.
-  bool lastCurved = false;
+  final List<bool> _bends = [];
+  FootballZone? _lastGoal;
+  int _sameGoals = 0;
 
-  void record(FootballZone zone, {bool curved = false}) {
-    lastCurved = curved;
+  void record(FootballZone zone, {bool curved = false, bool goal = true}) {
     _shots.add(zone);
-    if (_shots.length > capacity) _shots.removeAt(0);
+    _bends.add(curved);
+    if (_shots.length > capacity) {
+      _shots.removeAt(0);
+      _bends.removeAt(0);
+    }
+    if (!goal) return;
+    _sameGoals = zone == _lastGoal ? _sameGoals + 1 : 1;
+    _lastGoal = zone;
   }
 
-  /// Consecutive latest shots that already went to [zone].
-  int repeats(FootballZone zone) =>
-      _shots.reversed.takeWhile((shot) => shot == zone).length;
+  /// Latest goals in a row that went to [zone]; saved shots do not count.
+  int repeats(FootballZone zone) => zone == _lastGoal ? _sameGoals : 0;
 
   /// Finds what usually followed the last two shots, then the last one, then
   /// the favourite zone. This also learns alternating patterns.
-  FootballZone? predict() {
-    if (_shots.length < minimumShots) return null;
-    for (final context in const [2, 1, 0]) {
-      final counts = <FootballZone, int>{};
-      FootballZone? best;
-      for (var i = context; i < _shots.length; i++) {
+  FootballZone? predict() => _habit(_shots, 2);
+
+  /// Whether he already waits for a bend, so that a fixed rhythm of straight
+  /// and curved shots stops surprising him.
+  bool get expectsBend => _habit(_bends, 3) ?? false;
+
+  static T? _habit<T extends Object>(List<T> past, int longest) {
+    if (past.length < minimumShots) return null;
+    for (var context = longest; context >= 0; context--) {
+      final counts = <T, int>{};
+      T? best;
+      for (var i = context; i < past.length; i++) {
         var same = true;
         for (var k = 1; k <= context; k++) {
-          if (_shots[i - k] != _shots[_shots.length - k]) same = false;
+          if (past[i - k] != past[past.length - k]) same = false;
         }
         if (!same) continue;
-        final zone = _shots[i];
-        counts[zone] = (counts[zone] ?? 0) + 1;
+        final value = past[i];
+        counts[value] = (counts[value] ?? 0) + 1;
         // Ties favour the most recent habit.
-        if (best == null || counts[zone]! >= counts[best]!) best = zone;
+        if (best == null || counts[value]! >= counts[best]!) best = value;
       }
       if (best != null) return best;
     }
@@ -61,6 +73,7 @@ class FootballGame extends ChangeNotifier {
   Offset ball = origin, velocity = Offset.zero;
   Offset? aim;
   double keeperX = 200, age = 0, rotation = 0, _resultAge = 0;
+  double _sincePost = 0;
   int goals = 0, streak = 0, attempts = 0;
   bool flying = false, touchedPost = false;
   FootballResult? result;
@@ -137,6 +150,38 @@ class FootballGame extends ChangeNotifier {
   Rect get keeper =>
       Rect.fromCenter(center: Offset(keeperX, keeperY), width: 68, height: 60);
   bool get ready => !flying && result == null;
+
+  /// The next ball can be taken this soon, without waiting for the party.
+  static const rearmTime = .35, drag = .48;
+  bool get canRearm => result != null && _resultAge >= rearmTime;
+
+  /// Puts the next ball in place. Returns whether it is possible to aim.
+  bool rearm() {
+    if (canRearm) {
+      _reset();
+      notifyListeners();
+    }
+    return ready;
+  }
+
+  /// How far the preview goes: up to the goal line, or as far as a push that
+  /// weak would roll.
+  double get aimLength {
+    if (aim == null) return 0;
+    final delta = aim! - ball;
+    if (delta.distance < 1) return 0;
+    final roll = delta.distance * 3.2 / drag;
+    if (delta.dy >= -8) return math.min(delta.distance, 40);
+    return math.min(roll, (ball.dy - goalY) / (-delta.dy / delta.distance));
+  }
+
+  /// Where the keeper looks while the player aims: -1 to 1.
+  double get glance => aim == null
+      ? 0
+      : ((aim! - ball).dx / math.max(40, (aim! - ball).distance) * 1.8).clamp(
+          -1.0,
+          1.0,
+        );
   double get resultAge => _resultAge;
 
   void point(Offset? end, {double curve = 0}) {
@@ -186,12 +231,13 @@ class FootballGame extends ChangeNotifier {
     goalCoins = goalPay[math.min(memory.repeats(_zone), goalPay.length - 1)];
     // Decided before he can see the shot: only earlier shots count.
     final predicted = memory.predict();
-    surprised = this.curve != 0 && !memory.lastCurved;
+    surprised = this.curve != 0 && !memory.expectsBend;
     _guess = !surprised && _random.nextDouble() < readChance ? predicted : null;
     flying = true;
     attempts++;
     age = 0;
     touchedPost = false;
+    _sincePost = 0;
     notifyListeners();
     return true;
   }
@@ -237,7 +283,8 @@ class FootballGame extends ChangeNotifier {
     final old = ball;
     ball += velocity * dt;
     rotation += velocity.dx * dt / radius;
-    velocity *= math.exp(-.48 * dt);
+    velocity *= math.exp(-drag * dt);
+    if (touchedPost) _sincePost += dt;
     for (final x in [leftPost, rightPost]) {
       final delta = ball - Offset(x, goalY), distance = delta.distance;
       if (distance < radius + 7) {
@@ -281,22 +328,33 @@ class FootballGame extends ChangeNotifier {
       velocity = Offset(-velocity.dx * .6, velocity.dy);
     }
     if (result == null &&
-        (ball.dy < goalY - 70 ||
-            ball.dy > height + radius ||
-            age > 4.5 ||
-            velocity.distance < 35)) {
-      _finish(
-        velocity.distance < 35 ? FootballResult.weak : FootballResult.wide,
-      );
+        (ball.dy < goalY - 40 || (touchedPost && _hopeless))) {
+      _finish(FootballResult.wide);
+    }
+    // Nobody waits for a ball that no longer gets there.
+    if (result == null && ((age > .6 && _short) || age > 2.4)) {
+      _finish(touchedPost ? FootballResult.wide : FootballResult.weak);
     }
   }
+
+  /// Off the post and going back, or too slow to come in.
+  bool get _hopeless =>
+      _sincePost > .3 && (velocity.dy >= 0 || velocity.distance < 90);
+
+  /// The drag stops the ball before the line.
+  bool get _short =>
+      ball.dy + math.min(0.0, velocity.dy) / drag > goalY - radius;
 
   void _finish(FootballResult outcome) {
     if (result != null) return;
     result = outcome;
     _resultAge = 0;
     if (outcome == FootballResult.goal || outcome == FootballResult.save) {
-      memory.record(_zone, curved: curve != 0);
+      memory.record(
+        _zone,
+        curved: curve != 0,
+        goal: outcome == FootballResult.goal,
+      );
     }
     if (outcome == FootballResult.goal) {
       goals++;

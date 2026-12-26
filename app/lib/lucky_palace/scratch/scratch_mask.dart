@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui';
 
 /// A binary alpha/occupancy mask. Same cells drive rendering and coverage.
 /// Coordinates use the manifest's 486×342 board, independent of viewport size.
@@ -20,6 +21,9 @@ class ScratchMask {
   static const width = 486.0, height = 342.0, corner = 18.0;
   final Uint8List bits;
   int cleared = 0, revision = 0;
+
+  /// Rows that the last [segment] could have changed.
+  int touchedTop = 0, touchedBottom = rows - 1;
   static final eligibleCount = [
     for (var y = 0; y < rows; y++)
       for (var x = 0; x < columns; x++)
@@ -80,6 +84,8 @@ class ScratchMask {
       0,
       rows - 1,
     );
+    touchedTop = top;
+    touchedBottom = bottom;
     final dx = bx - ax, dy = by - ay, d2 = dx * dx + dy * dy;
     var changed = false;
     for (var y = top; y <= bottom; y++) {
@@ -100,5 +106,43 @@ class ScratchMask {
     }
     if (changed) revision++;
     return changed;
+  }
+}
+
+/// The scratched area as spans per row, so a finger move reads again only the
+/// few rows under it instead of the whole ticket.
+class ScratchHoles {
+  final _spans = List.generate(ScratchMask.rows, (_) => <Rect>[]);
+  Path path = Path();
+
+  /// Cells read by the last update.
+  int scanned = 0;
+
+  void update(
+    ScratchMask mask, {
+    int top = 0,
+    int bottom = ScratchMask.rows - 1,
+  }) {
+    const w = ScratchMask.width / ScratchMask.columns,
+        h = ScratchMask.height / ScratchMask.rows;
+    scanned = 0;
+    for (var y = top; y <= bottom; y++) {
+      final row = _spans[y]..clear();
+      final offset = y * ScratchMask.columns;
+      var start = -1;
+      for (var x = 0; x <= ScratchMask.columns; x++) {
+        final open = x < ScratchMask.columns && mask.isSet(offset + x);
+        if (open && start < 0) start = x;
+        if (!open && start >= 0) {
+          row.add(Rect.fromLTRB(start * w, y * h, x * w, (y + 1) * h));
+          start = -1;
+        }
+      }
+      scanned += ScratchMask.columns;
+    }
+    path = Path();
+    for (final row in _spans) {
+      row.forEach(path.addRect);
+    }
   }
 }

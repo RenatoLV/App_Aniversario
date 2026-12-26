@@ -84,6 +84,9 @@ class SweetFrame {
   final int chain, score, moves;
   final String caption;
   final SweetEffect effect;
+
+  /// Lines swept by a fusion, whose two sweets are already spent.
+  final Set<int> beamRows, beamColumns;
   SweetFrame(
     SweetGame game,
     this.phase,
@@ -97,6 +100,8 @@ class SweetFrame {
        celebrations = [...game._celebrations],
        collected = [...game.collected],
        effect = game._effect,
+       beamRows = {...game._beamRows},
+       beamColumns = {...game._beamColumns},
        score = game.score,
        moves = game.moves;
 }
@@ -124,6 +129,7 @@ class SweetGame {
   final List<int> _secondColors = [];
   List<int> _celebrations = [];
   SweetEffect _effect = SweetEffect.match;
+  final _beamRows = <int>{}, _beamColumns = <int>{};
   SweetGame({
     this.level = 1,
     int seed = 73421,
@@ -227,7 +233,7 @@ class SweetGame {
   void _fillStable() {
     for (var i = 0; i < cells.length; i++) {
       final c = cells[i];
-      if (!c.playable || c.churu) continue;
+      if (!c.playable || c.churu || c.special == SweetSpecial.bomb) continue;
       final forbidden = <int>{};
       if (i % size >= 2 && cells[i - 1].color == cells[i - 2].color) {
         forbidden.add(cells[i - 1].color);
@@ -461,6 +467,14 @@ class SweetGame {
         n,
   };
 
+  void _aim(int i, {int radius = 0}) {
+    for (var d = -radius; d <= radius; d++) {
+      final row = i ~/ size + d, column = i % size + d;
+      if (row >= 0 && row < size) _beamRows.add(row);
+      if (column >= 0 && column < size) _beamColumns.add(column);
+    }
+  }
+
   Set<int> _fusion(int a, int b) {
     final sa = cells[a].special, sb = cells[b].special;
     final ca = cells[a].color, cb = cells[b].color;
@@ -504,8 +518,10 @@ class SweetGame {
       _secondBlasts.add((index: b, radius: 2));
     } else if (sa == SweetSpecial.wrapped || sb == SweetSpecial.wrapped) {
       hit.addAll(_cross(b, radius: 1));
+      _aim(b, radius: 1);
     } else {
       hit.addAll(_cross(b));
+      _aim(b);
     }
     return hit;
   }
@@ -514,6 +530,7 @@ class SweetGame {
     Set<int> initial, {
     int chain = 1,
     String caption = '¡Ñam! Una combinación',
+    bool untie = false,
   }) {
     final hit = {...initial};
     if (_effect == SweetEffect.match) {
@@ -535,6 +552,7 @@ class SweetGame {
       for (final i in hit.toList()) {
         if (!triggered.add(i)) continue;
         final c = cells[i];
+        if (untie && c.locked) continue;
         Set<int> extra = {};
         switch (c.special) {
           case SweetSpecial.row:
@@ -575,6 +593,8 @@ class SweetGame {
       explosions++;
     }
     _frame(SweetPhase.clear, caption, hit: hit, chain: chain);
+    _beamRows.clear();
+    _beamColumns.clear();
     final wasBlocked = <int>{
       for (final i in hit)
         if (!cells[i].playable) i,
@@ -598,7 +618,7 @@ class SweetGame {
       if (c.churu) continue;
       if (c.locked) {
         c.locked = false;
-        c.special = SweetSpecial.none;
+        if (!untie) c.special = SweetSpecial.none;
       } else if (_secondBlasts.any((b) => b.index == i)) {
         c.special = SweetSpecial.none;
       } else {
@@ -722,6 +742,7 @@ class SweetGame {
       }
       final matches = detect(pivot: pivot, verticalSwipe: verticalSwipe);
       pivot = null;
+      verticalSwipe = false; // Only the match of the swipe itself.
       if (matches.isEmpty && _secondBlasts.isEmpty && _secondColors.isEmpty) {
         if (!_deliver()) return;
         _fall();
@@ -897,7 +918,8 @@ class SweetGame {
     }
     hammers--;
     _celebrations = [i];
-    _clear({i}, caption: '¡Martillazo de patita!');
+    // On a tied sweet it only breaks the bow: its special stays usable.
+    _clear({i}, caption: '¡Martillazo de patita!', untie: true);
     _fall();
     _resolve();
     _finish();

@@ -21,6 +21,9 @@ class BomberNetwork {
   int? rivalGoneAt;
   Offset? lastPosition, lastVelocity;
 
+  /// The rival already asked to play again.
+  final rematch = ValueNotifier<bool>(false);
+
   /// Round trip to Firebase in ms, averaged; 0 until the first answer.
   final latency = ValueNotifier<int>(0);
 
@@ -92,7 +95,13 @@ class BomberNetwork {
       }),
     );
     // Separate branches, so a step of the rival does not resend the arena.
-    for (final branch in ['members', 'state', 'motion', 'presence']) {
+    for (final branch in [
+      'members',
+      'state',
+      'motion',
+      'presence',
+      'rematch',
+    ]) {
       subscriptions.add(
         room
             .child(branch)
@@ -100,7 +109,10 @@ class BomberNetwork {
             .listen(
               (event) {
                 if (closed || !event.snapshot.exists) return;
-                if (branch == 'presence') {
+                if (branch == 'rematch') {
+                  final asked = objectMap(event.snapshot.value);
+                  rematch.value = asked['uid'] == sim.rival;
+                } else if (branch == 'presence') {
                   _presence(objectMap(event.snapshot.value));
                 } else {
                   sim.receive({branch: event.snapshot.value});
@@ -268,5 +280,6 @@ class BomberNetwork {
     } catch (_) {}
     connection.dispose();
     latency.dispose();
+    rematch.dispose();
   }
 }

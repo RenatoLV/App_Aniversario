@@ -7,7 +7,7 @@ function board(seed, columns=config.columns, rows=config.rows, mapId=0) {
   const walls={}, crates={};
   for(let y=0;y<rows;y++) for(let x=0;x<columns;x++) {
     const k=key(x,y);
-    if(x===0 || y===0 || x===columns-1 || y===rows-1 || (x%2===0 && y%2===0 && !(mapId===1 && (y===6||y===rows-7)) && !(mapId===3 && (x===4||x===columns-5)))) walls[k]=true;
+    if(x===0 || y===0 || x===columns-1 || y===rows-1 || (x%2===0 && y%2===0 && !(mapId===1 && (y===4||y===rows-5)) && !(mapId===3 && (x===4||x===columns-5)))) walls[k]=true;
     else {
       const spawn=(x<=2 && y>=rows-3)||(x>=columns-3 && y<=2);
       const mx=Math.min(x,columns-1-x),my=Math.min(y,rows-1-y);

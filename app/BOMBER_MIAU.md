@@ -26,7 +26,7 @@ Duelo de dos gatos en una arena de **11 × 13** con entradas libres junto a ambo
 
 ## Partidas en línea
 
-Requiere iniciar sesión con Google. Permite buscar rival en la arena elegida o buscar otro jugador por nombre (`PeopleSearch`) para enviarle una invitación; el destinatario puede aceptar o rechazar desde el menú de Bomber Miau. Invitaciones y búsqueda duran un minuto; las partidas duran tres minutos con cuenta atrás inicial y diez segundos de margen tras desconexión.
+Requiere iniciar sesión con Google. Permite buscar rival en una **cola única** (sorteando entre las arenas elegidas por ambos jugadores) o buscar otro jugador por nombre (`PeopleSearch`) para enviarle una invitación; el destinatario puede aceptar o rechazar desde el menú de Bomber Miau (rechazar avisa y cierra la sala). Durante la espera de 60 s se puede practicar contra la IA sin perder el turno en la cola, y al terminar un duelo en línea se ofrece **revancha** directa con el mismo rival (`rematch`). Las partidas duran tres minutos con cuenta atrás inicial y diez segundos de margen tras desconexión.
 
 Firebase Realtime Database comparte `members`, `state`, `motion` y `presence` en escuchas separadas por rama (`bomber_network.dart`). El movimiento local se muestra de inmediato y los giros se envían en 40 ms o menos (marcha cada 100 ms), sobre una sola conexión HTTP reutilizada. Las Cloud Functions `bomberMatch`, `bomberBomb` y `bomberContact` validan emparejamiento, invitaciones, cuenta atrás, bombas, poderes, contacto tardío con fuego y resultado.
 

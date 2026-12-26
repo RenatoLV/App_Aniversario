@@ -116,6 +116,8 @@ void main() {
         t,
       ) async {
         final store = await prepareMenu(t, size, scale);
+        // Without this choice, wide screens open Block Blaster expanded.
+        await store.prefs.setBool('ui.blocks.wide', false);
         await t.pumpWidget(MaterialApp(home: buildGame(store)));
         await t.pump();
         final board = find.byKey(ValueKey(boardKey));

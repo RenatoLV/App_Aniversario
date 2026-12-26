@@ -40,7 +40,7 @@ class MzFieldGuide extends StatelessWidget {
           MzWorld.pirates =>
             'El Corsario puede aterrizar dentro del jardín; el Loro puede llevarse gatos. Resorte empuja al contacto, pero no mueve al jefe.',
           MzWorld.west =>
-            'Selecciona Carrito, toca un carro en la columna de vías y después su nueva fila libre. Vigila al Minero que aparece detrás.',
+            'Toca un carro en la columna de vías y después su nueva fila libre. Vigila al Minero que aparece detrás.',
           MzWorld.future =>
             'Los nodos comparten el atún entre gatos del mismo símbolo. Láser atraviesa la protección. El jefe llega en la última misión.',
           MzWorld.patio =>

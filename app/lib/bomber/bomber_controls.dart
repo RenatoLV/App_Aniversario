@@ -56,6 +56,13 @@ class BomberJoystick extends StatefulWidget {
   final ValueChanged<Offset> onChanged;
   final Color color;
   final bool arrows;
+
+  /// Side of each fixed arrow in an area of this size.
+  static double arrowSize(Size size) {
+    final radius = math.min(84.0, size.shortestSide / 2 - 1);
+    return math.min(radius, math.max(48, radius * .667));
+  }
+
   @override
   State<BomberJoystick> createState() => _BomberJoystickState();
 }
@@ -175,8 +182,12 @@ class _StickPainter extends CustomPainter {
 
   @override
   void paint(Canvas c, Size size) {
-    final radius = math.min(66.0, size.shortestSide / 2 - 4);
+    final radius = arrows
+        ? math.min(84.0, size.shortestSide / 2 - 1)
+        : math.min(66.0, size.shortestSide / 2 - 4);
     if (radius <= 0) return;
+    // Three equal squares per side: 48 or more in the space of a phone.
+    final square = BomberJoystick.arrowSize(size) / 2;
     for (final d in const [
       Offset(1, 0),
       Offset(-1, 0),
@@ -184,8 +195,8 @@ class _StickPainter extends CustomPainter {
       Offset(0, -1),
     ]) {
       final on = d == direction,
-          at = centre + d * radius * (arrows ? .66 : .74),
-          half = radius * (arrows ? .32 : .15);
+          at = centre + d * (arrows ? radius - square : radius * .74),
+          half = arrows ? square : radius * .15;
       if (arrows) {
         c.drawRRect(
           RRect.fromRectAndRadius(

@@ -20,8 +20,9 @@ Maru y Lady son **el mismo modelo en todos los juegos**: el de `lib/cat_characte
 ## Controles
 
 - El gato avanza en cuatro direcciones a velocidad completa y puede pedir el giro antes de llegar a la esquina.
-- La palanca aparece donde se apoya el pulgar. En Opciones hay flechas fijas y modo zurdo.
+- La palanca aparece donde se apoya el pulgar. En Opciones hay flechas fijas (>= 48 px) y modo zurdo. En PC/web se usan `WASD`/flechas, `Espacio` y `Esc` (opciones).
 - Las preferencias viven en `bomber.settings`, solo en ese teléfono.
+- `_PlayerCard` muestra también los poderes temporales activos (`paw`, `box`, `cake`) con su tiempo restante.
 
 ## IA
 
@@ -33,6 +34,6 @@ Cada nivel cambia el ritmo, la reacción, la espera entre bombas y si busca o en
 
 ## Servidor
 
-El tamaño del tablero está en `functions/bomber_engine.cjs` y en `BomberConfig`. El cliente dibuja el tamaño que manda la sala, así que funciona aunque las funciones desplegadas sigan en 13 × 15.
+El tamaño del tablero está en `functions/bomber_engine.cjs` y en `BomberConfig` (11 × 13; Azotea lunar abre dos filas simétricas). El emparejamiento usa una sola cola (`bomberLobby`) que sortea entre las arenas elegidas; durante la espera puedes practicar contra la IA conservando tu lugar, al rechazar una invitación se cierra la sala y al terminar hay revancha directa con el mismo rival (`action: 'rematch'`). El cliente dibuja el tamaño que manda la sala, así que funciona aunque las funciones desplegadas sigan en 13 × 15.
 
 La red se explica en [tiempo-real.md](tiempo-real.md).

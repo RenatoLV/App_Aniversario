@@ -13,6 +13,10 @@ class ScratchSurface extends StatefulWidget {
     this.enabled = true,
     this.onStart,
   });
+
+  /// Part of the ticket, not of the screen: the same strokes open a small and
+  /// a large ticket.
+  static const brush = 34.0;
   final ui.Image foil;
   final ScratchMask mask;
   final bool revealed, enabled;
@@ -27,7 +31,7 @@ class _ScratchSurfaceState extends State<ScratchSurface>
   final pointers = <int, Offset>{};
   final revision = ValueNotifier<int>(0);
   late final AnimationController dust;
-  Path holes = Path();
+  final holes = ScratchHoles();
   final flecks = <Offset>[];
   bool dragging = false;
   @override
@@ -48,31 +52,16 @@ class _ScratchSurfaceState extends State<ScratchSurface>
     }
   }
 
-  void _rebuildPath() {
-    final p = Path();
-    for (var y = 0; y < ScratchMask.rows; y++) {
-      var x = 0;
-      while (x < ScratchMask.columns) {
-        if (!widget.mask.isSet(y * ScratchMask.columns + x)) {
-          x++;
-          continue;
-        }
-        final start = x;
-        while (x < ScratchMask.columns &&
-            widget.mask.isSet(y * ScratchMask.columns + x)) {
-          x++;
-        }
-        p.addRect(
-          Rect.fromLTRB(
-            start * ScratchMask.width / ScratchMask.columns,
-            y * ScratchMask.height / ScratchMask.rows,
-            x * ScratchMask.width / ScratchMask.columns,
-            (y + 1) * ScratchMask.height / ScratchMask.rows,
-          ),
-        );
-      }
+  void _rebuildPath({bool all = true}) {
+    if (all) {
+      holes.update(widget.mask);
+    } else {
+      holes.update(
+        widget.mask,
+        top: widget.mask.touchedTop,
+        bottom: widget.mask.touchedBottom,
+      );
     }
-    holes = p;
     revision.value++;
   }
 
@@ -94,14 +83,14 @@ class _ScratchSurfaceState extends State<ScratchSurface>
       previous?.dy ?? point.dy,
       point.dx,
       point.dy,
-      18 * ScratchMask.width / box.size.width,
+      ScratchSurface.brush,
     )) {
       if (!MediaQuery.disableAnimationsOf(context)) {
         flecks.add(point);
         if (flecks.length > 16) flecks.removeAt(0);
         dust.value = 0;
       }
-      _rebuildPath();
+      _rebuildPath(all: false);
       widget.onChanged();
     }
     if (first) widget.onStart?.call();
@@ -142,7 +131,7 @@ class _ScratchSurfaceState extends State<ScratchSurface>
         child: CustomPaint(
           painter: _FoilPainter(
             widget.foil,
-            () => holes,
+            () => holes.path,
             widget.revealed,
             flecks: flecks,
             dust: dust,

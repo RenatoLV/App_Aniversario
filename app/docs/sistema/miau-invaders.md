@@ -62,7 +62,7 @@ Solo la arena se redibuja en cada cuadro (`repaint`). El marcador y los botones 
 
 ## Dificultad
 
-`_paces` define cada nivel: probabilidad y pausa mínima entre latas de poder, y qué parte de los disparos sale del enemigo que está sobre la nave. Los primeros niveles dan pocas latas porque sus enemigos son débiles; los últimos dan más porque hacen falta. Un ovni suelta lata el 40 % de las veces. Las armas duran 4,5 s (la triple 4,75 s) y el dúo 5 s, con tope de 10 s.
+`_paces` define cada nivel: probabilidad y pausa mínima entre latas de poder, y qué parte de los disparos sale del enemigo que está sobre la nave. Los primeros niveles dan pocas latas porque sus enemigos son débiles; los últimos dan más porque hacen falta. Un ovni suelta lata el 40 % de las veces. Las armas duran 4,5 s (la triple 4,75 s) y el dúo 5 s, con tope de 10 s. `_tamed` recuerda el arma usada en el nivel para que repetir la misma lata la evolucione a nivel 2 sin exigir que coincidan activas al mismo tiempo. Los enemigos `diver` marchan en formación hasta que vence su `diveTimer` y despegan escalonados.
 
 - **Provisiones del jefe:** un corazón al llegar y un arma al enojarse. Sin ellas, bajar las latas vuelve injustos a los jefes.
 - **Refugios:** 3 golpes por bloque. Se reparan un punto al pasar de nivel, no entre oleadas.
@@ -88,9 +88,10 @@ Son de un jugador casual simulado (reacciona en 0,24–0,40 s y se equivoca el 1
 
 ## Zarpazo y rachas
 
-- El Zarpazo se carga con `pawShots` (15) disparos que den en un enemigo; nunca con el tiempo. Un disparo triple, láser o doble cuenta una vez (`SpaceVolley`).
+- El Zarpazo se carga con `pawShots` (15) disparos que den en un enemigo, con una pausa mínima `pawShotGap` (0,19 s) entre recargas para que Fuego rápido no lo llene dos veces en 4 s; nunca carga con el tiempo. Un disparo triple, láser o doble cuenta una vez (`SpaceVolley`).
 - `tryMiau()` quita 5 de vida a cada enemigo y 16 al jefe, y borra los disparos rivales. Lo que derriba no recarga.
 - La racha se pierde a los 1,7 s sin derribos o al recibir daño. No da monedas ni puntos.
+- En teclado, `Esc` y `P` pausan la partida y el foco se recupera al cerrar Pausa o Ayuda.
 
 ## Animaciones reducidas
 

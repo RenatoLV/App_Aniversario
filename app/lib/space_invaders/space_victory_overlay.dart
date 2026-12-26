@@ -113,7 +113,7 @@ class _SpaceVictoryOverlayState extends State<SpaceVictoryOverlay>
                     const SizedBox(height: 10),
                     Text(
                       '${widget.score} puntos · Récord: ${widget.best}\n'
-                      '${widget.coins} monedas recogidas',
+                      '${widget.coins} monedas en total',
                       textAlign: TextAlign.center,
                       style: const TextStyle(color: Color(0xffd7e6ff)),
                     ),

@@ -37,7 +37,7 @@ Map<String, dynamic> makeBomberBoard(
           y == rows - 1 ||
           (x.isEven &&
               y.isEven &&
-              !(mapId == 1 && (y == 6 || y == rows - 7)) &&
+              !(mapId == 1 && (y == 4 || y == rows - 5)) &&
               !(mapId == 3 && (x == 4 || x == columns - 5)))) {
         walls[key] = true;
       } else if (!((x <= 2 && y >= rows - 3) || (x >= columns - 3 && y <= 2)) &&

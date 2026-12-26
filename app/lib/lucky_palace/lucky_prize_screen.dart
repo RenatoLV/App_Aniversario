@@ -629,7 +629,27 @@ class _LuckyPrizeScreenState extends State<LuckyPrizeScreen> {
                     child: const Text('Reintentar entrega'),
                   ),
                 ],
-                for (final prize in luckyPrizes) _card(prize),
+                for (final prize in luckyPrizes)
+                  if (!widget.store.ownsCasinoPrize(prize.id)) _card(prize),
+                if (luckyPrizes.any((p) => widget.store.ownsCasinoPrize(p.id)))
+                  ExpansionTile(
+                    key: const PageStorageKey('lucky-owned'),
+                    iconColor: LuckyPalette.goldLight,
+                    collapsedIconColor: LuckyPalette.goldLight,
+                    leading: const Icon(
+                      Icons.check_circle_outline,
+                      color: Color(0xff53cbae),
+                    ),
+                    title: Text(
+                      'Ya son tuyos · ${luckyPrizes.where((p) => widget.store.ownsCasinoPrize(p.id)).length}',
+                      style: LuckyPalette.text(16, title: true),
+                    ),
+                    children: [
+                      for (final prize in luckyPrizes)
+                        if (widget.store.ownsCasinoPrize(prize.id))
+                          _card(prize),
+                    ],
+                  ),
               ],
             ),
           ),
@@ -770,73 +790,73 @@ class _VipTurnControls extends StatelessWidget {
     final isProfile = !isBack && turn.abs() >= 0.25;
     final isFront = !isBack && !isProfile;
 
-    Widget pill(String label, double target, bool selected) => InkWell(
-      borderRadius: BorderRadius.circular(14),
-      onTap: () => onChanged(target),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration: BoxDecoration(
-          color: selected ? const Color(0xff5a3c74) : Colors.transparent,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-            color: LuckyPalette.goldLight,
+    Widget control({
+      required String label,
+      required VoidCallback onTap,
+      required Widget child,
+      bool selected = false,
+      bool toggles = false,
+    }) => Semantics(
+      button: true,
+      label: label,
+      selected: toggles ? selected : null,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(24),
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xff5a3c74) : Colors.transparent,
+            borderRadius: BorderRadius.circular(24),
           ),
+          child: Center(widthFactor: 1, heightFactor: 1, child: child),
         ),
       ),
     );
 
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-        decoration: BoxDecoration(
-          color: const Color(0xff241730),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: const Color(0xff806240)),
+    Widget pill(String label, double target, bool selected) => control(
+      label: 'Ver de ${label.toLowerCase()}',
+      selected: selected,
+      toggles: true,
+      onTap: () => onChanged(target),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+          color: LuckyPalette.goldLight,
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            InkWell(
-              borderRadius: BorderRadius.circular(14),
-              onTap: () {
-                final next = turn - 0.45;
-                onChanged(next < -1.0 ? 1.0 : next.clamp(-1.0, 1.0));
-              },
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                child: Icon(
-                  Icons.rotate_left_rounded,
-                  size: 17,
-                  color: LuckyPalette.goldLight,
-                ),
-              ),
-            ),
-            pill('Frente', 0.0, isFront),
-            pill('Perfil', 0.48, isProfile),
-            pill('Espalda', 1.0, isBack),
-            InkWell(
-              borderRadius: BorderRadius.circular(14),
-              onTap: () {
-                final next = turn + 0.45;
-                onChanged(next > 1.0 ? -1.0 : next.clamp(-1.0, 1.0));
-              },
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                child: Icon(
-                  Icons.rotate_right_rounded,
-                  size: 17,
-                  color: LuckyPalette.goldLight,
-                ),
-              ),
-            ),
-          ],
-        ),
+      ),
+    );
+
+    Widget rotate(String label, IconData icon, double step) => control(
+      label: label,
+      onTap: () {
+        final next = turn + step;
+        onChanged(next.abs() > 1.0 ? -next.sign : next);
+      },
+      child: Icon(icon, size: 22, color: LuckyPalette.goldLight),
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: const Color(0xff241730),
+        borderRadius: BorderRadius.circular(27),
+        border: Border.all(color: const Color(0xff806240)),
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        children: [
+          rotate('Girar a la izquierda', Icons.rotate_left_rounded, -.45),
+          pill('Frente', 0.0, isFront),
+          pill('Perfil', 0.48, isProfile),
+          pill('Espalda', 1.0, isBack),
+          rotate('Girar a la derecha', Icons.rotate_right_rounded, .45),
+        ],
       ),
     );
   }

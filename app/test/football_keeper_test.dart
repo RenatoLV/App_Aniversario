@@ -83,9 +83,11 @@ void main() {
     'A bend beats a keeper who had read the corner, but only as a surprise',
     () {
       final straight = play((_) => left);
-      final sometimes = play((_) => left, curve: (n) => n.isEven ? -.4 : 0);
+      final rng = Random(5);
+      final bends = List.generate(400, (_) => rng.nextInt(4) == 0);
+      final sometimes = play((_) => left, curve: (n) => bends[n] ? -.4 : 0);
       final always = play((_) => left, curve: (_) => -.4);
-      expect(sometimes.goals, greaterThan(straight.goals + 100));
+      expect(sometimes.goals, greaterThan(straight.goals + 25));
       expect(always.goals, lessThan(200));
       // Even the best rhythm stays far from the old 40 coins on every shot.
       expect(sometimes.coins, lessThan(400 * 12));

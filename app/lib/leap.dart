@@ -75,6 +75,10 @@ class LeapGame {
   final List<LeapPlatform> platforms = [];
   final List<LeapPickup> pickups = [];
   final List<LeapCoinBurst> coinBursts = [];
+
+  /// Where the rocket broke a hazard, for the drawing: x, y and time.
+  final List<(double, double, double)> stormBursts = [];
+  int stormsBroken = 0;
   int _coinBurstCounter = 0;
   double x = 180, y = 80, vx = 0, vy = jumpSpeed;
   double camera = 0, maxHeight = 80, clock = 0, rocketTime = 0, alienTime = 0;
@@ -119,6 +123,34 @@ class LeapGame {
   }
 
   LeapWorldZone get zone => zoneAt(maxHeight);
+
+  /// How far each hazard reaches above and below its height, as it is drawn.
+  static (double, double) hazardReach(LeapWorldZone zone) => switch (zone) {
+    LeapWorldZone.underground || LeapWorldZone.meadow => (16, 14),
+    LeapWorldZone.neighborhood || LeapWorldZone.city => (20, 5),
+    LeapWorldZone.skyscrapers => (10, 18),
+    LeapWorldZone.upperSky ||
+    LeapWorldZone.space ||
+    LeapWorldZone.heaven => (18, 6),
+  };
+
+  static String hazardReason(LeapWorldZone zone) => switch (zone) {
+    LeapWorldZone.underground ||
+    LeapWorldZone.meadow => '¡Unos cristales filosos!',
+    LeapWorldZone.neighborhood ||
+    LeapWorldZone.city => '¡Unos cables con corriente!',
+    LeapWorldZone.skyscrapers => '¡Una nube eléctrica!',
+    LeapWorldZone.upperSky => '¡Nos tragó un portal!',
+    LeapWorldZone.space => '¡Una nave enemiga!',
+    LeapWorldZone.heaven => '¡Un portal en pleno Cielo!',
+  };
+
+  /// Folds the umbrella to fall at full speed. Returns whether it was open.
+  bool closeUmbrella() {
+    if (over || umbrellaTime <= 0) return false;
+    umbrellaTime = 0;
+    return true;
+  }
 
   void generate(double ceiling) {
     while (_top < ceiling) {
@@ -294,30 +326,33 @@ class LeapGame {
       if (umbrellaTime > 0 && vy < 0) vy = math.max(vy, -135);
     }
     y += vy * dt;
-    // Storms hurt on contact from either direction, including rocket ascent.
-    for (final p in platforms.where((p) => p.kind == LeapPlatformKind.storm)) {
+    // Hazards hurt on contact from either direction; the rocket breaks them.
+    for (final p
+        in platforms.where((p) => p.kind == LeapPlatformKind.storm).toList()) {
+      final (above, below) = hazardReach(zoneAt(p.y));
       final bottom = math.min(previousY, y);
       final top = math.max(previousY, y) + catHeight;
-      if (bottom <= p.y + 6 &&
-          top >= p.y - 24 &&
+      if (bottom <= p.y + above &&
+          top >= p.y - below &&
           (x - p.x).abs() < p.width / 2 + catWidth * .28) {
+        if (boosting) {
+          platforms.remove(p);
+          stormsBroken++;
+          stormBursts.add((p.x, p.y, clock));
+          continue;
+        }
         over = true;
-        rocketTime = 0;
-        endReason = '¡Una nube eléctrica!';
+        endReason = hazardReason(zoneAt(p.y));
         return;
       }
     }
     if (vy < 0) {
       for (final p in platforms) {
-        if (p.vanishingAt == null &&
+        if (p.kind != LeapPlatformKind.storm &&
+            p.vanishingAt == null &&
             previousY >= p.y &&
             y <= p.y &&
             (x - p.x).abs() < p.width / 2 + catWidth * .28) {
-          if (p.kind == LeapPlatformKind.storm) {
-            over = true;
-            endReason = '¡Una nube eléctrica!';
-            break;
-          }
           y = p.y;
           vy = p.trampoline ? springSpeed : jumpSpeed;
           if (p.trampoline) {
@@ -382,6 +417,7 @@ class LeapGame {
           (p.vanishingAt != null && clock - p.vanishingAt! > .65),
     );
     pickups.removeWhere((p) => p.y < camera - 150);
+    stormBursts.removeWhere((b) => clock - b.$3 > .5);
     coinBursts.removeWhere((b) => clock - b.at > .78 || b.y < camera - 150);
     if (y < camera - 85) {
       over = true;
