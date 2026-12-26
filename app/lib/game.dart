@@ -13,14 +13,45 @@ class BlockGame {
     [(x: 0, y: 0), (x: 1, y: 0), (x: 0, y: 1), (x: 1, y: 1)],
     [(x: 0, y: 0), (x: 0, y: 1), (x: 1, y: 1)],
     [(x: 0, y: 0), (x: 1, y: 0), (x: 2, y: 0), (x: 1, y: 1)],
+    // Since 1.17. New shapes go at the end: a saved board stores positions.
+    [(x: 0, y: 0), (x: 0, y: 1)],
+    [(x: 0, y: 0), (x: 1, y: 0), (x: 2, y: 0), (x: 3, y: 0)],
+    [(x: 0, y: 0), (x: 0, y: 1), (x: 0, y: 2), (x: 0, y: 3)],
+    [(x: 0, y: 0), (x: 1, y: 0), (x: 0, y: 1)],
+    [(x: 1, y: 0), (x: 0, y: 1), (x: 1, y: 1), (x: 2, y: 1)],
+    [(x: 0, y: 0), (x: 0, y: 1), (x: 1, y: 1), (x: 0, y: 2)],
+    [(x: 0, y: 0), (x: 0, y: 1), (x: 0, y: 2), (x: 1, y: 2)],
+    [(x: 1, y: 0), (x: 1, y: 1), (x: 0, y: 2), (x: 1, y: 2)],
+    [
+      (x: 0, y: 0), (x: 1, y: 0), (x: 2, y: 0), //
+      (x: 0, y: 1), (x: 1, y: 1), (x: 2, y: 1), //
+      (x: 0, y: 2), (x: 1, y: 2), (x: 2, y: 2), //
+    ],
   ];
-  static const playableShapeIds = [1, 2, 3, 4, 5, 6];
+  static const playableShapeIds = [
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, //
+  ];
+
+  /// Clearing together pays more than one line at a time.
+  static const linePoints = [0, 100, 300, 600, 1000];
+  static const cleanBoardPoints = 500, cleanBoardCoins = 15;
+  static const pieceCoins = 2, lineCoins = 10;
+
+  /// A streak survives this many pieces without a line.
+  static const streakTurns = 3;
   final Random random;
   List<int> board = List.filled(size * size, 0);
   List<int?> tray = [];
   int score = 0;
   int combo = 0;
+  int _idle = 0;
+
+  /// Pieces left to clear a line before the streak ends.
+  int get streakLeft => combo == 0 ? 0 : streakTurns - _idle;
   int lastClearedCount = 0;
+
+  /// The last piece left nothing on the board.
+  bool lastCleanBoard = false;
   List<int> lastClearedRows = [];
   List<int> lastClearedColumns = [];
   Map<int, int> lastClearedTiles = {};
@@ -34,6 +65,11 @@ class BlockGame {
       3,
       (_) => playableShapeIds[random.nextInt(playableShapeIds.length)],
     );
+    // Three identical pieces leave nothing to decide.
+    if (tray.toSet().length == 1) {
+      final others = playableShapeIds.where((id) => id != tray[0]).toList();
+      tray[2] = others[random.nextInt(others.length)];
+    }
     // Never deal three pieces without room while another one would fit.
     if (over) {
       final open = playableShapeIds.where(hasRoom).toList();
@@ -88,13 +124,26 @@ class BlockGame {
     }
     final lines = rows.length + cols.length;
     lastClearedCount = lines;
-    combo = lines > 0 ? combo + 1 : 0;
+    lastCleanBoard = lines > 0 && board.every((v) => v == 0);
+    if (lines > 0) {
+      combo++;
+      _idle = 0;
+    } else if (combo > 0 && ++_idle >= streakTurns) {
+      combo = 0;
+      _idle = 0;
+    }
     score +=
-        shapes[shape].length * 10 + lines * 100 + (combo > 1 ? combo * 75 : 0);
+        shapes[shape].length * 10 +
+        linePoints[min(lines, linePoints.length - 1)] +
+        // Capped, now that a streak is easier to keep.
+        (lines > 0 && combo > 1 ? min(combo, 8) * 75 : 0) +
+        (lastCleanBoard ? cleanBoardPoints : 0);
     tray[selected!] = null;
     selected = null;
     if (tray.every((s) => s == null)) refill();
-    return 1 + lines * 5;
+    return pieceCoins +
+        lines * lineCoins +
+        (lastCleanBoard ? cleanBoardCoins : 0);
   }
 
   Map<String, dynamic> toJson() => {
@@ -102,6 +151,7 @@ class BlockGame {
     'tray': tray,
     'score': score,
     'combo': combo,
+    'idle': _idle,
   };
   void restore(Map<String, dynamic> json) {
     final b = List<int>.from(json['board'] as List);
@@ -119,5 +169,6 @@ class BlockGame {
     selected = null;
     score = json['score'] as int;
     combo = json['combo'] as int? ?? 0;
+    _idle = (json['idle'] as int? ?? 0).clamp(0, streakTurns - 1);
   }
 }

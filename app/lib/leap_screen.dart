@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'cat_character.dart';
+import 'daily_goals.dart';
 import 'alien_cat.dart';
 import 'leap.dart';
 import 'game_result.dart';
@@ -237,7 +238,10 @@ class _LeapScreenState extends State<LeapScreen>
     );
     if (_game.coins > coins) {
       GameAudio.instance.play(GameSfx.coin);
-      widget.store.collectLeapCoins(_game.coins - coins);
+      widget.store.collectLeapCoins(
+        _game.coins - coins,
+        goal: DailyGoal.climb,
+      );
       if (!MediaQuery.disableAnimationsOf(context)) _joy.forward(from: 0);
       HapticFeedback.selectionClick();
     }

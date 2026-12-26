@@ -9,14 +9,28 @@ Hay dos monedas, ambas sin valor real y calculadas en el dispositivo. La app no 
 
 | Origen | Monto |
 | --- | --- |
-| Block Blaster | 1 por pieza colocada y 5 por línea despejada |
-| Wordlady | 100 por palabra |
+| Block Blaster | 2 por pieza colocada, 10 por línea y 15 más si el tablero queda vacío |
+| Wordlady | 100 por palabra y 150 por la palabra del día |
 | Candy Churu Cat | 5 por premio de explosión y 100 al ganar |
 | Ascenso Maruzon y Miau Invaders | las recogidas; Miau Invaders suma además 25 por oleada y 60 por jefe; completar la campaña paga 1.000 la primera vez (logro `space:campaign`) y 150 las siguientes |
-| Fútbol | 40 por gol; 20 y luego 10 si repites la zona de goles seguidos (`FootballGame.goalPay`; tiros atajados no descuentan). El arquero recuerda tus últimos 16 tiros y patrones de curva mientras la app está abierta (`GameStore.footballKeeperMemory`, no se guarda) |
-| Bomber Miau | 5 por moneda y 150 al ganar, con un solo registro por partida |
-| Marus vs Zombies | 2 por zombie, 100 la primera victoria del nivel, 25 las repetidas, más premio por mundo |
-| Logros | 300 a 2.000, en `GameStore.achievementRewards` |
+| Fútbol | 25 por gol; 12 y luego 6 si repites la zona de goles seguidos (`FootballGame.goalPay`; tiros atajados no descuentan). Cada cuatro tiros aparece la diana dorada, que suma 15 si el balón entra por ella. El arquero recuerda tus últimos 16 tiros y patrones de curva mientras la app está abierta (`GameStore.footballKeeperMemory`, no se guarda) |
+| Bomber Miau | 5 por moneda y, al ganar, 90, 150 o 220 según la dificultad (`BomberLevel.winCoins`); en línea, 150. Va con un solo registro por partida |
+| Marus vs Zombies | 2 por zombie, 100 la primera victoria del nivel, 40 las repetidas, más premio por mundo |
+| Misiones de hoy | 60 por cada una y 120 más al completar las tres |
+| Hierba gatera del patio | 60 cada tres riegos, uno por día |
+| Reciclar repetidas | 3 a 500 por copia según rareza (`GameStore.recycleCoins`) |
+| Logros | 300 a 2.500, en `GameStore.achievementRewards` |
+
+## Misiones y logros
+
+- `lib/daily_goals.dart` define las misiones. Cada día salen tres de lugares distintos, las mismas para todos, y ninguna se repite al día siguiente. Los juegos de azar quedan fuera a propósito.
+- `GameStore._advance` suma avance desde los mismos métodos que pagan cada juego, así que un juego nuevo solo agrega su valor a `DailyGoal` y una llamada. Se guarda en `rincon.v1` (`daily`).
+- `lib/achievements.dart` calcula cuánto falta para cada logro leyendo lo ya guardado. `settleAchievements` paga los alcanzados al volver a Inicio, incluidos los que se cumplieron antes de existir el logro.
+- En las pruebas las misiones están apagadas (`test/flutter_test_config.dart`): si no, las monedas dependerían de la fecha.
+
+## Reciclar repetidas
+
+`GameStore.recyclable` ofrece solo copias normales sobrantes. Siempre queda la mejor copia de cada carta y nunca se tocan los foils. Reciclar debe valer menos que un sobre: `test/daily_goals_test.dart` abre 6.000 y lo comprueba. Si subes un valor, corre esa prueba.
 
 ## En qué se gastan
 

@@ -8,9 +8,9 @@ import 'bomber_simulation.dart';
 /// Every level plays by the same rules; what changes is how fast it reacts,
 /// how often it bombs and what it looks for.
 enum BomberLevel {
-  facil('Fácil', 'Tranquilo, para aprender', .74, 420, 4600),
-  normal('Normal', 'Junta poderes y te busca', .9, 200, 2300),
-  dificil('Difícil', 'Rápido, te encierra', 1, 70, 500);
+  facil('Fácil', 'Tranquilo, para aprender', .74, 420, 4600, 90),
+  normal('Normal', 'Junta poderes y te busca', .9, 200, 2300, 150),
+  dificil('Difícil', 'Rápido, te encierra', 1, 70, 500, 220);
 
   const BomberLevel(
     this.label,
@@ -18,10 +18,14 @@ enum BomberLevel {
     this.pace,
     this.reaction,
     this.cooldown,
+    this.winCoins,
   );
   final String label, detail;
   final double pace;
   final int reaction, cooldown;
+
+  /// Coins for beating this rival.
+  final int winCoins;
   bool get hunts => this != facil;
   bool get traps => this == dificil;
 }

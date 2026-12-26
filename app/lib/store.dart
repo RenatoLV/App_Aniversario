@@ -5,6 +5,8 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'achievements.dart';
+import 'daily_goals.dart';
 import 'football_game.dart';
 import 'game.dart';
 import 'backend.dart';
@@ -183,7 +185,10 @@ class PackResult {
 class GameStore extends ChangeNotifier {
   final SharedPreferences prefs;
   final LocalVault vault;
-  late final CatCare catCare = CatCare(onChanged: () => save(mural: false));
+  late final CatCare catCare = CatCare(
+    onChanged: () => save(mural: false),
+    onPet: () => _advance(DailyGoal.pets, 1),
+  );
   final NoteCloud _noteCloud;
   BlockGame game = BlockGame();
   int coins = 30, best = 0;
@@ -228,13 +233,25 @@ class GameStore extends ChangeNotifier {
     'bomber:5': ('Bomber: ganar 5 partidas', 500),
     'bomber:10': ('Bomber: ganar 10 partidas', 1500),
     'leap:1': ('Ascenso: Subida luminosa', 300),
-    'leap:2': ('Ascenso: Las compañias', 500),
+    'leap:2': ('Ascenso: Las Compañías', 500),
     'leap:3': ('Ascenso: Ciudad gatuna', 700),
     'leap:4': ('Ascenso: Cima de Santiago', 900),
     'leap:5': ('Ascenso: Cielo estrellado', 1100),
     'leap:6': ('Ascenso: Universo', 1500),
     'leap:7': ('Ascenso: Cielo', 2000),
     spaceCampaignAchievement: ('Miau Invaders: salvar la galaxia', 1000),
+    'sweet:20': ('Candy: terminar la campaña', 2500),
+    'blocks:1000': ('Bloques: 1.000 puntos en una partida', 300),
+    'blocks:5000': ('Bloques: 5.000 puntos en una partida', 1000),
+    'wordlady:10': ('Wordlady: 10 palabras', 500),
+    'wordlady:50': ('Wordlady: 50 palabras', 1500),
+    'zombies:30': ('Zombies: 30 estrellas', 500),
+    'zombies:90': ('Zombies: 90 estrellas', 1500),
+    'football:streak5': ('Fútbol: 5 goles seguidos', 300),
+    'football:goals100': ('Fútbol: 100 goles', 800),
+    'cards:50': ('Colección: 50 cartas distintas', 500),
+    'cards:200': ('Colección: 200 cartas distintas', 1500),
+    'casita:wardrobe': ('Casita: 15 prendas en el ropero', 400),
   };
   static const spaceCampaignAchievement = 'space:campaign';
   static const spaceRepeatVictoryCoins = 150;
@@ -244,7 +261,90 @@ class GameStore extends ChangeNotifier {
   Future<void> unlockAchievement(String id) async {
     final reward = achievementRewards[id];
     if (reward == null) return;
+    if (!achievementUnlocked(id)) _news.add('Logro: ${reward.$1}');
     await rewardGameCoins('achievement:$id', reward.$2);
+  }
+
+  /// Prizes won since the last time the menu told about them.
+  final List<String> _news = [];
+  List<String> takeNews() {
+    final news = List.of(_news);
+    _news.clear();
+    return news;
+  }
+
+  /// Pays every goal already reached, whichever game reached it.
+  Future<void> settleAchievements() async {
+    final records = Achievement.recordsOf(this);
+    var changed = false;
+    for (final goal in Achievement.all) {
+      if (goal.progress(this, records) < goal.target ||
+          !_gameRewards.add('achievement:${goal.id}')) {
+        continue;
+      }
+      coins += goal.coins;
+      _news.add('Logro: ${goal.title}');
+      changed = true;
+    }
+    if (changed) await save(mural: false);
+  }
+
+  /// Furthest level of Candy; past the last one the campaign is over.
+  int get candyLevel {
+    try {
+      final saved = jsonDecode(prefs.getString('sweet.v1') ?? '{}');
+      if (saved is! Map) return 1;
+      return [saved['level'], saved['highest']].whereType<int>().fold(1, max);
+    } on FormatException {
+      return 1;
+    }
+  }
+
+  DateTime Function() clock = DateTime.now;
+  DailyProgress _daily = DailyProgress(0);
+  DailyProgress get daily {
+    final today = DailyGoal.dayOf(clock());
+    return _daily.day == today ? _daily : _daily = DailyProgress(today);
+  }
+
+  /// Catnip of the patio: one watering a day, whenever you come back.
+  static const catnipDays = 3, catnipCoins = 60;
+  int _catnip = 0, _catnipDay = 0;
+  int get catnipGrowth => _catnip;
+  bool get canWaterCatnip => _catnipDay != DailyGoal.dayOf(clock());
+
+  /// True when this watering was the last one and it was harvested.
+  Future<bool> waterCatnip() async {
+    if (!canWaterCatnip) return false;
+    _catnipDay = DailyGoal.dayOf(clock());
+    final harvest = ++_catnip >= catnipDays;
+    if (harvest) {
+      _catnip = 0;
+      coins += catnipCoins;
+    }
+    await save(mural: false);
+    return harvest;
+  }
+
+  void _restoreCatnip(Object? saved) {
+    if (saved is! Map) return;
+    final day = saved['day'], growth = saved['growth'];
+    if (day is int) _catnipDay = day;
+    if (growth is int) _catnip = growth.clamp(0, catnipDays - 1);
+  }
+
+  /// Off in the tests of the games, whose coins must not depend on the date.
+  @visibleForTesting
+  static bool dailyGoalsEnabled = true;
+
+  /// Counts for today's goals. Whoever calls it saves right after.
+  void _advance(DailyGoal goal, int amount) {
+    if (!dailyGoalsEnabled) return;
+    final before = daily.completed, earned = daily.add(goal, amount);
+    if (earned == 0) return;
+    coins += earned;
+    if (daily.completed > before) _news.add('Misión: ${goal.title}');
+    if (earned > DailyGoal.coins) _news.add('¡Las 3 misiones de hoy!');
   }
 
   int get totalCards => cards.values.fold(0, (sum, copies) => sum + copies);
@@ -463,6 +563,8 @@ class GameStore extends ChangeNotifier {
       );
       _restoreSweetClaim(j['sweetClaim']);
       _restoreBomberClaim(j['bomberClaim']);
+      _daily = DailyProgress.fromJson(j['daily']) ?? _daily;
+      _restoreCatnip(j['catnip']);
       best = j['best'] as int? ?? 0;
       lastOpenedCardId = j['lastOpenedCardId'] is int
           ? j['lastOpenedCardId']
@@ -931,6 +1033,9 @@ class GameStore extends ChangeNotifier {
       ..addAll(restored._gameRewards);
     _sweetClaim = restored._sweetClaim;
     _bomberClaim = restored._bomberClaim;
+    _daily = restored._daily;
+    _catnip = restored._catnip;
+    _catnipDay = restored._catnipDay;
     restored.dispose();
     notifyListeners();
   }
@@ -1089,6 +1194,8 @@ class GameStore extends ChangeNotifier {
               'won': _bomberClaim.won,
               'wins': _bomberClaim.wins,
             },
+            'daily': _daily.toJson(),
+            'catnip': {'day': _catnipDay, 'growth': _catnip},
             'best': best,
             'lastOpenedCardId': ?lastOpenedCardId,
             'packsSinceLegendary': packsSinceLegendary,
@@ -1152,17 +1259,25 @@ class GameStore extends ChangeNotifier {
   Future<bool> buyWordleHint(String roundId, int position) =>
       debitOnce('wordle.hint:$roundId:$position', 50);
 
-  Future<void> rewardWordle(String roundId) async {
+  static const wordleCoins = 100, wordleDailyCoins = 150;
+  Future<void> rewardWordle(String roundId, {bool daily = false}) async {
     if (!_wordleRewards.add(roundId)) return;
     _trimReceipts();
-    coins += 100;
+    coins += daily ? wordleDailyCoins : wordleCoins;
+    _advance(DailyGoal.words, 1);
     await save(mural: false);
   }
 
   /// Coins from runs that are never restored (Ascenso and Miau Invaders).
-  Future<void> collectLeapCoins(int amount) async {
+  /// [goal] counts [steps] towards today's missions.
+  Future<void> collectLeapCoins(
+    int amount, {
+    DailyGoal? goal,
+    int? steps,
+  }) async {
     if (amount <= 0) return;
     coins += amount;
+    if (goal != null) _advance(goal, steps ?? amount);
     await save(mural: false);
   }
 
@@ -1222,6 +1337,7 @@ class GameStore extends ChangeNotifier {
     final winDue = won && !_sweetClaim.won;
     if (newBlasts == 0 && !winDue && saveError == null) return;
     coins += newBlasts * sweetBlastCoins + (winDue ? sweetWinCoins : 0);
+    _advance(DailyGoal.blasts, newBlasts);
     _sweetClaim = (
       id: gameId,
       blasts: _sweetClaim.blasts + newBlasts,
@@ -1268,12 +1384,14 @@ class GameStore extends ChangeNotifier {
     String matchId, {
     required int coins,
     required bool won,
+    int winCoins = bomberWinCoins,
   }) async {
     final same = _bomberClaim.id == matchId,
         paid = same ? _bomberClaim.coins : 0,
         winDue = won && !(same && _bomberClaim.won);
     if (coins <= paid && !winDue && saveError == null) return;
-    this.coins += max(0, coins - paid) + (winDue ? bomberWinCoins : 0);
+    this.coins += max(0, coins - paid) + (winDue ? winCoins : 0);
+    if (winDue) _advance(DailyGoal.arena, 1);
     _bomberClaim = (
       id: matchId,
       coins: max(coins, paid),
@@ -1284,16 +1402,18 @@ class GameStore extends ChangeNotifier {
   }
 
   /// Cumulative durable entitlement from Marus; repeated transfers pay no extra.
-  Future<void> rewardMarusCoins(int earned) async {
+  Future<void> rewardMarusCoins(int earned, {int defeats = 0}) async {
     final delta = max(0, earned - _mzCoinsClaimed);
     if (delta == 0 && saveError == null) return;
     coins += delta;
+    if (delta > 0) _advance(DailyGoal.zombies, defeats);
     _mzCoinsClaimed = max(_mzCoinsClaimed, earned);
     await save(mural: false);
     if (saveError != null) throw StateError(saveError!);
   }
 
-  static const footballGoalCoins = 40;
+  /// A plain goal, and what the golden target adds to it.
+  static const footballGoalCoins = 25, footballTargetCoins = 15;
   Future<void> recordFootballGoal(
     String claimId,
     int streak, {
@@ -1307,7 +1427,8 @@ class GameStore extends ChangeNotifier {
     // One high-water mark per run, rather than an ever-growing ID per goal.
     _footballClaims[session] = attempt;
     _trimReceipts();
-    coins += reward.clamp(0, footballGoalCoins);
+    coins += reward.clamp(0, footballGoalCoins + footballTargetCoins);
+    _advance(DailyGoal.goals, 1);
     footballGoals++;
     footballBestStreak = max(footballBestStreak, streak);
     await save(mural: false);
@@ -1318,6 +1439,7 @@ class GameStore extends ChangeNotifier {
     if (earned == null) return false;
     coins += earned;
     best = max(best, game.score);
+    _advance(DailyGoal.lines, game.lastClearedCount);
     // El récord sale con la sincronización, no en cada pieza.
     save(mural: false);
     return true;
@@ -1448,6 +1570,7 @@ class GameStore extends ChangeNotifier {
   }
 
   void _addOpenedCard(int id, CatKind opener, String collectionId) {
+    _advance(DailyGoal.packs, 1);
     lastOpenedCardId = id;
     final variant = '$id:${lastOpenedRarity.name}:${lastOpenedFinish.name}';
     cardVariants[variant] = (cardVariants[variant] ?? 0) + 1;
@@ -1458,6 +1581,67 @@ class GameStore extends ChangeNotifier {
         lastOpenedRarity.rank > rarities[id]!.rank) {
       rarities[id] = lastOpenedRarity;
     }
+  }
+
+  static int recycleCoins(CardRarity rarity) => switch (rarity) {
+    CardRarity.common => 3,
+    CardRarity.uncommon => 5,
+    CardRarity.rare => 8,
+    CardRarity.epic => 12,
+    CardRarity.legendary => 20,
+    CardRarity.mythic => 40,
+    CardRarity.celestial => 500,
+  };
+
+  /// Extra plain copies, by variant. The best copy of each card stays, and a
+  /// foil is never offered.
+  Map<String, int> get recyclable {
+    final extras = <String, int>{};
+    for (final id in cards.keys) {
+      final variants = variantsFor(id);
+      if ((cards[id] ?? 0) < 2 || variants.isEmpty) continue;
+      int worth(String key) {
+        final parts = key.split(':');
+        return CardRarity.values.byName(parts[1]).rank * 10 +
+            CardFinish.values.byName(parts[2]).index;
+      }
+
+      final keep = variants.reduce((a, b) => worth(b) > worth(a) ? b : a);
+      for (final key in variants) {
+        if (!key.endsWith(':normal')) continue;
+        final spare = cardVariants[key]! - (key == keep ? 1 : 0);
+        if (spare > 0) extras[key] = spare;
+      }
+    }
+    return extras;
+  }
+
+  static int recycleValue(Map<String, int> extras) => extras.entries.fold(
+    0,
+    (sum, e) =>
+        sum +
+        e.value * recycleCoins(CardRarity.values.byName(e.key.split(':')[1])),
+  );
+
+  /// Swaps [extras] for coins. Copies that are gone or not spare do not pay.
+  Future<int> recycle(Map<String, int> extras) async {
+    final spare = recyclable;
+    final taken = {
+      for (final e in extras.entries)
+        if (min(e.value, spare[e.key] ?? 0) case final int n when n > 0)
+          e.key: n,
+    };
+    if (taken.isEmpty) return 0;
+    for (final e in taken.entries) {
+      final left = cardVariants[e.key]! - e.value;
+      left == 0 ? cardVariants.remove(e.key) : cardVariants[e.key] = left;
+      final id = int.parse(e.key.split(':').first);
+      cards[id] = cards[id]! - e.value;
+    }
+    final paid = recycleValue(taken);
+    coins += paid;
+    await save(mural: false);
+    return paid;
   }
 
   void newGame() {

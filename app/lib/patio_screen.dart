@@ -6,6 +6,7 @@ import 'cat_character.dart';
 import 'football_screen.dart';
 import 'house_day_cycle.dart';
 import 'patio_art.dart';
+import 'patio_garden.dart';
 import 'patio_weather.dart';
 import 'patio_weather_bar.dart';
 import 'sleeping_cat_notice.dart';
@@ -30,7 +31,12 @@ class _PatioScreenState extends State<PatioScreen>
   bool _opening = false;
   String? _lastActivity;
   _PatioPreview _preview = _PatioPreview.real;
+  final _hops = <CatKind, int>{};
+
+  void _say(String text) => setState(() => _lastActivity = text);
+
   Widget _place(
+    String id,
     String label,
     String short,
     IconData icon,
@@ -38,10 +44,12 @@ class _PatioScreenState extends State<PatioScreen>
   ) => Tooltip(
     message: label,
     child: FilledButton.tonalIcon(
+      key: ValueKey('patio-$id'),
       style: FilledButton.styleFrom(
         backgroundColor: const Color(0xfffffae9),
         foregroundColor: const Color(0xff31594c),
         padding: const EdgeInsets.symmetric(horizontal: 10),
+        minimumSize: const Size(48, 48),
       ),
       onPressed: open,
       icon: Icon(icon, size: 18),
@@ -221,6 +229,91 @@ class _PatioScreenState extends State<PatioScreen>
                               ),
                             ),
                           ),
+                          if (_calm(conditions))
+                            for (var i = 0; i < 3; i++)
+                              PatioFlyer(
+                                key: ValueKey('flyer-slot-$i'),
+                                index: i,
+                                size: Size(width, height),
+                                night: light.period == HousePeriod.night,
+                                phase: breeze,
+                                onCaught: () => _say(
+                                  light.period == HousePeriod.night
+                                      ? 'Una luciérnaga te saludó'
+                                      : '¡Una mariposa te saludó!',
+                                ),
+                              ),
+                          for (final cat in CatKind.values)
+                            Positioned(
+                              left: cat == CatKind.maru
+                                  ? width * .05
+                                  : width * .53,
+                              bottom: cat == CatKind.maru ? 22 : 52,
+                              child: TweenAnimationBuilder<double>(
+                                tween: Tween(begin: 0, end: 1),
+                                duration:
+                                    MediaQuery.disableAnimationsOf(context)
+                                    ? Duration.zero
+                                    : const Duration(milliseconds: 1100),
+                                curve: Curves.easeOutCubic,
+                                builder: (context, t, child) =>
+                                    Transform.translate(
+                                      offset: Offset(
+                                        (1 - t) *
+                                            (cat == CatKind.maru ? -55 : 55),
+                                        (1 - t) * -65,
+                                      ),
+                                      child: Opacity(opacity: t, child: child),
+                                    ),
+                                child: AnimatedBuilder(
+                                  animation: widget.store.catCare,
+                                  // A sleeping cat stays in its bedroom.
+                                  builder: (context, awake) =>
+                                      widget.store.catCare.resting(cat)
+                                      ? const SizedBox.shrink()
+                                      : awake!,
+                                  child: _Hop(
+                                    count: _hops[cat] ?? 0,
+                                    child: CatActor(
+                                      cat: cat,
+                                      size: catSize,
+                                      showLabel: false,
+                                      active: !MediaQuery.disableAnimationsOf(
+                                        context,
+                                      ),
+                                      sleeping: false,
+                                      movable: true,
+                                      outfit: widget.store.catCare.outfit(cat),
+                                      onPet: () =>
+                                          widget.store.catCare.pet(cat),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          Positioned(
+                            right: 6,
+                            bottom: 4,
+                            child: CatnipPot(
+                              store: widget.store,
+                              onMessage: _say,
+                            ),
+                          ),
+                          PatioBall(
+                            width: width,
+                            awake: (cat) => !widget.store.catCare.resting(cat),
+                            onPass: (cat, passes) {
+                              _hops.update(
+                                cat,
+                                (n) => n + 1,
+                                ifAbsent: () => 1,
+                              );
+                              _say(
+                                '¡La tiene ${cat == CatKind.maru ? 'Maru' : 'Lady'}! Pases: $passes',
+                              );
+                            },
+                          ),
+                          // Last, so nothing that moves covers a way out.
                           Positioned(
                             left: 14,
                             right: 14,
@@ -326,18 +419,21 @@ class _PatioScreenState extends State<PatioScreen>
                                   spacing: 3,
                                   children: [
                                     _place(
+                                      'football',
                                       'Fútbol de patitas',
                                       'Fútbol',
                                       Icons.sports_soccer,
                                       _football,
                                     ),
                                     _place(
+                                      'marus-zombies',
                                       'Marus vs Zombies',
                                       'Jardín',
                                       Icons.local_florist,
                                       _marusZombies,
                                     ),
                                     _place(
+                                      'uncanny-golf',
                                       kIsWeb
                                           ? 'Uncanny Cat Golf · solo en Android'
                                           : 'Uncanny Cat Golf',
@@ -350,188 +446,16 @@ class _PatioScreenState extends State<PatioScreen>
                               ],
                             ),
                           ),
-                          for (final cat in CatKind.values)
-                            Positioned(
-                              left: cat == CatKind.maru
-                                  ? width * .05
-                                  : width * .53,
-                              bottom: cat == CatKind.maru ? 22 : 52,
-                              child: TweenAnimationBuilder<double>(
-                                tween: Tween(begin: 0, end: 1),
-                                duration:
-                                    MediaQuery.disableAnimationsOf(context)
-                                    ? Duration.zero
-                                    : const Duration(milliseconds: 1100),
-                                curve: Curves.easeOutCubic,
-                                builder: (context, t, child) =>
-                                    Transform.translate(
-                                      offset: Offset(
-                                        (1 - t) *
-                                            (cat == CatKind.maru ? -55 : 55),
-                                        (1 - t) * -65,
-                                      ),
-                                      child: Opacity(opacity: t, child: child),
-                                    ),
-                                child: AnimatedBuilder(
-                                  animation: widget.store.catCare,
-                                  // A sleeping cat stays in its bedroom.
-                                  builder: (context, awake) =>
-                                      widget.store.catCare.resting(cat)
-                                      ? const SizedBox.shrink()
-                                      : awake!,
-                                  child: CatActor(
-                                    cat: cat,
-                                    size: catSize,
-                                    showLabel: false,
-                                    active: !MediaQuery.disableAnimationsOf(
-                                      context,
-                                    ),
-                                    sleeping: false,
-                                    movable: true,
-                                    outfit: widget.store.catCare.outfit(cat),
-                                    onPet: () => widget.store.catCare.pet(cat),
-                                  ),
-                                ),
-                              ),
-                            ),
                         ],
                       ),
                     ),
                   );
                 },
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 12),
               const Text(
-                'A jugar en el pasto',
-                style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 10),
-              Card(
-                color: const Color(0xffe7f1de),
-                child: InkWell(
-                  key: const ValueKey('patio-football'),
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: _football,
-                  child: const Padding(
-                    padding: EdgeInsets.all(18),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.sports_soccer_rounded,
-                          size: 48,
-                          color: Color(0xff45684f),
-                        ),
-                        SizedBox(width: 15),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Fútbol de patitas',
-                                style: TextStyle(
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              SizedBox(height: 5),
-                              Text(
-                                'Desliza el balón y supera a Maru o Lady.\nCada gol: +40 monedas.',
-                                style: TextStyle(fontSize: 12),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Icon(Icons.chevron_right_rounded),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Card(
-                color: const Color(0xffe7edcb),
-                child: InkWell(
-                  key: const ValueKey('patio-marus-zombies'),
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: _marusZombies,
-                  child: const Padding(
-                    padding: EdgeInsets.all(18),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.shield_moon_outlined,
-                          size: 48,
-                          color: Color(0xff45684f),
-                        ),
-                        SizedBox(width: 15),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Marus vs Zombies',
-                                style: TextStyle(
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              SizedBox(height: 5),
-                              Text(
-                                'Gatos defensores, ovillos y Roombas.\nProtege el jardín en seis mundos.',
-                                style: TextStyle(fontSize: 12),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Icon(Icons.chevron_right_rounded),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Card(
-                color: const Color(0xffdff4ec),
-                child: InkWell(
-                  key: const ValueKey('patio-uncanny-golf'),
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: _uncannyGolf,
-                  child: const Padding(
-                    padding: EdgeInsets.all(18),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.sports_golf_rounded,
-                          size: 48,
-                          color: Color(0xff2e7b68),
-                        ),
-                        SizedBox(width: 15),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Uncanny Cat Golf',
-                                style: TextStyle(
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              SizedBox(height: 5),
-                              Text(
-                                kIsWeb
-                                    ? 'Solo en la app de Android: el navegador no puede abrirlo.'
-                                    : 'El juego original de Uncanny Cat Golf.\nPantalla horizontal y controles transparentes.',
-                                style: TextStyle(fontSize: 12),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Icon(Icons.chevron_right_rounded),
-                      ],
-                    ),
-                  ),
-                ),
+                'Toca la pelotita para que se la pasen, las mariposas para saludarlas y el macetero para regar la hierba gatera: con 3 riegos, uno por día, da ${GameStore.catnipCoins} monedas.',
+                style: TextStyle(fontSize: 13, color: Color(0xff495c52)),
               ),
               const SizedBox(height: 12),
               const Text(
@@ -545,6 +469,30 @@ class _PatioScreenState extends State<PatioScreen>
       );
     },
   );
+}
+
+/// No butterflies in the rain, the snow or the fog.
+bool _calm(PatioConditions? now) => now == null || now.code < 45;
+
+/// A jump each time [count] grows.
+class _Hop extends StatelessWidget {
+  const _Hop({required this.count, required this.child});
+  final int count;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (count == 0 || MediaQuery.disableAnimationsOf(context)) return child;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: count.toDouble()),
+      duration: const Duration(milliseconds: 420),
+      builder: (context, t, child) => Transform.translate(
+        offset: Offset(0, -math.sin((t - t.floorToDouble()) * math.pi) * 26),
+        child: child,
+      ),
+      child: child,
+    );
+  }
 }
 
 enum _PatioPreview {

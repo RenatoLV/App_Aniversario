@@ -51,6 +51,7 @@ class _FootballScreenState extends State<FootballScreen>
     session = FootballGame.newSessionId();
     game = FootballGame(
       onResult: _result,
+      onPost: () => GameAudio.instance.play(GameSfx.footballPost),
       memory: widget.store.footballKeeperMemory,
     )..addListener(_readyChanged);
     breeze = AnimationController(
@@ -71,12 +72,14 @@ class _FootballScreenState extends State<FootballScreen>
     WidgetsBinding.instance.addObserver(this);
   }
 
+  static const _best = GameStore.footballGoalCoins;
   void _readyChanged() {
     if (game.ready == _wasReady) return;
     _wasReady = game.ready;
     if (game.ready && mounted) {
       setState(
-        () => _message = 'Cambia de esquina o curva tu trazo · hasta +40',
+        () => _message = 'Cambia de esquina o curva tu trazo · hasta +$_best'
+                  '${game.target == null ? '' : ' · ¡Diana dorada: +${FootballGame.targetCoins}!'}',
       );
     }
   }
@@ -107,21 +110,23 @@ class _FootballScreenState extends State<FootballScreen>
         widget.store.recordFootballGoal(
           'goal:$session:$attempt',
           streak,
-          reward: game.goalCoins,
+          reward: game.reward,
         ),
       );
       HapticFeedback.lightImpact();
-      GameAudio.instance.play(GameSfx.coin);
+      GameAudio.instance.play(GameSfx.footballGoal);
     } else {
-      GameAudio.instance.play(GameSfx.place);
+      GameAudio.instance.play(GameSfx.footballSave);
     }
     if (mounted) {
       setState(
         () => _message = switch (result) {
           FootballResult.goal =>
-            game.surprised
+            game.hitTarget
+                ? '¡Diana dorada! +${game.reward} monedas'
+                : game.surprised
                 ? game.goalCoins < GameStore.footballGoalCoins
-                      ? '¡Golazo con curva! +${game.goalCoins} por repetir esquina · Cambia y gana +40'
+                      ? '¡Golazo con curva! +${game.goalCoins} por repetir esquina · Cambia y gana +$_best'
                       : '¡Golazo con curva! +${game.goalCoins} monedas'
                 : game.goalCoins < GameStore.footballGoalCoins
                 ? '¡Gol! +${game.goalCoins} · Cambia de esquina y gana más'
@@ -150,7 +155,8 @@ class _FootballScreenState extends State<FootballScreen>
           'Tiro: toca el balón o cerca de él, desliza hacia la portería y suelta. La línea muestra hasta dónde llega.\n\n'
           'Curva: dibuja un arco y la línea cambia a naranja. Engaña al portero si no se la espera.\n\n'
           'Portero: recuerda tus esquinas y también tus curvas. Un «!» avisa que te leyó y un «?!» que lo sorprendiste.\n\n'
-          'Monedas: un gol da 40. Si repites la esquina de tu último gol da 20 y después 10. Los tiros atajados no bajan el premio.',
+          'Monedas: un gol da 25. Si repites la esquina de tu último gol da 12 y después 6. Los tiros atajados no bajan el premio.\n\n'
+          'Diana dorada: aparece cada cuatro tiros. Si el balón entra por ella, ganas 15 más.',
         ),
         actions: [
           FilledButton(
@@ -370,7 +376,7 @@ class _FootballScreenState extends State<FootballScreen>
                                       1000000,
                                   curve: FootballGame.curveOf([..._path, _end]),
                                 )) {
-                                  GameAudio.instance.play(GameSfx.jump);
+                                  GameAudio.instance.play(GameSfx.footballKick);
                                   setState(() => _message = '');
                                 } else {
                                   setState(
@@ -535,6 +541,22 @@ class FootballPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeJoin = StrokeJoin.round,
     );
+    if (game.target case final double x) {
+      final beat = reducedMotion ? 0.0 : math.sin(breeze.value * math.pi * 16);
+      final hit = game.hitTarget && game.result != null;
+      for (final (radius, color) in [
+        (FootballGame.targetReach, const Color(0xffb06f10)),
+        (FootballGame.targetReach - 3, const Color(0xffffd451)),
+        (13.0, const Color(0xfffff6cf)),
+        (6.0, const Color(0xffe9535c)),
+      ]) {
+        c.drawCircle(
+          Offset(x, 108),
+          radius + beat + (hit ? 5 : 0),
+          Paint()..color = color,
+        );
+      }
+    }
     if (isChristmasSeason) {
     // Christmas pine garland and twinkling lights draped across the goalpost crossbar.
     const garlandPts = 11;

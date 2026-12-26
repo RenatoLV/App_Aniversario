@@ -225,7 +225,7 @@ void main() {
           final summaryItem = find
               .descendant(
                 of: find.byType(BottomSheet),
-                matching: find.byType(ListTile),
+                matching: find.byKey(const ValueKey('ten-result-0')),
               )
               .first;
           await tester.tap(summaryItem);
@@ -270,9 +270,9 @@ void main() {
       final row = find
           .descendant(
             of: find.byType(BottomSheet),
-            matching: find.byType(ListTile),
+            matching: find.byKey(const ValueKey('ten-result-1')),
           )
-          .at(1);
+          .first;
       await t.tap(row);
       await t.pump();
       await t.pump(const Duration(seconds: 3));

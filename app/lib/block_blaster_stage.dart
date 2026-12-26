@@ -50,6 +50,7 @@ class BlockMove {
     this.rows = const [],
     this.columns = const [],
     this.combo = 0,
+    this.clean = false,
     this.cat = CatKind.maru,
     this.shout,
   }) : center = placed.isEmpty
@@ -64,13 +65,16 @@ class BlockMove {
   final int color, points, combo;
   final CatKind cat;
 
+  /// Nothing was left on the board.
+  final bool clean;
+
   /// Record or new stage; it takes the place of the usual cheer.
   final String? shout;
   final Offset center;
   double start = 0;
 
   int get lines => rows.length + columns.length;
-  bool get party => lines >= 3;
+  bool get party => lines >= 3 || clean;
   double get life => party
       ? 1.9
       : lines > 0
@@ -80,7 +84,7 @@ class BlockMove {
       : .75;
 
   String get cheer =>
-      shout ??
+      (clean ? '¡Tablero limpio! +${BlockGame.cleanBoardPoints}' : shout) ??
       (combo >= 3
           ? '¡Combo x$combo!'
           : switch (lines) {
@@ -747,6 +751,7 @@ class BlockCatPerch extends StatelessWidget {
     super.key,
     required this.fx,
     required this.combo,
+    this.left = 0,
     required this.look,
     required this.color,
   });
@@ -754,6 +759,9 @@ class BlockCatPerch extends StatelessWidget {
   static const height = 48.0;
   final BlockFx fx;
   final int combo;
+
+  /// Pieces left to keep the streak.
+  final int left;
 
   /// -1 to 1, where the dragged piece is; null when there is none.
   final double? look;
@@ -813,12 +821,27 @@ class BlockCatPerch extends StatelessWidget {
                           border: Border.all(color: color, width: 2),
                         ),
                         child: FittedBox(
-                          child: Text(
-                            'Racha x$combo',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w900,
-                              fontSize: 15,
+                          child: Semantics(
+                            label: 'Racha por $combo, quedan $left piezas',
+                            excludeSemantics: true,
+                            child: Row(
+                              children: [
+                                Text(
+                                  'Racha x$combo',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                for (var i = 0; i < BlockGame.streakTurns; i++)
+                                  Icon(
+                                    Icons.pets,
+                                    size: 13,
+                                    color: i < left ? color : Colors.white24,
+                                  ),
+                              ],
                             ),
                           ),
                         ),

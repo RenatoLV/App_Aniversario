@@ -135,7 +135,7 @@ void main() {
     },
   );
   test(
-    'Each goal grants exactly 40 coins, with durable deduplication and records',
+    'Each goal grants exactly 25 coins, with durable deduplication and records',
     () async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
@@ -143,11 +143,11 @@ void main() {
       final before = store.coins;
       await store.recordFootballGoal('goal:test:1', 1);
       await store.recordFootballGoal('goal:test:1', 1);
-      expect(store.coins, before + 40);
+      expect(store.coins, before + 25);
       final restored = GameStore(prefs);
       await restored.recordFootballGoal('goal:test:1', 1);
       await restored.recordFootballGoal('goal:test:2', 2);
-      expect(restored.coins, before + 80);
+      expect(restored.coins, before + 50);
       expect(restored.footballGoals, 2);
       expect(restored.footballBestStreak, 2);
       expect(

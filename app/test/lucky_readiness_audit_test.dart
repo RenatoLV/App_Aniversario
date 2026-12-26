@@ -124,7 +124,7 @@ void main() {
       expect(store.packPriceAt(DateTime(2026, 10, 19)), 20);
       expect(store.tenPackPriceAt(DateTime(2026, 10, 19)), 425);
       expect(GameStore.celestialPackPrice, 5000);
-      expect(GameStore.footballGoalCoins, 40);
+      expect(GameStore.footballGoalCoins, 25);
       expect(CatFood.kibble.price, 10);
       expect(CatFood.salmon.price, 40);
       expect(catWardrobe.map((v) => v.price).toSet(), {

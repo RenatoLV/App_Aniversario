@@ -58,7 +58,18 @@ enum GameSfx {
   spaceExplosion('space_explosion.wav', .34, 90),
   spacePower('space_power.wav', .42, 160),
   spaceBossWarn('space_boss_warn.wav', .46, 800),
-  spaceBossDown('space_boss_down.wav', .54, 600);
+  spaceBossDown('space_boss_down.wav', .54, 600),
+  bomberDrop('bomber_drop.wav', .4, 90),
+  bomberBlast('bomber_blast.wav', .5, 120),
+  bomberPower('bomber_power.wav', .45, 150),
+  bomberHit('bomber_hit.wav', .5, 250),
+  footballKick('football_kick.wav', .5, 150),
+  footballPost('football_post.wav', .45, 250),
+  footballGoal('football_goal.wav', .5, 600),
+  footballSave('football_save.wav', .5, 250),
+  scratch('scratch.wav', .28, 260),
+  error('error.wav', .35, 300),
+  combo('combo.wav', .45, 400);
 
   final String file;
   final double gain;
@@ -598,6 +609,9 @@ class GameAudioRouteObserver extends NavigatorObserver {
     '/sweet': 'sweet',
     '/leap': 'leap',
     '/space-invaders': 'space',
+    '/bomber': 'bomber',
+    '/goal': 'football',
+    '/patio': 'menu',
     '/lucky-palace': 'casino',
     '/lucky-palace/scratch': 'casino',
     '/lucky-palace/prizes': 'casino',

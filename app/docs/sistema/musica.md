@@ -7,3 +7,9 @@
 - Dos escenas pueden compartir canciones; `avoid` impide que la misma suene al pasar de una a otra.
 
 Para agregar una, copia el MP3 en `assets/audio/music/` y súmalo a `tracks.json`. Cada escena necesita al menos dos.
+
+Bomber y Fútbol tienen escena propia, armada con canciones que ya estaban en la app.
+
+## Efectos
+
+Los sonidos de `GameSfx` están en `assets/audio/`. Bomber, Fútbol, el raspado, el error y la racha se generan con `tool/create_play_sfx.py`, sin grabaciones ajenas.

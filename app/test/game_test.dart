@@ -42,13 +42,15 @@ void main() {
     }
     g.tray = [0, 1, 2];
     g.selected = 0;
-    expect(g.place(0, 0), 11);
+    // Two lines, the piece and an empty board.
+    expect(g.place(0, 0), 2 + 20 + BlockGame.cleanBoardCoins);
+    expect(g.lastCleanBoard, isTrue);
     expect(g.board.every((v) => v == 0), isTrue);
     expect(g.lastClearedRows, [0]);
     expect(g.lastClearedColumns, [0]);
     expect(g.lastClearedTiles.length, 15);
     expect(g.lastClearedTiles[0], 1);
-    expect(g.score, 210);
+    expect(g.score, 10 + 300 + BlockGame.cleanBoardPoints);
     expect(g.tray[0], isNull);
   });
   test('Invalid placement does not mutate board, tray or score', () {

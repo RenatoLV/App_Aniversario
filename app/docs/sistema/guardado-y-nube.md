@@ -4,8 +4,8 @@
 
 | Lugar | Contenido | ¿Se copia a la nube? |
 | --- | --- | --- |
-| `SharedPreferences`, claves de `ProgressSync.keys` | Monedas, cartas, ropa, récords y campañas | Sí |
-| `SharedPreferences`, otras claves | Volumen, tamaño de tablero, ciudad del patio | No |
+| `SharedPreferences`, claves de `ProgressSync.keys` | Monedas, cartas, ropa, misiones diarias (`daily`), hierba gatera (`catnip`), récords y campañas | Sí |
+| `SharedPreferences`, otras claves | Volumen, tamaño de tablero, ciudad del patio, bolsa sin repetir de Wordlady (`wordle.bag`) | No |
 | `lib/local_vault.dart` (en web, IndexedDB `anivermaru-vault-v1`) | Fotos pendientes del bloc y copias de recuperación | No |
 | Base sembast `lucky-palace-local-v1` | Fichas, recibos, raspes y ruleta | No |
 | Firestore `spaces/*` y Storage | Notas, fotos y dibujos del bloc | Es su origen compartido. Las reglas solo aceptan fotos guardadas bajo la misma nota |

@@ -78,8 +78,12 @@ class FootballGame extends ChangeNotifier {
   bool flying = false, touchedPost = false;
   FootballResult? result;
   final void Function(FootballResult, int, int)? onResult;
+
+  /// First touch of a post in a shot.
+  final VoidCallback? onPost;
   FootballGame({
     this.onResult,
+    this.onPost,
     FootballKeeperMemory? memory,
     math.Random? random,
   }) : memory = memory ?? FootballKeeperMemory(),
@@ -109,7 +113,19 @@ class FootballGame extends ChangeNotifier {
 
   /// Coins for the current shot if it scores; repeating a zone pays less.
   int goalCoins = goalPay.first;
-  static const goalPay = [40, 20, 10];
+  static const goalPay = [25, 12, 6];
+
+  /// A golden ring waits near a post on one of every four shots.
+  static const targetCoins = 15, targetReach = 24.0;
+  double? get target {
+    final shot = ready ? attempts : attempts - 1;
+    if (shot % 4 != 3) return null;
+    return shot ~/ 4 % 2 == 0 ? 110 : 290;
+  }
+
+  /// The last goal went through the ring.
+  bool hitTarget = false;
+  int get reward => goalCoins + (hitTarget ? targetCoins : 0);
 
   /// Even a keeper who knows the pattern hesitates sometimes.
   double get readChance => (.6 + goals * .015).clamp(.6, .85);
@@ -234,6 +250,7 @@ class FootballGame extends ChangeNotifier {
     surprised = this.curve != 0 && !memory.expectsBend;
     _guess = !surprised && _random.nextDouble() < readChance ? predicted : null;
     flying = true;
+    hitTarget = false;
     attempts++;
     age = 0;
     touchedPost = false;
@@ -292,6 +309,7 @@ class FootballGame extends ChangeNotifier {
         ball = Offset(x, goalY) + normal * (radius + 7);
         final dot = velocity.dx * normal.dx + velocity.dy * normal.dy;
         if (dot < 0) velocity -= normal * (1.8 * dot);
+        if (!touchedPost) onPost?.call();
         touchedPost = true;
         _turnLeft = 0; // The rebound follows the post, not the spin.
       }
@@ -320,6 +338,8 @@ class FootballGame extends ChangeNotifier {
           crossingX < rightPost - radius - 7) {
         ball = Offset(crossingX, goalY - 14);
         velocity = Offset.zero;
+        final ring = target;
+        hitTarget = ring != null && (crossingX - ring).abs() <= targetReach;
         _finish(FootballResult.goal);
       }
     }

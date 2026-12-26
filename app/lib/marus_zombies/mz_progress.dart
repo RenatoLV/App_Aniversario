@@ -21,7 +21,7 @@ class MzProgress {
   int get mints => (_data['mints'] as int?) ?? 0;
   static const coinsPerKill = 2,
       firstVictoryCoins = 100,
-      replayVictoryCoins = 25;
+      replayVictoryCoins = 40;
   int get coinsEarned => (_data['coinsEarned'] as int?) ?? 0;
 
   Map<String, dynamic> _coinState(

@@ -76,10 +76,10 @@ class _BomberGameScreenState extends State<BomberGameScreen>
     sim.now = localTime;
     sim.onEffect = (effect) {
       GameAudio.instance.play(switch (effect) {
-        'explosion' => GameSfx.clear,
-        'power' => GameSfx.coin,
-        'hit' => GameSfx.kitten,
-        _ => GameSfx.place,
+        'explosion' => GameSfx.bomberBlast,
+        'power' => GameSfx.bomberPower,
+        'hit' => GameSfx.bomberHit,
+        _ => GameSfx.bomberDrop,
       });
       if (effect == 'explosion') HapticFeedback.mediumImpact();
     };
@@ -87,6 +87,7 @@ class _BomberGameScreenState extends State<BomberGameScreen>
       network = (widget.connect ?? BomberNetwork.new)(widget.room!, sim)
         ..start();
     }
+    _winCoins;
     ticker = createTicker(_tick)..start();
   }
 
@@ -131,6 +132,11 @@ class _BomberGameScreenState extends State<BomberGameScreen>
     }
   }
 
+  /// Fixed when the match starts: the result screen changes the level.
+  late final int _winCoins = network == null && widget.room == null
+      ? settings.level.winCoins
+      : GameStore.bomberWinCoins;
+
   void _pay() {
     final won =
         sim.finished && objectMap(sim.state['result'])['winner'] == sim.localId;
@@ -139,7 +145,7 @@ class _BomberGameScreenState extends State<BomberGameScreen>
     _paidCoins = sim.coins;
     _paidWin = _paidWin || won;
     unawaited(() async {
-      await widget.store.rewardBomber(_rewardId, coins: _paidCoins, won: won);
+      await widget.store.rewardBomber(_rewardId, coins: _paidCoins, won: won, winCoins: _winCoins);
       if (!newWin) return;
       for (final count in [5, 10]) {
         if (widget.store.bomberWins >= count) {
@@ -695,7 +701,7 @@ class _BomberGameScreenState extends State<BomberGameScreen>
         harder = network == null && won && level != BomberLevel.values.last
             ? BomberLevel.values[level.index + 1]
             : null;
-    final total = sim.coins + (won ? GameStore.bomberWinCoins : 0);
+    final total = sim.coins + (won ? _winCoins : 0);
     final winnerId = draw ? sim.localId : winner as String;
     final declined = sim.state['declined'] == true;
     final (title, detail) = declined
@@ -1083,7 +1089,7 @@ class _BomberOptionsSheetState extends State<BomberOptionsSheet> {
           Text('Cómo jugar', style: text.titleMedium),
           const SizedBox(height: 4),
           const Text(
-            'Rompe cajas, junta poderes y sé el último gatito en pie. La bomba explota en 2,8 segundos y las casillas rojas marcan hasta dónde llega. Las paredes frenan el fuego. Ganar entrega 150 monedas. En el computador usa las flechas o WASD, la barra espaciadora para la bomba y Esc para estas opciones.',
+            'Rompe cajas, junta poderes y sé el último gatito en pie. La bomba explota en 2,8 segundos y las casillas rojas marcan hasta dónde llega. Las paredes frenan el fuego. Ganar entrega 90, 150 o 220 monedas según la dificultad, y 150 en línea. En el computador usa las flechas o WASD, la barra espaciadora para la bomba y Esc para estas opciones.',
           ),
           const SizedBox(height: 10),
           const BomberPowerList(),

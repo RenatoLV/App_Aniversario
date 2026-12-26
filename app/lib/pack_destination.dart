@@ -1,1 +1,1 @@
-enum PackDestination { album, stay, next, summary }
+enum PackDestination { album, stay, next, nextNew, summary }

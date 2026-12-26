@@ -33,7 +33,7 @@ void main() {
   test('Repeating the same corner stops being a guaranteed goal', () {
     final same = play((_) => left);
     expect(same.goals, lessThan(200)); // It was 400 of 400.
-    expect(same.coins, lessThan(400 * 40 * .2));
+    expect(same.coins, lessThan(400 * 25 * .2));
   });
 
   test('Alternating corners is a pattern the keeper also learns', () {
@@ -89,7 +89,7 @@ void main() {
       final always = play((_) => left, curve: (_) => -.4);
       expect(sometimes.goals, greaterThan(straight.goals + 25));
       expect(always.goals, lessThan(200));
-      // Even the best rhythm stays far from the old 40 coins on every shot.
+      // Even the best rhythm stays far from the 25 coins on every shot.
       expect(sometimes.coins, lessThan(400 * 12));
     },
   );
@@ -120,8 +120,8 @@ void main() {
       return coins;
     }
 
-    expect([pay(left), pay(left), pay(left), pay(left)], [40, 20, 10, 10]);
+    expect([pay(left), pay(left), pay(left), pay(left)], [25, 12, 6, 6]);
     expect(memory.predict(), FootballZone.left);
-    expect(pay(right), 40);
+    expect(pay(right), 25);
   });
 }

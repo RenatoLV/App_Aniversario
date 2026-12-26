@@ -761,10 +761,13 @@ class CatCare extends ChangeNotifier {
 
   final DateTime Function() now;
   final Future<void> Function()? onChanged;
+
+  /// A caress, before saving it.
+  final void Function()? onPet;
   late final Map<CatKind, _CatProfile> _profiles = {
     for (final cat in CatKind.values) cat: _CatProfile(now()),
   };
-  CatCare({DateTime Function()? clock, this.onChanged})
+  CatCare({DateTime Function()? clock, this.onChanged, this.onPet})
     : now = clock ?? DateTime.now;
 
   CatNeeds needs(CatKind cat) {
@@ -841,6 +844,7 @@ class CatCare extends ChangeNotifier {
     _settle(cat);
     final p = _profiles[cat]!;
     p.happy = (p.happy + 10).clamp(0, 100);
+    onPet?.call();
     await _changed();
   }
 

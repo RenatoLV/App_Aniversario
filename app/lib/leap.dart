@@ -111,7 +111,8 @@ class LeapGame {
   bool get umbrellaOpen =>
       umbrellaTime > 0 && vy < 0 && !abducting && !boosting;
 
-  LeapWorldZone zoneAt(double height) {
+  LeapWorldZone zoneAt(double height) => zoneFor(height);
+  static LeapWorldZone zoneFor(double height) {
     if (height < meadowHeight) return LeapWorldZone.underground;
     if (height < neighborhoodHeight) return LeapWorldZone.meadow;
     if (height < cityHeight) return LeapWorldZone.neighborhood;

@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import '../../game_audio.dart';
 import 'scratch_mask.dart';
 
 class ScratchSurface extends StatefulWidget {
@@ -90,6 +91,7 @@ class _ScratchSurfaceState extends State<ScratchSurface>
         if (flecks.length > 16) flecks.removeAt(0);
         dust.value = 0;
       }
+      GameAudio.instance.play(GameSfx.scratch);
       _rebuildPath(all: false);
       widget.onChanged();
     }

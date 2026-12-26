@@ -267,6 +267,9 @@ void main() {
           'wins': 0,
           'roundId': 'paid',
         }),
+        'wordle.hintDay':
+            '${DateTime.now().year}-${DateTime.now().month}-${DateTime.now().day}',
+        'wordle.hintsUsed': 2,
       });
       final prefs = await SharedPreferences.getInstance(),
           store = GameStore(await SharedPreferences.getInstance());
@@ -279,6 +282,10 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('buy-wordle-hint')));
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(store.coins, 150);
+      await tester.tap(find.byKey(const ValueKey('confirm-wordle-hint')));
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       expect(store.coins, 100);
       await tester.pump(const Duration(seconds: 2));
@@ -287,7 +294,7 @@ void main() {
         jsonDecode(prefs.getString('wordle.v1')!)['hints'],
       );
       expect(hints.length, 1);
-      expect(prefs.getInt('wordle.hintsUsed'), 0);
+      expect(prefs.getInt('wordle.hintsUsed'), 2);
       await tester.pumpWidget(const SizedBox());
       await tester.runAsync(() async {
         await tester.pumpWidget(MaterialApp(home: WordleScreen(store: store)));

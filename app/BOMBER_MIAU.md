@@ -2,7 +2,7 @@
 
 > Ficha técnica y mapa de archivos en [docs/sistema/bomber-miau.md](docs/sistema/bomber-miau.md); arquitectura de red en [docs/sistema/tiempo-real.md](docs/sistema/tiempo-real.md).
 
-Duelo de dos gatos en una arena de **11 × 13** con entradas libres junto a ambos puntos de inicio (el cliente adapta el tablero al tamaño que envíe el servidor, por compatibilidad con despliegues previos de 13 × 15). Hay monedas personales de 5 en el mapa, 150 monedas por victoria y logros únicos de 500 y 1.500 monedas al ganar 5 y 10 partidas. Los premios se consolidan con `rewardBomber(partida, coins, won)` en un solo registro (`bomberClaim`) dentro de `rincon.v1`, sin acumular recibos por partida.
+Duelo de dos gatos en una arena de **11 × 13** con entradas libres junto a ambos puntos de inicio (el cliente adapta el tablero al tamaño que envíe el servidor, por compatibilidad con despliegues previos de 13 × 15). Hay monedas personales de 5 en el mapa, **90 / 150 / 220 monedas por victoria** contra la IA según la dificultad (**150 en línea**) y logros únicos de 500 y 1.500 monedas al ganar 5 y 10 partidas. Los premios se consolidan con `rewardBomber(partida, coins, won, winCoins: ...)` en un solo registro (`bomberClaim`) dentro de `rincon.v1`, sin acumular recibos por partida.
 
 ## Arenas, gatos y dificultad
 

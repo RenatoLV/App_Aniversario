@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import '../audio_settings_panel.dart';
 import '../cat_character.dart';
+import '../daily_goals.dart';
 import '../game_audio.dart';
 import '../store.dart';
 import 'art/space_ship_art.dart';
@@ -156,9 +157,9 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
     if (now != _shown) setState(() => _shown = now);
   }
 
-  void _pay(int coins) {
+  void _pay(int coins, {DailyGoal? goal}) {
     _runCoins += coins;
-    unawaited(widget.store.collectLeapCoins(coins));
+    unawaited(widget.store.collectLeapCoins(coins, goal: goal, steps: 1));
   }
 
   void _syncRewards() {
@@ -177,7 +178,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
       final clearedWave = _lastPaidWave;
       _lastPaidWave = _game.wave;
       final isBossClear = clearedWave % 3 == 0;
-      _pay(isBossClear ? 60 : 25);
+      _pay(isBossClear ? 60 : 25, goal: DailyGoal.waves);
     }
     if (_game.campaignCompleted && _victoryReward == null) _payVictory();
   }

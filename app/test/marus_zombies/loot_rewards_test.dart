@@ -98,7 +98,7 @@ void main() {
       replay.kills = 2;
       replay.won = true;
       await progress.complete(replay);
-      expect(progress.coinsEarned, 143);
+      expect(progress.coinsEarned, 158);
       await wallet.rewardMarusCoins(progress.coinsEarned);
       final loss = MzSimulation(const MzLevel(0));
       await progress.checkpoint(loss);
@@ -106,7 +106,7 @@ void main() {
       loss.lost = true;
       await progress.complete(loss);
       await wallet.rewardMarusCoins(progress.coinsEarned);
-      expect(wallet.coins, initial + 149);
+      expect(wallet.coins, initial + 164);
       wallet.dispose();
     },
   );

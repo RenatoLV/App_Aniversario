@@ -6,6 +6,12 @@
 | `lib/home.dart` (`BlockScreen`) | Pantalla, arrastre y guardado |
 | `lib/block_blaster_stage.dart` | Tablero, efectos, gatos y puntaje animado |
 
+## Reglas
+
+- 15 piezas. Las tres de una bandeja nunca son idénticas.
+- Puntos: 10 por casilla; 100, 300, 600 o 1.000 por una a cuatro líneas juntas (`linePoints`); 500 por dejar el tablero vacío.
+- La racha aguanta tres piezas sin línea (`streakTurns`); las patitas junto a «Racha» muestran cuántas quedan. Desde la segunda línea suma 75 por nivel, hasta 8.
+
 ## Efectos
 
 - Cada jugada crea un `BlockMove` con todo lo que hay que mostrar. Las animaciones conviven: jugar rápido no corta la anterior.
@@ -24,4 +30,4 @@
 
 ## Cuidado
 
-Las piezas se guardan por su posición en `BlockGame.shapes`. Una versión anterior rechaza una partida guardada con una pieza que no conoce, así que agregar formas exige pensar en los teléfonos sin actualizar.
+Las piezas se guardan por su posición en `BlockGame.shapes`. Una versión anterior rechaza una partida guardada con una pieza que no conoce, así que las formas nuevas van al final de la lista. Las piezas 7 a 15 llegaron después de la 1.16.0: si alguien sigue con esa versión y recibe una partida con ellas, solo se reinicia ese tablero; monedas y récord se conservan.

@@ -6,6 +6,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'cat_character.dart';
 import 'store.dart';
@@ -14,6 +15,7 @@ import 'audio_settings_panel.dart';
 import 'wordle_entry.dart';
 import 'game_result.dart';
 import 'motion_accents.dart';
+import 'opening_bag.dart';
 
 // Accents are omitted for typing; Ñ remains a separate letter.
 const _words = <String>[
@@ -187,33 +189,75 @@ const _words = <String>[
   'HOJAS',
   'BROTE',
 ];
-const _chileanWords = [
-  'POLOLO',
-  'POLOLA',
-  'PALTA',
-  'FOME',
-  'FOMES',
-  'BACAN',
-  'PEUCO',
-  'GUATA',
-  'QUINA',
-  'LUCHA',
-  'LUCAS',
-  'PISCO',
-  'CHUPE',
-  'MOTES',
-  'YAPAS',
-  'LACHO',
-  'CHATO',
-  'PIOLA',
-  'PEGA',
-  'PEGAS',
-  'CABRO',
-  'CABRA',
-  'CHALA',
-  'CUECA',
-  'ÑUBLE',
-];
+
+/// Common words, all of them in the validation dictionary.
+final _moreWords =
+    ('ABAJO ABRIR ACERO ACIDO ACTOR AGUJA AHORA AJENO ALBUM ALDEA ALGAS '
+            'ALMAS ALTAR ALTOS AMADO ANCLA ANDEN ANGEL ANIMO ANTES APOYO ARCOS '
+            'ARDOR ARPON ASADO ASTRO ATLAS ATRAS AUTOR AUTOS AVENA AVISO AYUDA '
+            'BALDE BALSA BANCO BANDA BARBA BARRO BASES BATIR BEBER BEBES BELLA '
+            'BESAR BICHO BINGO BOCAS BOLAS BOLSO BOMBA BOTIN BOTON BRAVO BRAZO '
+            'BREVE BRUJA BRUMA BURRO BUZON CABLE CACAO CAFES CAIDA CALDO CAMAS '
+            'CANAL CANOA CARAS CAROS CARRO CAUSA CEDRO CEJAS CELDA CERDO CERRO '
+            'CESTA CESTO CHAPA CHICA CHICO CHILE CICLO CINTA CIRCO CISNE CITAS '
+            'CLARO CLASE CLAVE CLIMA CLIPS COBRE COCOS CODOS COFRE COMER COMIC '
+            'COPAS CORAL COROS CORTE COSAS COSTA CREAR CROMO CRUCE CUERO CUNAS '
+            'CURSO CURVA DAMAS DANZA DATOS DEDOS DESEO DIETA DISCO DIVAN DOLOR '
+            'DUCHA DUDAS DUNAS EBANO ELLAS ELLOS ENTRE EPOCA ERIZO ERROR ETAPA '
+            'EXITO FALLO FALTA FAROL FAROS FAVOR FECHA FERIA FIBRA FICHA FIDEO '
+            'FILAS FINAL FINCA FLOTA FLUJO FOCAS FONDO FOTOS FRENO FRIOS FUERA '
+            'FUNDA GALLO GANAR GANSO GESTO GIRAR GIROS GLOBO GOLPE GOMAS GOTAS '
+            'GRADO GRAPA GRASA GRITO GRUPO GRUTA GUIAS GUION GUISO GUSTO HABAS '
+            'HACER HACHA HADAS HASTA HELAR HEROE HIELO HIENA HIGOS HIJOS HILOS '
+            'HIMNO HONGO HONOR HORAS HOTEL HUECO HUESO HUMOR HUMOS IGUAL ISLAS '
+            'JABON JAMON JARRA JAULA JOVEN JOYAS JUEGO JUGOS JUNTO JUSTO LABIO '
+            'LANAS LANZA LARVA LATAS LAVAR LAZOS LEGAL LENTE LEYES LIBRE LIGAS '
+            'LIRIO LISOS LLAMA LLAVE LLENO LOCAL LOMAS LOROS LUCES LUGAR LUNAR '
+            'LUNES MANOS MANSO MANTA MARCA MARCO MAREA MASAS MAYOR MAZOS MECHA '
+            'MEDIA MEDIO MEJOR MENOR MENOS MENTA METAL METAS METER MICRO MIEDO '
+            'MIMAR MIRAR MISMO MITOS MIXTO MODAS MOLDE MOMIA MONJE MORAS MORSA '
+            'MOTOR MOTOS MOVIL MUELA MUJER MURAL MUSEO MUSGO NACER NADAR NARIZ '
+            'NATAL NAVES NIETA NIETO NOBLE NOTAR NOVIA NOVIO NUNCA OASIS OBRAS '
+            'OCASO OLLAS ONDAS OPERA ORDEN OREJA ORUGA OSTRA OTOÑO OTROS OVALO '
+            'PAJAR PALAS PALCO PALMA PALOS PANAL PANDA PARED PARRA PARTE PASEO '
+            'PASTO PATIO PATOS PAUSA PAVOS PECAS PECHO PEDAL PEDIR PEINE PELAR '
+            'PELOS PERLA PESAS PESCA PIEZA PILAS PINTA PINZA PIPAS PIÑAS PLANO '
+            'PLAZA PLAZO PLENO PODER POEMA POETA POLAR POLEN POLVO PONER POSTE '
+            'POZOS PRADO PRESA PRISA PULPO PUMAS QUENA RADAR RAMPA RANAS RAROS '
+            'RASGO RAYAS RAYOS RAZON RECTO REDES REGLA REINO REMAR REMOS RENOS '
+            'RENTA RESTO RETOS REZAR RIEGO RIZOS ROBLE ROBOT RODEO ROJOS ROLLO '
+            'ROMBO RONDA ROPAS RUEDA RUGIR RUIDO RUMBO RUTAS SABER SABIO SABOR '
+            'SACOS SALAS SALIR SALON SANOS SAUCE SECOS SEDAS SELLO SERIE SETAS '
+            'SEÑOR SIDRA SIGLO SIGNO SITIO SOCIO SOFAS SOLOS SOMOS SONAR SUBIR '
+            'SUCIO SUDOR SUELO SUERO SUEÑA SUMAS TALCO TALLA TALLO TANGO TAPAS '
+            'TARRO TECLA TEJER TELAR TEMAS TEMOR TENIS TENOR TEXTO TIBIO TINTA '
+            'TIRAS TOCAR TODOS TOMAR TONOS TOQUE TORTA TOSCO TOTAL TRAJE TRAMO '
+            'TRAPO TRATO TRIBU TRONO TROZO TRUCO TUNEL TURNO UNICO UNIDO USUAL '
+            'VACAS VACIO VAGON VALOR VAPOR VASOS VECES VELAS VELOZ VENDA VENIR '
+            'VENTA VERSO VIDAS VIDEO VIRUS VISTA VIVIR VIVOS VOCAL VOCES VOLAR '
+            'VUELO YATES YEMAS YERNO YOGUR ZANJA ZORRO ZURDO ')
+        .trim()
+        .split(' ');
+
+/// Chilean words that can be the answer, with what they mean.
+const _chileanWords = {
+  'PALTA': 'El fruto verde de la once: aguacate en otros países.',
+  'FOMES': 'Sin gracia, aburridos.',
+  'BACAN': 'Muy bueno, estupendo.',
+  'GUATA': 'La barriga.',
+  'LUCAS': 'Billetes de mil pesos.',
+  'PISCO': 'El aguardiente de uva del Norte Chico.',
+  'CHATO': 'Aburrido, harto de algo.',
+  'PIOLA': 'Tranquilo, sin llamar la atención.',
+  'PEGAS': 'Trabajos.',
+  'CABRO': 'Niño o joven.',
+  'CHALA': 'Sandalia.',
+  'CUECA': 'El baile nacional.',
+  'PEUCO': 'Un ave rapaz de los campos chilenos.',
+  'CHUPE': 'Guiso cremoso con pan y queso, como el de jaiba.',
+  'YAPAS': 'Lo que se da de regalo al comprar.',
+};
+
 String normalizeWordle(String word) => word
     .trim()
     .toUpperCase()
@@ -227,45 +271,97 @@ Future<void>? _dictionaryLoad;
 
 Future<void> _readVocabulary() async {
   final validWord = RegExp(r'^[A-ZÑ]{5}$');
-  for (final asset in [
-    'assets/wordle_es.dic',
-    'assets/wordle_cl.dic',
-    'assets/wordle_expanded.txt',
-  ]) {
-    final raw = await rootBundle.loadString(asset);
-    for (final line in const LineSplitter().convert(raw)) {
-      final word = normalizeWordle(line.split('/').first);
-      if (validWord.hasMatch(word)) _dictionary.add(word);
-    }
+  // It already holds every five-letter word of both Hunspell dictionaries.
+  final raw = await rootBundle.loadString('assets/wordle_expanded.txt');
+  for (final line in const LineSplitter().convert(raw)) {
+    final word = normalizeWordle(line);
+    if (validWord.hasMatch(word)) _dictionary.add(word);
   }
 }
 
 final _dictionary = {
-  ..._words,
-  ..._chileanWords,
-}.where((w) => w.length == 5).toSet();
+  ...wordleAnswers,
+  'QUINA', 'LUCHA', 'MOTES', 'LACHO', 'ÑUBLE', //
+};
 
 // Hunspell validates guesses, but includes rare words unsuitable as answers.
 // Keep the answer pool curated independently of the loaded dictionaries.
 final wordleAnswers = Set<String>.unmodifiable({
   ..._words,
-  'PALTA',
-  'FOMES',
-  'BACAN',
-  'GUATA',
-  'LUCAS',
-  'PISCO',
-  'CHATO',
-  'PIOLA',
-  'PEGAS',
-  'CABRO',
-  'CHALA',
-  'CUECA',
+  ..._moreWords,
+  ..._chileanWords.keys,
 });
 
-String _pickAnswer([String? previous]) {
-  final choices = wordleAnswers.where((word) => word != previous).toList();
-  return choices[Random().nextInt(choices.length)];
+String _dayKey(DateTime now) =>
+    '${now.year}-${'${now.month}'.padLeft(2, '0')}-${'${now.day}'.padLeft(2, '0')}';
+
+/// The same word for everybody on the same date and version of the app.
+String wordleDailyAnswer(DateTime now) {
+  final words = wordleAnswers.toList()..sort();
+  final day =
+      DateTime.utc(now.year, now.month, now.day).millisecondsSinceEpoch ~/
+      Duration.millisecondsPerDay;
+  // A prime step visits every word before repeating one.
+  return words[day * 263 % words.length];
+}
+
+/// Whether today's word was already played, won or not.
+bool wordleDailyDone(SharedPreferences prefs, DateTime now) {
+  try {
+    final saved = jsonDecode(prefs.getString('wordle.v1') ?? '{}');
+    return saved is Map && saved['dailyDone'] == _dayKey(now);
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Results since version 1.17; older wins only count in the total.
+class WordleStats {
+  WordleStats([Object? saved]) {
+    if (saved is! Map) return;
+    int read(String key) => saved[key] is int ? max(0, saved[key] as int) : 0;
+    streak = read('streak');
+    best = max(streak, read('best'));
+    lost = read('lost');
+    final list = saved['in'];
+    if (list is List && list.length == 6) {
+      for (var i = 0; i < 6; i++) {
+        if (list[i] is int) wonIn[i] = max(0, list[i] as int);
+      }
+    }
+  }
+  int streak = 0, best = 0, lost = 0;
+
+  /// Words found on the first try, the second...
+  final wonIn = List<int>.filled(6, 0);
+  int get played => lost + wonIn.reduce((a, b) => a + b);
+
+  void add({required bool won, required int tries}) {
+    if (won) {
+      wonIn[tries - 1]++;
+      best = max(best, ++streak);
+    } else {
+      lost++;
+      streak = 0;
+    }
+  }
+
+  Map<String, dynamic> toJson() => {
+    'streak': streak,
+    'best': best,
+    'lost': lost,
+    'in': wonIn,
+  };
+}
+
+/// The squares of a round, without giving the word away.
+String wordleShare(List<String> guesses, String answer, {String? day}) {
+  final won = guesses.contains(answer);
+  return [
+    'Wordlady${day == null ? '' : ' del $day'} · ${won ? guesses.length : 'X'}/6',
+    for (final guess in guesses)
+      wordleMarks(guess, answer).map((m) => const ['⬜', '🟨', '🟩'][m]).join(),
+  ].join('\n');
 }
 
 /// First reserve exact matches, then consume remaining copies of each letter.
@@ -308,9 +404,27 @@ class _WordleScreenState extends State<WordleScreen>
   String _hintDay = '';
   int _hintsUsed = 0;
   String get _today {
-    final now = DateTime.now();
+    final now = widget.store.clock();
     return '${now.year}-${now.month}-${now.day}';
   }
+
+  late final OpeningBag<String> _bag = OpeningBag(
+    wordleAnswers.toList(),
+    prefs: widget.store.prefs,
+    key: 'wordle.bag',
+  );
+
+  /// Date of the daily word on the board; null in a free round.
+  String? _dailyDay;
+
+  /// The free round that waits while the daily word is played.
+  Map<String, dynamic>? _parked;
+  String? _dailyDone;
+  WordleStats _stats = WordleStats();
+  bool get _dailyPending =>
+      _dailyDay == null && _dailyDone != _dayKey(widget.store.clock());
+  int get _reward =>
+      _dailyDay == null ? GameStore.wordleCoins : GameStore.wordleDailyCoins;
 
   int get _remainingHints => _hintDay == _today ? 2 - _hintsUsed : 2;
   late String _answer;
@@ -350,37 +464,23 @@ class _WordleScreenState extends State<WordleScreen>
       _dictionaryError = 'No se pudo cargar el diccionario ampliado.';
     }
     if (!mounted) return;
-    _answer = _pickAnswer();
+    var restored = false;
     try {
       final raw = widget.store.prefs.getString('wordle.v1');
       if (raw != null) {
         final saved = jsonDecode(raw) as Map<String, dynamic>;
         _wins = saved['wins'] as int? ?? 0;
-        final answer = saved['answer'] as String;
-        final guesses = List<String>.from(saved['guesses'] as List);
-        if (wordleAnswers.contains(answer) &&
-            guesses.length <= 6 &&
-            guesses.every(_dictionary.contains)) {
-          _answer = answer;
-          _guesses = guesses;
-          _roundId = saved['roundId'] as String? ?? _roundId;
-          _hints = List<int>.from(
-            saved['hints'] ?? [],
-          ).where((i) => i >= 0 && i < 5).toSet().toList();
-        }
+        _stats = WordleStats(saved['stats']);
+        _dailyDone = saved['dailyDone'] as String?;
+        final parked = saved['parked'];
+        if (parked is Map<String, dynamic>) _parked = parked;
+        restored = _restoreRound(saved);
       }
     } catch (_) {
       /* A damaged save starts a fresh puzzle. */
     }
-    for (var i = 0; i < 5; i++) {
-      if (widget.store.hasDebit('wordle.hint:$_roundId:$i') &&
-          !_hints.contains(i)) {
-        _hints.add(i);
-      }
-    }
-    for (final i in _hints) {
-      _entry.reveal(i, _answer[i]);
-    }
+    if (!restored) _startFree();
+    _revealHints();
     if (_finished) _message = _result;
     _hintDay = widget.store.prefs.getString('wordle.hintDay') ?? '';
     _hintsUsed = (widget.store.prefs.getInt('wordle.hintsUsed') ?? 0).clamp(
@@ -393,19 +493,98 @@ class _WordleScreenState extends State<WordleScreen>
     if (_finished) unawaited(_showResult());
   }
 
+  /// False when the round is damaged or belongs to another version.
+  bool _restoreRound(Map<String, dynamic> saved) {
+    try {
+      final answer = saved['answer'] as String;
+      final guesses = List<String>.from(saved['guesses'] as List);
+      final daily = saved['daily'] as String?;
+      if (!wordleAnswers.contains(answer) ||
+          guesses.length > 6 ||
+          !guesses.every(_dictionary.contains) ||
+          // Yesterday's word is over, finished or not.
+          (daily != null && daily != _dayKey(widget.store.clock()))) {
+        return false;
+      }
+      final roundId = saved['roundId'] as String?;
+      final hints = List<int>.from(
+        saved['hints'] as List? ?? [],
+      ).where((i) => i >= 0 && i < 5).toSet().toList();
+      _answer = answer;
+      _guesses = guesses;
+      _dailyDay = daily;
+      _roundId = roundId ?? _roundId;
+      _hints = hints;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _startFree() {
+    final parked = _parked;
+    _parked = null;
+    if (parked != null && _restoreRound(parked) && !_finished) return;
+    _answer = _bag.next();
+    _guesses = [];
+    _dailyDay = null;
+    _roundId = DateTime.now().microsecondsSinceEpoch.toString();
+    _hints = [];
+  }
+
+  void _revealHints() {
+    _entry = WordleEntry();
+    for (var i = 0; i < 5; i++) {
+      if (widget.store.hasDebit('wordle.hint:$_roundId:$i') &&
+          !_hints.contains(i)) {
+        _hints.add(i);
+      }
+    }
+    for (final i in _hints) {
+      _entry.reveal(i, _answer[i]);
+    }
+  }
+
+  /// Leaves the free round waiting and brings today's word.
+  void _playDaily() {
+    if (_loading || _hintBusy || !_dailyPending) return;
+    setState(() {
+      _parked = _finished ? null : _round;
+      _dailyDay = _dayKey(widget.store.clock());
+      _answer = wordleDailyAnswer(widget.store.clock());
+      _guesses = [];
+      _roundId = 'daily:$_dailyDay';
+      _hints = [];
+      _mood = 'idle';
+      _resultShown = false;
+      _revealHints();
+      _message = 'La palabra de hoy es la misma para los dos.';
+    });
+    _save();
+    _focus.requestFocus();
+  }
+
+  Map<String, dynamic> get _round => {
+    'answer': _answer,
+    'guesses': _guesses,
+    'roundId': _roundId,
+    'hints': _hints,
+    if (_dailyDay != null) 'daily': _dailyDay,
+  };
+
   String get _result => _won
-      ? '¡Acertaste en ${_guesses.length}/6! +100 monedas 🪙'
+      ? '¡Acertaste en ${_guesses.length}/6! +$_reward monedas 🪙'
       : 'La palabra era $_answer. ¡Vamos por otra!';
 
   Future<void> _save() async {
     final ok = await widget.store.prefs.setString(
       'wordle.v1',
       jsonEncode({
-        'answer': _answer,
-        'guesses': _guesses,
+        ..._round,
         'wins': _wins,
-        'roundId': _roundId,
-        'hints': _hints,
+        'stats': _stats.toJson(),
+        if (_dailyDone != null) 'dailyDone': _dailyDone,
+        if (_parked != null) 'parked': _parked,
       }),
     );
     if (!ok && mounted) {
@@ -416,17 +595,24 @@ class _WordleScreenState extends State<WordleScreen>
   void _key(String key) {
     _focus.requestFocus();
     if (_finished || _loading || _hintBusy) return;
+    _showRow();
     setState(() {
       if (key == '⌫') {
         _entry.delete();
       } else if (key == 'ENVIAR') {
         if (!_entry.complete) {
           _message = 'Completa las cinco letras.';
+          _react('invalid');
           return;
         }
         if (!_dictionary.contains(_entry.word)) {
           _message = 'Esa palabra no está en nuestro vocabulario todavía.';
-          _react('wrong');
+          _react('invalid');
+          return;
+        }
+        if (_guesses.contains(_entry.word)) {
+          _message = 'Esa palabra ya la probaste.';
+          _react('invalid');
           return;
         }
         final marks = wordleMarks(_entry.word, _answer);
@@ -434,7 +620,11 @@ class _WordleScreenState extends State<WordleScreen>
         _entry.clear();
         if (_won) {
           _wins++;
-          widget.store.rewardWordle(_roundId);
+          widget.store.rewardWordle(_roundId, daily: _dailyDay != null);
+        }
+        if (_finished) {
+          _stats.add(won: _won, tries: _guesses.length);
+          _dailyDone = _dailyDay ?? _dailyDone;
         }
         _react(
           _won
@@ -457,12 +647,9 @@ class _WordleScreenState extends State<WordleScreen>
 
   void _newGame() {
     setState(() {
-      _answer = _pickAnswer(_answer);
-      _guesses = [];
-      _roundId = DateTime.now().microsecondsSinceEpoch.toString();
-      _hints = [];
+      _startFree();
       _mood = 'idle';
-      _entry = WordleEntry();
+      _revealHints();
       _resultShown = false;
       _message = '¡Otra palabra para nuestros bigotes!';
     });
@@ -470,8 +657,27 @@ class _WordleScreenState extends State<WordleScreen>
     _focus.requestFocus();
   }
 
+  /// On a small screen the board scrolls: it follows the row you write.
+  void _showRow() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!mounted || _finished) return;
+    final tile = _tiles[_guesses.length * 5].currentContext;
+    if (tile == null) return;
+    for (final policy in [
+      ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+    ]) {
+      Scrollable.ensureVisible(tile, alignmentPolicy: policy);
+    }
+  });
+
+  /// Side to side while the guess is not valid.
+  double get _shake => _mood == 'invalid' && _reaction.value < .3
+      ? sin(_reaction.value / .3 * pi * 6) * 7 * (1 - _reaction.value / .3)
+      : 0;
+
   void _react(String mood) {
     _mood = mood;
+    if (mood == 'invalid') GameAudio.instance.play(GameSfx.error);
     if (!MediaQuery.disableAnimationsOf(context)) _reaction.forward(from: 0);
   }
 
@@ -491,9 +697,11 @@ class _WordleScreenState extends State<WordleScreen>
           ? 'Los bigotes descifraron el misterio'
           : 'Esta vez se escondió entre las letras',
       stat: _won
-          ? '${_guesses.length} de 6 intentos · +100 monedas'
+          ? '${_guesses.length} de 6 intentos · +$_reward monedas'
           : 'La palabra era $_answer',
-      caption: _won
+      caption: _chileanWords.containsKey(_answer)
+          ? '$_answer: ${_chileanWords[_answer]}'
+          : _won
           ? 'Tu recompensa está guardada. ¿Buscamos otra?'
           : 'Maru y Lady te acompañan en la próxima ronda.',
       again: 'Otra palabra',
@@ -521,6 +729,8 @@ class _WordleScreenState extends State<WordleScreen>
       setState(() => _message = '¡Ya conoces todas las posiciones!');
       return;
     }
+    if (paid && !await _confirmHint()) return;
+    if (!mounted) return;
     setState(() => _hintBusy = true);
     final index = candidates[Random().nextInt(candidates.length)];
     if (paid && !await widget.store.buyWordleHint(_roundId, index)) {
@@ -583,6 +793,113 @@ class _WordleScreenState extends State<WordleScreen>
       _react('close');
     });
     unawaited(HapticFeedback.lightImpact());
+    // The physical keyboard keeps writing after touching the button.
+    _focus.requestFocus();
+  }
+
+  Future<bool> _confirmHint() async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('¿Comprar una pista?'),
+        content: Text(
+          'Lady fija una letra por 50 monedas. Tienes ${widget.store.coins}.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('No, gracias'),
+          ),
+          FilledButton(
+            key: const ValueKey('confirm-wordle-hint'),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('Comprar · 50'),
+          ),
+        ],
+      ),
+    );
+    if (mounted) _focus.requestFocus();
+    return yes == true;
+  }
+
+  Future<void> _showStats() async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialog) {
+        final most = _stats.wonIn.reduce(max);
+        return AlertDialog(
+          scrollable: true,
+          title: const Text('Tus palabras'),
+          content: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '$_wins encontradas en total\n'
+                'Racha: ${_stats.streak} · Mejor racha: ${_stats.best}',
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'En cuántos intentos',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+              for (var i = 0; i < 6; i++)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Row(
+                    children: [
+                      Text('${i + 1}'),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: LinearProgressIndicator(
+                          value: most == 0 ? 0 : _stats.wonIn[i] / most,
+                          minHeight: 14,
+                          borderRadius: BorderRadius.circular(7),
+                          color: const Color(0xff348767),
+                          backgroundColor: const Color(0xffe3e8e1),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text('${_stats.wonIn[i]}'),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: 10),
+              Text(
+                'La racha y los intentos se cuentan desde esta versión.',
+                style: Theme.of(dialog).textTheme.bodySmall,
+              ),
+            ],
+          ),
+          actions: [
+            if (_finished)
+              TextButton.icon(
+                onPressed: _copyResult,
+                icon: const Icon(Icons.copy_rounded, size: 18),
+                label: const Text('Copiar resultado'),
+              ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('Cerrar'),
+            ),
+          ],
+        );
+      },
+    );
+    if (mounted) _focus.requestFocus();
+  }
+
+  Future<void> _copyResult() async {
+    var text = 'Resultado copiado, sin revelar la palabra.';
+    try {
+      await Clipboard.setData(
+        ClipboardData(text: wordleShare(_guesses, _answer, day: _dailyDay)),
+      );
+    } catch (_) {
+      text = 'No se pudo copiar el resultado.';
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    }
   }
 
   Widget _hintTraveler() => IgnorePointer(
@@ -669,7 +986,7 @@ class _WordleScreenState extends State<WordleScreen>
           wave * side * .25,
         ),
         'close' => (Offset(-side * 5 * peak, -6 * peak), side * peak * .15),
-        'wrong' => (Offset(wave * 5, 2 * peak), wave * side * .10),
+        'wrong' || 'invalid' => (Offset(wave * 5, 2 * peak), wave * side * .10),
         _ => (Offset.zero, 0.0),
       };
       return Transform.translate(
@@ -683,11 +1000,11 @@ class _WordleScreenState extends State<WordleScreen>
                 cat: cat,
                 size: 58,
                 action: CatAction.blocks,
-                active: running && _mood != 'wrong',
+                active: running && (_mood == 'win' || _mood == 'close'),
                 crying: running && _mood == 'wrong',
                 showLabel: false,
               ),
-              if (running && _mood != 'wrong')
+              if (running && (_mood == 'win' || _mood == 'close'))
                 Positioned.fill(
                   child: MotionAccent(
                     progress: ((t - .18) / .82).clamp(0.0, 1.0),
@@ -743,7 +1060,15 @@ class _WordleScreenState extends State<WordleScreen>
     return Scaffold(
       appBar: AppBar(
         title: const Text('Wordlady'),
-        actions: const [AudioSettingsButton()],
+        actions: [
+          IconButton(
+            key: const ValueKey('wordle-stats'),
+            tooltip: 'Tus estadísticas',
+            onPressed: _showStats,
+            icon: const Icon(Icons.bar_chart_rounded),
+          ),
+          const AudioSettingsButton(),
+        ],
       ),
       body: Stack(
         key: _stageKey,
@@ -768,7 +1093,15 @@ class _WordleScreenState extends State<WordleScreen>
                 if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
                   return KeyEventResult.ignored;
                 }
-                if (event.logicalKey == LogicalKeyboardKey.enter) {
+                // Copying or reloading the page is not writing a letter.
+                final keys = HardwareKeyboard.instance;
+                if (keys.isControlPressed ||
+                    keys.isMetaPressed ||
+                    keys.isAltPressed) {
+                  return KeyEventResult.ignored;
+                }
+                if (event.logicalKey == LogicalKeyboardKey.enter ||
+                    event.logicalKey == LogicalKeyboardKey.numpadEnter) {
                   _key('ENVIAR');
                 } else if (event.logicalKey == LogicalKeyboardKey.backspace) {
                   _key('⌫');
@@ -794,233 +1127,321 @@ class _WordleScreenState extends State<WordleScreen>
                     constraints: const BoxConstraints(maxWidth: 520),
                     child: LayoutBuilder(
                       builder: (context, constraints) {
-                        final tileSize = ((constraints.maxHeight - 500) / 6)
+                        final tileSize = ((constraints.maxHeight - 440) / 6)
                             .clamp(32.0, 58.0);
-                        return ListView(
-                          padding: const EdgeInsets.all(8),
+                        return Column(
                           children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                _animatedCat(CatKind.maru),
-                                Expanded(
-                                  child: Text(
-                                    '5 letras · 6 intentos\n$_wins victorias · ${widget.store.coins} 🪙',
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                                KeyedSubtree(
-                                  key: _ladyKey,
-                                  child: _animatedCat(CatKind.lady),
-                                ),
-                              ],
-                            ),
-                            const Text(
-                              'Sin tildes; la Ñ sí cuenta. Verde: posición correcta.\nAmarillo: otra posición. Gris: no aparece.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(fontSize: 12),
-                            ),
-                            const SizedBox(height: 12),
-                            if (_dictionaryError != null)
-                              Text(
-                                _dictionaryError!,
-                                textAlign: TextAlign.center,
-                              ),
-                            Wrap(
-                              alignment: WrapAlignment.center,
-                              spacing: 8,
-                              children: [
-                                TextButton.icon(
-                                  onPressed:
-                                      _finished ||
-                                          _hintBusy ||
-                                          _remainingHints <= 0
-                                      ? null
-                                      : () => _hint(),
-                                  icon: const Icon(
-                                    Icons.lightbulb_outline,
-                                    size: 18,
-                                  ),
-                                  label: Text('Pista ($_remainingHints/2 hoy)'),
-                                ),
-                                OutlinedButton.icon(
-                                  key: const ValueKey('buy-wordle-hint'),
-                                  onPressed: _finished || _hintBusy
-                                      ? null
-                                      : () => _hint(paid: true),
-                                  icon: const Icon(Icons.pets, size: 18),
-                                  label: const Text('Pista · 50 🪙'),
-                                ),
-                              ],
-                            ),
-                            for (var row = 0; row < 6; row++)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 6),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
+                            Expanded(
+                              child: SingleChildScrollView(
+                                padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
                                   children: [
-                                    for (var col = 0; col < 5; col++)
-                                      Flexible(
-                                        child: AnimatedContainer(
-                                          key: _tiles[row * 5 + col],
-                                          duration:
-                                              MediaQuery.disableAnimationsOf(
-                                                context,
-                                              )
-                                              ? Duration.zero
-                                              : Duration(
-                                                  milliseconds: 250 + col * 75,
-                                                ),
-                                          margin: const EdgeInsets.symmetric(
-                                            horizontal: 3,
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        _animatedCat(CatKind.maru),
+                                        Expanded(
+                                          child: Text(
+                                            '${_dailyDay == null ? '5 letras · 6 intentos' : 'Palabra del día · +$_reward'}\n$_wins victorias · ${widget.store.coins} 🪙',
+                                            textAlign: TextAlign.center,
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                            ),
                                           ),
-                                          constraints: BoxConstraints(
-                                            maxWidth: tileSize,
+                                        ),
+                                        KeyedSubtree(
+                                          key: _ladyKey,
+                                          child: _animatedCat(CatKind.lady),
+                                        ),
+                                      ],
+                                    ),
+                                    const Text(
+                                      'Sin tildes; la Ñ sí cuenta. Verde: posición correcta.\nAmarillo: otra posición. Gris: no aparece.',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(fontSize: 12),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    if (_dictionaryError != null)
+                                      Text(
+                                        _dictionaryError!,
+                                        textAlign: TextAlign.center,
+                                      ),
+                                    Wrap(
+                                      alignment: WrapAlignment.center,
+                                      spacing: 8,
+                                      children: [
+                                        if (_dailyPending)
+                                          FilledButton.tonalIcon(
+                                            key: const ValueKey('wordle-daily'),
+                                            onPressed: _hintBusy
+                                                ? null
+                                                : _playDaily,
+                                            icon: const Icon(
+                                              Icons.today_rounded,
+                                              size: 18,
+                                            ),
+                                            label: const Text(
+                                              'Palabra del día · +${GameStore.wordleDailyCoins}',
+                                            ),
                                           ),
-                                          decoration: BoxDecoration(
-                                            color: row < _guesses.length
-                                                ? colors[wordleMarks(
-                                                    _guesses[row],
-                                                    _answer,
-                                                  )[col]]
-                                                : row == _guesses.length &&
-                                                      _entry.locked.contains(
-                                                        col,
+                                        if (_remainingHints > 0)
+                                          TextButton.icon(
+                                            onPressed: _finished || _hintBusy
+                                                ? null
+                                                : () => _hint(),
+                                            icon: const Icon(
+                                              Icons.lightbulb_outline,
+                                              size: 18,
+                                            ),
+                                            label: Text(
+                                              'Pista ($_remainingHints/2 hoy)',
+                                            ),
+                                          )
+                                        else
+                                          OutlinedButton.icon(
+                                            key: const ValueKey(
+                                              'buy-wordle-hint',
+                                            ),
+                                            onPressed: _finished || _hintBusy
+                                                ? null
+                                                : () => _hint(paid: true),
+                                            icon: const Icon(
+                                              Icons.pets,
+                                              size: 18,
+                                            ),
+                                            label: const Text('Pista · 50 🪙'),
+                                          ),
+                                      ],
+                                    ),
+                                    for (var row = 0; row < 6; row++)
+                                      Padding(
+                                        padding: const EdgeInsets.only(
+                                          bottom: 6,
+                                        ),
+                                        child: _GuessRow(
+                                          shake: row == _guesses.length
+                                              ? _reaction
+                                              : null,
+                                          offset: () => _shake,
+                                          children: [
+                                            for (var col = 0; col < 5; col++)
+                                              Flexible(
+                                                child: AnimatedContainer(
+                                                  key: _tiles[row * 5 + col],
+                                                  duration:
+                                                      MediaQuery.disableAnimationsOf(
+                                                        context,
                                                       )
-                                                ? colors[2]
-                                                : Theme.of(
-                                                    context,
-                                                  ).colorScheme.surface,
-                                            borderRadius: BorderRadius.circular(
-                                              10,
-                                            ),
-                                            border: Border.all(
-                                              color: const Color(0xffb5bdb6),
-                                            ),
-                                          ),
-                                          child: AspectRatio(
-                                            aspectRatio: 1,
-                                            // Large text shrinks to its square
-                                            // instead of being cut.
-                                            child: FittedBox(
-                                              fit: BoxFit.scaleDown,
-                                              child: Text(
-                                                row < _guesses.length
-                                                    ? _guesses[row][col]
-                                                    : row == _guesses.length
-                                                    ? _entry.cells[col]
-                                                    : '',
-                                                style: TextStyle(
-                                                  fontSize: 24,
-                                                  fontWeight: FontWeight.w900,
-                                                  color:
-                                                      row < _guesses.length ||
-                                                          row ==
+                                                      ? Duration.zero
+                                                      : Duration(
+                                                          milliseconds:
+                                                              250 + col * 75,
+                                                        ),
+                                                  margin:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 3,
+                                                      ),
+                                                  constraints: BoxConstraints(
+                                                    maxWidth: tileSize,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color: row < _guesses.length
+                                                        ? colors[wordleMarks(
+                                                            _guesses[row],
+                                                            _answer,
+                                                          )[col]]
+                                                        : row ==
                                                                   _guesses
                                                                       .length &&
                                                               _entry.locked
                                                                   .contains(col)
-                                                      ? Colors.white
-                                                      : null,
+                                                        ? colors[2]
+                                                        : Theme.of(
+                                                            context,
+                                                          ).colorScheme.surface,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          10,
+                                                        ),
+                                                    // The next letter goes here.
+                                                    border:
+                                                        !_finished &&
+                                                            row ==
+                                                                _guesses
+                                                                    .length &&
+                                                            col ==
+                                                                _entry.cells
+                                                                    .indexOf('')
+                                                        ? Border.all(
+                                                            color: const Color(
+                                                              0xff348767,
+                                                            ),
+                                                            width: 3,
+                                                          )
+                                                        : Border.all(
+                                                            color: const Color(
+                                                              0xffb5bdb6,
+                                                            ),
+                                                          ),
+                                                  ),
+                                                  child: AspectRatio(
+                                                    aspectRatio: 1,
+                                                    // Large text shrinks to its square
+                                                    // instead of being cut.
+                                                    child: FittedBox(
+                                                      fit: BoxFit.scaleDown,
+                                                      child: Text(
+                                                        row < _guesses.length
+                                                            ? _guesses[row][col]
+                                                            : row ==
+                                                                  _guesses
+                                                                      .length
+                                                            ? _entry.cells[col]
+                                                            : '',
+                                                        style: TextStyle(
+                                                          fontSize: 24,
+                                                          fontWeight:
+                                                              FontWeight.w900,
+                                                          color:
+                                                              row <
+                                                                      _guesses
+                                                                          .length ||
+                                                                  row ==
+                                                                          _guesses
+                                                                              .length &&
+                                                                      _entry
+                                                                          .locked
+                                                                          .contains(
+                                                                            col,
+                                                                          )
+                                                              ? Colors.white
+                                                              : null,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
                                                 ),
                                               ),
-                                            ),
-                                          ),
+                                          ],
                                         ),
                                       ),
                                   ],
                                 ),
                               ),
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(minHeight: 44),
-                              child: Center(
-                                heightFactor: 1,
-                                child: Text(
-                                  _message,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
                             ),
-                            if (_finished)
-                              FilledButton.icon(
-                                onPressed: _newGame,
-                                icon: const Icon(Icons.refresh),
-                                label: const Text('Otra palabra'),
-                              ),
-                            for (final keys in [
-                              'QWERTYUIOP'.split(''),
-                              'ASDFGHJKLÑ'.split(''),
-                              ['ENVIAR', ...'ZXCVBNM'.split(''), '⌫'],
-                            ])
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 3,
-                                ),
-                                child: Row(
-                                  children: [
-                                    for (final key in keys)
-                                      Expanded(
-                                        flex: key.length > 1 ? 2 : 1,
-                                        child: Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 2,
-                                          ),
-                                          child: Semantics(
-                                            button: true,
-                                            label: key == '⌫'
-                                                ? 'Borrar letra'
-                                                : key,
-                                            child: Material(
-                                              color: keyboard.containsKey(key)
-                                                  ? colors[keyboard[key]!]
-                                                  : const Color(0xffe3e8e1),
-                                              borderRadius:
-                                                  BorderRadius.circular(7),
-                                              child: InkWell(
-                                                onTap: _finished
-                                                    ? null
-                                                    : () => _key(key),
-                                                borderRadius:
-                                                    BorderRadius.circular(7),
-                                                child: SizedBox(
-                                                  height: 48,
-                                                  child: FittedBox(
-                                                    fit: BoxFit.scaleDown,
-                                                    child: Text(
-                                                      key,
-                                                      style: TextStyle(
-                                                        fontSize: key.length > 1
-                                                            ? 10
-                                                            : 15,
-                                                        fontWeight:
-                                                            FontWeight.bold,
-                                                        color:
-                                                            keyboard
-                                                                .containsKey(
-                                                                  key,
-                                                                )
-                                                            ? Colors.white
-                                                            : const Color(
-                                                                0xff293f39,
-                                                              ),
+                            // Always at hand, however large the text is.
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      minHeight: 44,
+                                    ),
+                                    child: Center(
+                                      heightFactor: 1,
+                                      child: Text(
+                                        _message,
+                                        textAlign: TextAlign.center,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  if (_finished)
+                                    FilledButton.icon(
+                                      onPressed: _newGame,
+                                      icon: const Icon(Icons.refresh),
+                                      label: const Text('Otra palabra'),
+                                    ),
+                                  for (final keys in [
+                                    'QWERTYUIOP'.split(''),
+                                    'ASDFGHJKLÑ'.split(''),
+                                    ['ENVIAR', ...'ZXCVBNM'.split(''), '⌫'],
+                                  ])
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 3,
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          for (final key in keys)
+                                            Expanded(
+                                              flex: key.length > 1 ? 2 : 1,
+                                              child: Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 2,
+                                                    ),
+                                                child: Semantics(
+                                                  button: true,
+                                                  label: key == '⌫'
+                                                      ? 'Borrar letra'
+                                                      : key,
+                                                  child: Material(
+                                                    color:
+                                                        keyboard.containsKey(
+                                                          key,
+                                                        )
+                                                        ? colors[keyboard[key]!]
+                                                        : const Color(
+                                                            0xffe3e8e1,
+                                                          ),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          7,
+                                                        ),
+                                                    child: InkWell(
+                                                      onTap: _finished
+                                                          ? null
+                                                          : () => _key(key),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            7,
+                                                          ),
+                                                      child: SizedBox(
+                                                        height: 48,
+                                                        child: FittedBox(
+                                                          fit: BoxFit.scaleDown,
+                                                          child: Text(
+                                                            key,
+                                                            style: TextStyle(
+                                                              fontSize:
+                                                                  key.length > 1
+                                                                  ? 10
+                                                                  : 15,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .bold,
+                                                              color:
+                                                                  keyboard
+                                                                      .containsKey(
+                                                                        key,
+                                                                      )
+                                                                  ? Colors.white
+                                                                  : const Color(
+                                                                      0xff293f39,
+                                                                    ),
+                                                            ),
+                                                          ),
+                                                        ),
                                                       ),
                                                     ),
                                                   ),
                                                 ),
                                               ),
                                             ),
-                                          ),
-                                        ),
+                                        ],
                                       ),
-                                  ],
-                                ),
+                                    ),
+                                ],
                               ),
+                            ),
                           ],
                         );
                       },
@@ -1035,5 +1456,34 @@ class _WordleScreenState extends State<WordleScreen>
         ],
       ),
     );
+  }
+}
+
+/// The five squares of a guess; the current one can shake.
+class _GuessRow extends StatelessWidget {
+  const _GuessRow({
+    required this.shake,
+    required this.offset,
+    required this.children,
+  });
+  final Animation<double>? shake;
+  final double Function() offset;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final row = Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: children,
+    );
+    final moving = shake;
+    return moving == null
+        ? row
+        : AnimatedBuilder(
+            animation: moving,
+            builder: (_, child) =>
+                Transform.translate(offset: Offset(offset(), 0), child: child),
+            child: row,
+          );
   }
 }

@@ -198,13 +198,13 @@ void main() {
         for (var n = 0; n < 60; n++) {
           await tester.pump(const Duration(milliseconds: 16));
         }
-        expect(f.store.coins, before + 40);
+        expect(f.store.coins, before + 25);
         expect(find.text('1 gol'), findsOneWidget);
         await capture(tester, 'goal-${width.toInt()}');
         for (var n = 0; n < 100; n++) {
           await tester.pump(const Duration(milliseconds: 16));
         }
-        expect(f.store.coins, before + 40);
+        expect(f.store.coins, before + 25);
         final cancelled = await tester.startGesture(at(FootballGame.origin));
         await tester.pump(const Duration(milliseconds: 60));
         tester.binding.handleAppLifecycleStateChanged(
@@ -218,7 +218,7 @@ void main() {
         for (var n = 0; n < 60; n++) {
           await tester.pump(const Duration(milliseconds: 16));
         }
-        expect(f.store.coins, before + 40);
+        expect(f.store.coins, before + 25);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
         await f.store.save();

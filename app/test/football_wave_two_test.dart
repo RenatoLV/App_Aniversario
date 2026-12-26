@@ -152,14 +152,14 @@ void main() {
 
       await shoot(shot: 'goal');
       expect(game.result, FootballResult.goal);
-      expect(find.text('¡Golazo con curva! +40 monedas'), findsOneWidget);
+      expect(find.text('¡Golazo con curva! +25 monedas'), findsOneWidget);
       await frames(24); // .38 s: no need to wait for the whole party.
       await shoot();
       expect(game.attempts, 2);
       expect(game.result, FootballResult.goal);
       expect(
         find.text(
-          '¡Golazo con curva! +20 por repetir esquina · Cambia y gana +40',
+          '¡Golazo con curva! +12 por repetir esquina · Cambia y gana +25',
         ),
         findsOneWidget,
       );

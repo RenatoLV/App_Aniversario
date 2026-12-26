@@ -206,8 +206,8 @@ void main() {
         expect(find.byType(CasinoBalanceBadge), findsWidgets);
         await t.tap(find.text('Logros y recompensas'));
         await t.pumpAndSettle();
-        expect(find.text('Logros · premio único'), findsOneWidget);
-        await t.tap(find.text('Listo'));
+        expect(find.widgetWithText(AppBar, 'Logros'), findsOneWidget);
+        await t.pageBack();
         await t.pumpAndSettle();
 
         // Visit all 4 main tabs cleanly with zero exceptions.

@@ -8,7 +8,7 @@ import 'package:nuestro_rincon/store.dart';
 
 void main() {
   for (final size in [const Size(320, 568), const Size(844, 390)]) {
-    testWidgets('Football aim, pause and 40-coin goals at $size', (
+    testWidgets('Football aim, pause and 25-coin goals at $size', (
       tester,
     ) async {
       await tester.binding.setSurfaceSize(size);
@@ -70,14 +70,14 @@ void main() {
       for (var i = 0; i < 90; i++) {
         await tester.pump(const Duration(milliseconds: 16));
       }
-      expect(store.coins, before + 40);
+      expect(store.coins, before + 25);
       for (var i = 0; i < 100; i++) {
         await tester.pump(const Duration(milliseconds: 16));
       }
-      expect(store.coins, before + 40);
+      expect(store.coins, before + 25);
       expect(game.ready, isTrue);
       expect(
-        find.text('Cambia de esquina o curva tu trazo · hasta +40'),
+        find.text('Cambia de esquina o curva tu trazo · hasta +25'),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);

@@ -12,6 +12,7 @@ Punto de entrada para entender o modificar Anivermaru. Describe el código de la
 | [tiempo-real.md](tiempo-real.md) | Vas a tocar el multijugador en tiempo real o crear otro juego en línea |
 | [casita.md](casita.md) | Vas a tocar los cuartos, la decoración o los menús de cuidado |
 | [block-blaster.md](block-blaster.md) | Vas a tocar Block Blaster |
+| [wordlady.md](wordlady.md) | Vas a tocar Wordlady o sus palabras |
 | [musica.md](musica.md) | Vas a agregar canciones o cambiar cuándo suenan |
 | [sobres.md](sobres.md) | Vas a tocar la apertura de sobres o las escenas celestiales |
 | [bloc.md](bloc.md) | Vas a tocar notas, fotos o dibujos de Nuestro bloc |
@@ -32,7 +33,7 @@ Punto de entrada para entender o modificar Anivermaru. Describe el código de la
 | Juego | Ruta | Código | Guardado propio |
 | --- | --- | --- | --- |
 | Block Blaster | `/blocks` | `game.dart`, `block_blaster_stage.dart`, `home.dart` ([guía](block-blaster.md)) | dentro de `rincon.v1` |
-| Wordlady | `/wordle` | `wordle.dart` | `wordle.*` |
+| Wordlady | `/wordle` | `wordle.dart` ([guía](wordlady.md)) | `wordle.*` |
 | Candy Churu Cat | `/sweet` | `match3.dart`, `sweet_levels.dart`, `sweet_screen.dart` ([niveles](candy-churu-cat.md)) | `sweet.*` |
 | Ascenso Maruzon | `/leap` | `leap.dart`, `leap_screen.dart` | `leap.*` |
 | Miau Invaders | `/space-invaders` | `space_invaders/` | `space.*` |

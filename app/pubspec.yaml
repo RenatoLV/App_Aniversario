@@ -106,8 +106,6 @@ flutter:
     - assets/moneda.webp
     - assets/memes/
     - assets/celestials/
-    - assets/wordle_es.dic
-    - assets/wordle_cl.dic
     - assets/wordle_expanded.txt
     - assets/wordle_dictionary_license.txt
     - assets/audio/

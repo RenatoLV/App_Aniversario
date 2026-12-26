@@ -102,6 +102,7 @@ class _MzGameScreenState extends State<MzGameScreen>
   void initState() {
     super.initState();
     sim = widget.sim;
+    _reportedKills = sim.kills;
     _selectMusic();
     visuals.observe(sim);
     threats.observe(sim);
@@ -203,13 +204,24 @@ class _MzGameScreenState extends State<MzGameScreen>
     super.dispose();
   }
 
+  /// Defeats of this run already told to the wallet.
+  int _reportedKills = 0;
+  Future<void> _transferCoins() async {
+    final fresh = sim.kills - _reportedKills;
+    await widget.store?.rewardMarusCoins(
+      widget.progress.coinsEarned,
+      defeats: fresh,
+    );
+    _reportedKills = sim.kills;
+  }
+
   Future<bool> _save({int spent = 0}) async {
     if (saving) return false;
     setState(() => saving = true);
     try {
       await widget.progress.checkpoint(sim, spent: spent);
       try {
-        await widget.store?.rewardMarusCoins(widget.progress.coinsEarned);
+        await _transferCoins();
       } catch (e) {
         // Combat and its debit are already committed. Do not roll them back
         // merely because the separate wallet transfer needs to be retried.
@@ -234,7 +246,7 @@ class _MzGameScreenState extends State<MzGameScreen>
     try {
       receipt ??= MzResultReceipt(widget.progress, sim);
       await widget.progress.complete(sim);
-      await widget.store?.rewardMarusCoins(widget.progress.coinsEarned);
+      await _transferCoins();
       receipt!.resolve(widget.progress, sim);
       receipt!.coins =
           sim.kills * MzProgress.coinsPerKill +

@@ -1,0 +1,15 @@
+# Wordlady
+
+Todo está en `lib/wordle.dart`.
+
+- **Respuestas:** `wordleAnswers`, unas 660 palabras comunes. `_bag` no repite ninguna hasta que salen todas.
+- **Intentos válidos:** `assets/wordle_expanded.txt`. Ya contiene las palabras de cinco letras de los dos diccionarios Hunspell, que siguen en el repositorio pero no viajan en la app.
+- **Palabra del día:** `wordleDailyAnswer` la calcula con la fecha, igual para los dos mientras usen la misma versión. Cambiar la lista cambia la palabra de hoy.
+- **Ronda en espera:** al jugar la palabra del día, la partida libre queda en `parked` y vuelve al terminar.
+- **Pistas:** dos gratis por día; después cuestan 50 y piden confirmación.
+
+## Guardado
+
+`wordle.v1` guarda la ronda, `wins`, `stats` (racha e intentos desde la 1.17), `dailyDone` y `parked`. Una versión anterior ignora las claves nuevas y las descarta al guardar; las victorias se mantienen.
+
+Para agregar una palabra, súmala a `_moreWords`; si es un chilenismo, a `_chileanWords` con su significado, que aparece al terminar la ronda.

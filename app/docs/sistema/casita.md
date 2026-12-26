@@ -12,6 +12,7 @@ La sala de Inicio y los cuartos de cuidado son la misma casa: comparten decoraci
 | `lib/sleeping_cat_notice.dart` | Aviso y botón «Despertar a Maru/Lady» cuando la luz del dormitorio está apagada |
 | `lib/christmas_season.dart` | `isChristmasSeason`: limita guirnaldas y nieve navideña a diciembre |
 | `lib/patio_art.dart` | Puerta al patio (`PatioDoorPainter`) |
+| `lib/patio_garden.dart` | Pelotita, mariposas o luciérnagas y hierba gatera del patio |
 
 ## Decorar y cuidado
 
@@ -21,6 +22,10 @@ La sala de Inicio y los cuartos de cuidado son la misma casa: comparten decoraci
 - Se elige desde el panel o tocando el objeto en la escena.
 - La puerta no se puede quitar: es la entrada al patio. Sí toma el color de la sala.
 - El dormitorio es de cada gato. Los demás cuartos son compartidos. Quien eligió el arbolito de Navidad lo conserva todo el año; sin decoración guardada, fuera de diciembre aparece una planta.
+
+## Patio
+
+Los juegos se abren solo desde los botones de la escena, que se dibujan al final para que ningún gato ni mariposa los tape. La hierba gatera se riega una vez al día y se cosecha al tercer riego, sin perderse si pasan días (`catnip` en `rincon.v1`). Las mariposas no salen con lluvia, nieve ni niebla.
 
 ## Guardado
 

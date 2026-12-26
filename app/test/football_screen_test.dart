@@ -125,18 +125,18 @@ void main() {
       await capture(tester, '$tag-start');
       final before = store.coins;
       await swipe(bulge: -45, shot: 'curve');
-      expect(find.text('¡Golazo con curva! +40 monedas'), findsOneWidget);
-      expect(store.coins, before + 40);
+      expect(find.text('¡Golazo con curva! +25 monedas'), findsOneWidget);
+      expect(store.coins, before + 25);
       await frames(90);
       expect(game.ready, isTrue);
 
       // The same corner again pays half and says why.
       await swipe();
       expect(
-        find.text('¡Gol! +20 · Cambia de esquina y gana más'),
+        find.text('¡Gol! +12 · Cambia de esquina y gana más'),
         findsOneWidget,
       );
-      expect(store.coins, before + 60);
+      expect(store.coins, before + 37);
 
       var read = false;
       for (var n = 0; n < 60 && !read; n++) {

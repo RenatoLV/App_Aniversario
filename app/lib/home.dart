@@ -40,6 +40,7 @@ import 'menu_swipe.dart';
 import 'collection_album.dart';
 import 'pack_opening.dart';
 import 'pack_styles.dart';
+import 'pack_summary.dart';
 import 'ten_pack_table.dart';
 import 'motion_accents.dart';
 import 'game_audio.dart';
@@ -53,6 +54,10 @@ import 'card_media.dart';
 import 'celestial_reveal.dart';
 import 'pack_destination.dart';
 import 'app_theme.dart';
+import 'daily_board.dart';
+import 'daily_goals.dart';
+import 'lucky_palace/data/lucky_daily_wheel.dart';
+import 'lucky_palace/data/lucky_database.dart';
 import 'home_catalog.dart';
 import 'football_screen.dart';
 import 'patio_weather.dart';
@@ -74,8 +79,18 @@ const tileColors = [
   Color(0xffbd7cff),
   Color(0xffff7b36),
   Color(0xfff5e94f),
+  Color(0xffff8fd0),
+  Color(0xff4fe3d0),
+  Color(0xff8fa2ff),
+  Color(0xffb6e35a),
+  Color(0xffff9a8a),
+  Color(0xffe08bff),
+  Color(0xff6fd6a0),
+  Color(0xffffcf70),
+  Color(0xffff5f5f),
 ];
-Color cardColor(int id) => tileColors[1 + id % (tileColors.length - 1)];
+/// Cards keep their first seven colors, whatever pieces are added.
+Color cardColor(int id) => tileColors[1 + id % 7];
 Color rarityColor(CardRarity rarity) => switch (rarity) {
   CardRarity.common => const Color(0xffbee7fa),
   CardRarity.epic => const Color(0xffbf67ff),
@@ -391,6 +406,7 @@ class _RinconHomeState extends State<RinconHome>
     )..addListener(_packSoundTick);
     _packCarousel = PageController();
     _refreshCloud();
+    unawaited(_checkWheel());
     _collectionPlayTimer = Timer.periodic(const Duration(seconds: 28), (_) {
       if (mounted && page == 2 && ModalRoute.of(context)?.isCurrent == true) {
         setState(() => _collectionShuffle++);
@@ -732,6 +748,7 @@ class _RinconHomeState extends State<RinconHome>
     } finally {
       _gameRouteOpen = false;
       s.cloud.allowRestore = true;
+      await _settle();
       await s.cloud.sync();
       _queueProgressReview();
     }
@@ -800,47 +817,54 @@ class _RinconHomeState extends State<RinconHome>
     }
   }
 
-  void _showAchievementsDialog() {
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Logros · premio único'),
-        content: SizedBox(
-          width: 360,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  'Los premios se suman automáticamente al monedero una sola vez.',
-                ),
-                for (final entry in GameStore.achievementRewards.entries)
-                  ListTile(
-                    leading: Icon(
-                      s.achievementUnlocked(entry.key)
-                          ? Icons.check_circle
-                          : Icons.emoji_events_outlined,
-                      color: s.achievementUnlocked(entry.key)
-                          ? AppColors.green
-                          : AppColors.inkMuted,
-                    ),
-                    title: Text(entry.value.$1),
-                    subtitle: Text(
-                      '+${entry.value.$2} monedas · ${s.achievementUnlocked(entry.key) ? 'Conseguido' : 'Pendiente'}',
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Listo'),
-          ),
-        ],
+  Future<void> _showAchievements() async {
+    await s.settleAchievements();
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(builder: (_) => AchievementsScreen(store: s)),
+    );
+    if (mounted) _tellNews();
+  }
+
+  /// Collects what the last game reached and says it once, back in the menu.
+  Future<void> _settle() async {
+    unawaited(_checkWheel());
+    await s.settleAchievements();
+    if (mounted) _tellNews();
+  }
+
+  void _tellNews() {
+    final news = s.takeNews();
+    if (news.isEmpty) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: Text('${news.take(3).join('\n')}'
+            '${news.length > 3 ? '\ny ${news.length - 3} más' : ''}'),
       ),
     );
+  }
+
+  void _openGoal(DailyGoal goal) {
+    final game = gameOfGoal(goal);
+    if (game != null) {
+      _launchGame(game);
+    } else if (goal == DailyGoal.packs) {
+      _selectPage(1);
+    } else {
+      _openCare(_hungryCat, room: HouseRoom.living);
+    }
+  }
+
+  bool _wheelReady = false;
+  Future<void> _checkWheel() async {
+    try {
+      final ready = await LuckyDailyWheel(LuckyDatabase(await openLuckyDatabase())).available();
+      if (mounted && ready != _wheelReady) setState(() => _wheelReady = ready);
+    } catch (_) {
+      // Only a reminder; the prize screen explains and retries.
+    }
   }
 
   void _showProfileSheet() {
@@ -1024,7 +1048,7 @@ class _RinconHomeState extends State<RinconHome>
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () {
                   Navigator.pop(sheetContext);
-                  _showAchievementsDialog();
+                  _showAchievements();
                 },
               ),
               if (Backend.configured)
@@ -1384,6 +1408,7 @@ class _RinconHomeState extends State<RinconHome>
       ),
     );
     if (mounted) setState(() {});
+    await _settle();
   }
 
   /// «Cuidar» goes where something can be done: the bath when that is the
@@ -1561,6 +1586,26 @@ class _RinconHomeState extends State<RinconHome>
           onLeaderboard: continueGame.showLeaderboard
               ? () => _openLeaderboard(continueGame.id, continueGame.title)
               : null,
+        ),
+        const SizedBox(height: AppSpace.lg),
+        DailyBoard(
+          store: s,
+          onGoal: _openGoal,
+          onAchievements: _showAchievements,
+          extras: [
+            if (!wordleDailyDone(s.prefs, s.clock()))
+              (
+                'Palabra del día',
+                Icons.abc_rounded,
+                () => _launchGame(homeGameById('wordlady')!),
+              ),
+            if (_wheelReady)
+              (
+                'Ruleta gratis',
+                Icons.casino_rounded,
+                () => _launchGame(homeGameById('lucky-palace')!),
+              ),
+          ],
         ),
         const SizedBox(height: AppSpace.xl),
         Wrap(
@@ -1774,6 +1819,7 @@ class _RinconHomeState extends State<RinconHome>
     if (!mounted) return;
     final copiesAtDraw = Map<int, int>.of(s.cards);
     final priorTotal = s.totalCards;
+    var again = false;
     final List<PackResult> results;
     if (ten) {
       results = s.openTenPacks(opener: opener, collectionId: collectionId);
@@ -1828,88 +1874,43 @@ class _RinconHomeState extends State<RinconHome>
             ),
           );
         }
+        var onlyNew = false;
         for (var index = 0; index < results.length && mounted; index++) {
+          // The best ones are always worth seeing, even repeated.
+          if (onlyNew &&
+              copies[index] > 1 &&
+              results[index].rarity.rank < CardRarity.legendary.rank) {
+            continue;
+          }
           final destination = await reveal(index, queued: true);
-          if (destination != PackDestination.next) break;
+          if (destination == PackDestination.nextNew) {
+            onlyNew = true;
+          } else if (destination != PackDestination.next) {
+            break;
+          }
         }
         if (!mounted) return;
-        final discoveries = copies.where((n) => n == 1).length;
         final focus = await showModalBottomSheet<int>(
           context: context,
           isScrollControlled: true,
           showDragHandle: true,
-          builder: (sheetContext) => SafeArea(
-            child: SizedBox(
-              height: MediaQuery.sizeOf(sheetContext).height * .8,
-              child: Column(
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.all(12),
-                    child: Text(
-                      '¡Tus 10 cartas!',
-                      style: TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    '$discoveries nuevas · ${results.length - discoveries} repetidas',
-                    textAlign: TextAlign.center,
-                  ),
-
-                  Expanded(
-                    child: ListView.builder(
-                      itemCount: results.length,
-                      itemBuilder: (_, index) {
-                        final result = results[index];
-                        return ListTile(
-                          leading: SizedBox(
-                            width: 56,
-                            height: 64,
-                            child: CardMedia(
-                              cardId: result.cardId,
-                              thumbnail: true,
-                            ),
-                          ),
-                          title: Text(
-                            '${index + 1}. ${cardName(result.cardId)}',
-                          ),
-                          subtitle: Text(
-                            '${copies[index] == 1 ? 'Nueva' : 'Repetida'} · ${result.rarity.label} · ${result.finish.label}',
-                          ),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () async {
-                            final choice = await reveal(index);
-                            if (choice == PackDestination.album &&
-                                sheetContext.mounted) {
-                              Navigator.pop(sheetContext, result.cardId);
-                            }
-                          },
-                        );
-                      },
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Wrap(
-                      alignment: WrapAlignment.center,
-                      children: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(sheetContext),
-                          child: const Text('Seguir abriendo'),
-                        ),
-                        FilledButton(
-                          onPressed: () =>
-                              Navigator.pop(sheetContext, results.first.cardId),
-                          child: const Text('Ver en el álbum'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          builder: (sheetContext) => TenPackSummary(
+            results: results,
+            copies: copies,
+            colorOf: rarityColor,
+            nextPrice: s.tenPackPrice,
+            canRepeat: s.coins >= s.tenPackPrice,
+            onCard: (index) async {
+              final choice = await reveal(index);
+              if (choice == PackDestination.album && sheetContext.mounted) {
+                Navigator.pop(sheetContext, results[index].cardId);
+              }
+            },
+            onAlbum: () => Navigator.pop(sheetContext, results.first.cardId),
+            onRepeat: () {
+              again = true;
+              Navigator.pop(sheetContext);
+            },
           ),
         );
         if (focus != null && mounted) _selectAlbum(collectionId, focus);
@@ -1917,6 +1918,69 @@ class _RinconHomeState extends State<RinconHome>
     } finally {
       if (mounted) setState(() => _openingPack = false);
     }
+    if (again && mounted) await _openPack(ten: true);
+  }
+
+  Future<void> _recycle() async {
+    final extras = s.recyclable;
+    if (extras.isEmpty) return;
+    final count = extras.values.fold(0, (a, b) => a + b);
+    final value = GameStore.recycleValue(extras);
+    final byRarity = <CardRarity, int>{};
+    for (final entry in extras.entries) {
+      byRarity.update(
+        CardRarity.values.byName(entry.key.split(':')[1]),
+        (n) => n + entry.value,
+        ifAbsent: () => entry.value,
+      );
+    }
+    final rows = byRarity.entries.toList()
+      ..sort((a, b) => a.key.rank.compareTo(b.key.rank));
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        scrollable: true,
+        title: const Text('Reciclar repetidas'),
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final row in rows)
+              Text(
+                '${row.value} ${row.key.label} · ${GameStore.recycleCoins(row.key)} c/u',
+              ),
+            const SizedBox(height: 12),
+            const Text(
+              'Te quedas con la mejor copia de cada carta y con todos los acabados especiales. Las copias recicladas no se pueden recuperar ni intercambiar.',
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('Conservarlas'),
+          ),
+          FilledButton(
+            key: const ValueKey('confirm-recycle'),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text('Reciclar $count por $value monedas'),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    final paid = await s.recycle(extras);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          paid == 0
+              ? 'Esas copias ya no están repetidas.'
+              : 'Reciclaste tus repetidas: +$paid monedas.',
+        ),
+      ),
+    );
+    // A trade must not offer copies that are gone.
+    unawaited(s.cloud.sync());
   }
 
   void _selectAlbum(String? volume, [int? cardId]) {
@@ -2018,6 +2082,8 @@ class _RinconHomeState extends State<RinconHome>
               'Te faltan ${s.packPrice - s.coins} monedas',
               textAlign: TextAlign.center,
             ),
+          const SizedBox(height: 10),
+          PackGuarantee(opened: s.packsSinceLegendary),
           const SizedBox(height: 14),
           _PackOffer(
             buyKey: const ValueKey('open-ten-packs'),
@@ -2358,6 +2424,24 @@ class _RinconHomeState extends State<RinconHome>
                   _CollectionBadge(label: '+9', unlocked: s.totalCards >= 9),
                 ],
               ),
+              if (s.recyclable case final extras when extras.isNotEmpty)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: OutlinedButton.icon(
+                      key: const ValueKey('recycle-cards'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                      ),
+                      onPressed: _recycle,
+                      icon: const Icon(Icons.recycling_rounded),
+                      label: Text(
+                        'Reciclar repetidas · +${GameStore.recycleValue(extras)} monedas',
+                      ),
+                    ),
+                  ),
+                ),
               const SizedBox(height: 12),
               for (final volumeId in [
                 anniversaryCollectionId,
@@ -3198,7 +3282,9 @@ class _BlockScreenState extends State<BlockScreen>
   void _playBlockSound(int lines) {
     GameAudio.instance.play(lines > 0 ? GameSfx.clear : GameSfx.place);
     if (lines > 0) GameAudio.instance.play(GameSfx.kitten);
-    if (lines > 2) GameAudio.instance.play(GameSfx.spring);
+    if (lines > 1 || lines > 0 && store.game.combo > 2) {
+      GameAudio.instance.play(GameSfx.combo);
+    }
   }
 
   @override
@@ -3240,7 +3326,8 @@ class _BlockScreenState extends State<BlockScreen>
       cleared: g.lastClearedTiles,
       rows: g.lastClearedRows,
       columns: g.lastClearedColumns,
-      combo: g.combo,
+      combo: lines > 0 ? g.combo : 0,
+      clean: g.lastCleanBoard,
       cat: _clearCat,
       shout: stage > blockStageOf(before)
           ? blockStages[stage].name
@@ -3478,6 +3565,7 @@ class _BlockScreenState extends State<BlockScreen>
                       child: BlockCatPerch(
                         fx: _fx,
                         combo: g.combo,
+                        left: g.streakLeft,
                         look: _look,
                         color: glow,
                       ),
@@ -3727,14 +3815,14 @@ class _BlockScreenState extends State<BlockScreen>
     final shape = g.tray[t]!;
     final piece = _pieceSize(shape, step);
     // Like the board, a piece without room says so before you try it.
-    final usable = List.generate(
-      64,
-      (i) => i,
-    ).any((i) => g.fits(shape, i % 8, i ~/ 8));
+    final usable = g.hasRoom(shape);
     final rise = _touch ? piece.height / 2 + 48 : 0.0;
     final still = MediaQuery.disableAnimationsOf(context);
     final selected = g.selected == t;
-    final mini = math.min(step * .72, (tall - 20) / 3.2);
+    final longest = BlockGame.shapes[shape]
+        .map((c) => math.max(c.x, c.y) + 1)
+        .reduce(math.max);
+    final mini = math.min(step * .72, (tall - 20) / math.max(3.2, longest));
     final card = AnimatedContainer(
       duration: const Duration(milliseconds: 170),
       margin: const EdgeInsets.symmetric(horizontal: 4),
@@ -5200,12 +5288,34 @@ class _CardRevealDialogState extends State<CardRevealDialog>
       child: Material(
         type: MaterialType.transparency,
         // The scene covers the barrier, so it closes the way the barrier does.
-        child: DefaultTextStyle.merge(
+        child: Focus(
+          autofocus: true,
+          // Space and Enter go on, unless another button has the focus.
+          onKeyEvent: (node, event) {
+            if (event is! KeyDownEvent ||
+                !node.hasPrimaryFocus ||
+                (event.logicalKey != LogicalKeyboardKey.space &&
+                    event.logicalKey != LogicalKeyboardKey.enter)) {
+              return KeyEventResult.ignored;
+            }
+            Navigator.pop(
+              context,
+              single ? PackDestination.stay : PackDestination.next,
+            );
+            return KeyEventResult.handled;
+          },
+          child: DefaultTextStyle.merge(
           style: const TextStyle(fontWeight: FontWeight.w800),
           child: GestureDetector(
             excludeFromSemantics: true,
             behavior: HitTestBehavior.opaque,
-            onTap: single ? () => Navigator.maybePop(context) : null,
+            onTap: () {
+              if (single) {
+                Navigator.maybePop(context);
+              } else if (_entrance.isCompleted) {
+                Navigator.pop(context, PackDestination.next);
+              }
+            },
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -5339,6 +5449,31 @@ class _CardRevealDialogState extends State<CardRevealDialog>
                                   ),
                                 ),
                                 const SizedBox(height: 8),
+                                if (widget.queuePosition != widget.queueCount)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 8),
+                                    child: TextButton.icon(
+                                      key: const ValueKey('skip-repeated'),
+                                      style: TextButton.styleFrom(
+                                        minimumSize: const Size(0, 48),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 20,
+                                        ),
+                                        backgroundColor: const Color(
+                                          0xb81b1033,
+                                        ),
+                                        foregroundColor: Colors.white,
+                                      ),
+                                      onPressed: () => Navigator.pop(
+                                        context,
+                                        PackDestination.nextNew,
+                                      ),
+                                      icon: const Icon(
+                                        Icons.fast_forward_rounded,
+                                      ),
+                                      label: const Text('Saltar repetidas'),
+                                    ),
+                                  ),
                                 TextButton(
                                   // Rays and confetti pass right behind it.
                                   style: TextButton.styleFrom(
@@ -5375,6 +5510,7 @@ class _CardRevealDialogState extends State<CardRevealDialog>
               ],
             ),
           ),
+        ),
         ),
       ),
     );

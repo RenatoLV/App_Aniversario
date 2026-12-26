@@ -50,6 +50,19 @@ class HighscoreOutbox {
   Map<String, int> get scores =>
       _readers.map((id, read) => MapEntry(id, read()));
 
+  /// Same values, skipping the games whose save cannot be read.
+  Map<String, int> get safeScores {
+    final result = <String, int>{};
+    for (final entry in _readers.entries) {
+      try {
+        result[entry.key] = entry.value();
+      } catch (_) {
+        // The game itself recovers or resets its own save.
+      }
+    }
+    return result;
+  }
+
   Future<void> flush(
     String uid,
     Future<void> Function(String, int) submit, {

@@ -30,7 +30,7 @@ Cada nivel cambia el ritmo, la reacción, la espera entre bombas y si busca o en
 
 ## Premios
 
-`rewardBomber(partida, coins, won)` guarda un solo registro (`bomberClaim`) y paga la diferencia. Los recibos antiguos se resumen al abrir la app.
+`rewardBomber(partida, coins, won, winCoins: ...)` guarda un solo registro (`bomberClaim`) y paga la diferencia: contra la IA usa `BomberLevel.winCoins` (90 / 150 / 220) y en línea 150. Los recibos antiguos se resumen al abrir la app.
 
 ## Servidor
 
