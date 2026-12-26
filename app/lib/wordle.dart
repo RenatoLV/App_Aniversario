@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'paw_background.dart';
 import 'christmas_decor.dart';
 import 'dart:convert';
@@ -389,7 +390,7 @@ class _WordleScreenState extends State<WordleScreen>
     await _save();
     if (!mounted) return;
     setState(() => _loading = false);
-    if (_finished) _showResult();
+    if (_finished) unawaited(_showResult());
   }
 
   String get _result => _won
@@ -581,7 +582,7 @@ class _WordleScreenState extends State<WordleScreen>
           '¡Letra fijada! Lady encontró la ${index + 1}: ${_answer[index]}.';
       _react('close');
     });
-    HapticFeedback.lightImpact();
+    unawaited(HapticFeedback.lightImpact());
   }
 
   Widget _hintTraveler() => IgnorePointer(
@@ -865,9 +866,14 @@ class _WordleScreenState extends State<WordleScreen>
                                       Flexible(
                                         child: AnimatedContainer(
                                           key: _tiles[row * 5 + col],
-                                          duration: Duration(
-                                            milliseconds: 250 + col * 75,
-                                          ),
+                                          duration:
+                                              MediaQuery.disableAnimationsOf(
+                                                context,
+                                              )
+                                              ? Duration.zero
+                                              : Duration(
+                                                  milliseconds: 250 + col * 75,
+                                                ),
                                           margin: const EdgeInsets.symmetric(
                                             horizontal: 3,
                                           ),
@@ -897,7 +903,10 @@ class _WordleScreenState extends State<WordleScreen>
                                           ),
                                           child: AspectRatio(
                                             aspectRatio: 1,
-                                            child: Center(
+                                            // Large text shrinks to its square
+                                            // instead of being cut.
+                                            child: FittedBox(
+                                              fit: BoxFit.scaleDown,
                                               child: Text(
                                                 row < _guesses.length
                                                     ? _guesses[row][col]
@@ -925,9 +934,10 @@ class _WordleScreenState extends State<WordleScreen>
                                   ],
                                 ),
                               ),
-                            SizedBox(
-                              height: 44,
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 44),
                               child: Center(
+                                heightFactor: 1,
                                 child: Text(
                                   _message,
                                   textAlign: TextAlign.center,
@@ -980,7 +990,8 @@ class _WordleScreenState extends State<WordleScreen>
                                                     BorderRadius.circular(7),
                                                 child: SizedBox(
                                                   height: 48,
-                                                  child: Center(
+                                                  child: FittedBox(
+                                                    fit: BoxFit.scaleDown,
                                                     child: Text(
                                                       key,
                                                       style: TextStyle(

@@ -1,4 +1,5 @@
 'use strict';
+const MAX_RECEIPTS = 200, MAX_PAYLOAD = 850000;
 const rarities = ['common', 'epic', 'legendary', 'uncommon', 'rare', 'mythic', 'celestial'];
 const ranks = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 'celestial'];
 function variant(key) {
@@ -48,9 +49,16 @@ function transfer(fromDoc, toDoc, give, receive, tradeId) {
     player.core.tradeReceipts ||= {};
     player.core.tradeReceipts[tradeId] = {outgoing, incoming,
       opener: other.core.cardOpeners?.[id] ?? 0, collection: other.core.cardCollections?.[id] ?? null};
+    // The newest are enough to merge a device that was offline.
+    const receipts = Object.entries(player.core.tradeReceipts);
+    if (receipts.length > MAX_RECEIPTS) player.core.tradeReceipts = Object.fromEntries(receipts.slice(-MAX_RECEIPTS));
     rebuild(player.core);
     player.payload['rincon.v1'] = JSON.stringify(player.core);
   }
-  return [JSON.stringify(from.payload), JSON.stringify(to.payload)];
+  const saved = [JSON.stringify(from.payload), JSON.stringify(to.payload)];
+  // The rules refuse a larger save: that player could never sync again.
+  if (saved.some(payload => Buffer.byteLength(payload) >= MAX_PAYLOAD))
+    throw Error('El guardado de uno de los dos está lleno. No se movió ninguna carta.');
+  return saved;
 }
 module.exports = {variant, unpack, owns, rebuild, transfer};

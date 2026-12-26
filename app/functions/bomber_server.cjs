@@ -5,6 +5,8 @@ const {getAuth}=require('firebase-admin/auth');
 const {getDatabaseWithUrl}=require('firebase-admin/database');
 const {getFirestore}=require('firebase-admin/firestore');
 const crypto=require('node:crypto'),E=require('./bomber_engine.cjs');
+const {onSchedule}=require('firebase-functions/v2/scheduler');
+const logger=require('firebase-functions/logger'),reply=require('./http_error.cjs');
 const instance=`${process.env.GCLOUD_PROJECT||'cumplemes'}-default-rtdb`;
 const database=()=>getDatabaseWithUrl(`https://${instance}.firebaseio.com`);
 const room=id=>database().ref(`bomberRooms/${id}`);
@@ -13,14 +15,17 @@ async function member(uid,cat) {
   if(!['maru','lady','milo','nube'].includes(cat)) throw Error('Elige un gatito válido.');
   const [profile,saved]=await Promise.all([getFirestore().doc(`players/${uid}`).get(),getFirestore().doc(`players/${uid}/progress/current`).get()]);
   let care={};try {care=JSON.parse(JSON.parse(saved.data()?.payload||'{}')['rincon.v1']||'{}').catCare||{};} catch (_) {}
-  return {name:(profile.data()?.nickname||'Gatito').slice(0,40),cat,outfit:care[cat]?.outfit||{}};
+  return {name:(profile.data()?.nickname||'Gatito').slice(0,40),cat,outfit:clothes(care?.[cat]?.outfit)};
 }
+/** The rival's phone draws this: only the four slots, with short ids. */
+const clothes=outfit=>Object.fromEntries(['neck','head','eyes','body'].map(slot=>[slot,outfit?.[slot]])
+  .filter(([,id])=>typeof id==='string'&&/^[\w-]{1,60}$/.test(id)));
 function motion(first,board) {const x=first?1.5:board.columns-1.5,y=first?board.rows-1.5:1.5;return {x,y,gx:Math.floor(x),gy:Math.floor(y),cell:E.key(Math.floor(x),Math.floor(y)),vx:0,vy:0,at:Date.now()};}
 async function join(id,uid,kitten) {
   const joined=await room(id).transaction(data=>{
     if(!data) return data; // A cold RTDB transaction retries with the server value.
     if(data.members?.[uid] && ['ready','playing','settling'].includes(data.state.status)) return data;
-    if(data.state.status!=='waiting'||Date.now()-data.state.createdAt>60000||data.members[uid]||Object.keys(data.members).length!==1) return;
+    if(data.state.status!=='waiting'||Date.now()-data.state.createdAt>WAIT||data.members[uid]||Object.keys(data.members).length!==1) return;
     if(data.invitedUid&&data.invitedUid!==uid) return;
     data.members[uid]=kitten;data.state.players[uid]=E.player();data.state.status='ready';
     data.motion[uid]=motion(false,data.state.board);data.presence[uid]={online:true,at:Date.now()};return data;
@@ -28,16 +33,23 @@ async function join(id,uid,kitten) {
   if(!joined.committed||!joined.snapshot.child('members').child(uid).exists()) throw Error('La invitación expiró o la sala ya está ocupada.');
   await database().ref(`bomberUsers/${uid}/room`).set(id);
 }
+const WAIT=60000,TICKET=60000;
+/** A room worth returning to: nobody can join one after its waiting time. */
+const open=(s,now=Date.now())=>['waiting','ready'].includes(s?.status)?now-s.createdAt<WAIT
+  :['playing','settling'].includes(s?.status)&&now-s.startsAt<E.config.match+E.config.grace;
+/** Only the state is locked: steps are written 10 times per second per cat and
+ * would make a transaction over the whole room start again each time. */
 async function settle(id,action) {
-  return room(id).transaction(data=>{
-    if(!data?.state) return data;
-    const now=Date.now(),s=data.state,motions=data.motion||{};
+  const ref=room(id),[motions,presence]=(await Promise.all([ref.child('motion').get(),ref.child('presence').get()])).map(v=>v.val()||{});
+  return ref.child('state').transaction(s=>{
+    if(!s) return s;
+    const now=Date.now();
     E.advance(s,motions,now);
     if(s.status==='playing'&&now>=s.startsAt) {
-      const missing=Object.keys(s.players).filter(uid=>data.presence?.[uid]?.online===false&&now-(data.presence[uid].at||0)>E.config.grace);
+      const missing=Object.keys(s.players).filter(uid=>presence[uid]?.online===false&&now-(presence[uid].at||0)>E.config.grace);
       if(missing.length) {s.status='abandoned';s.result={winner:missing.length===1?Object.keys(s.players).find(u=>u!==missing[0]):'draw',at:now};}
     }
-    if(action) action(s,motions,now);return data;
+    if(action) action(s,motions,now);return s;
   });
 }
 async function finishPending(id) {
@@ -55,7 +67,7 @@ exports.bomberMatch=onRequest({region:'us-central1',cors:true,maxInstances:4,mem
       const assigned=(await rtdb.ref(`bomberUsers/${uid}/room`).get()).val();
       if(validRoom(assigned)) {
         const old=(await room(assigned).child('state').get()).val();
-        if(old&&!['finished','abandoned'].includes(old.status)&&Date.now()-old.createdAt<240000) {
+        if(open(old)) {
           if(input.action==='find'||(input.action==='accept'&&input.room===assigned)) return res.json({room:assigned});throw Error('Termina o cancela tu partida anterior.');
         }
       }
@@ -71,13 +83,13 @@ exports.bomberMatch=onRequest({region:'us-central1',cors:true,maxInstances:4,mem
       const myRoom=room(rtdb.ref('bomberRooms').push().key),seed=crypto.randomInt(0,2147483647);
       await myRoom.set({members:{[uid]:kitten},state:E.create(seed,uid,mapId),motion:{[uid]:motion(true,E.board(seed,E.config.columns,E.config.rows,mapId))},presence:{[uid]:{online:true,at:Date.now()}},...(input.action==='invite'?{invitedUid:input.target}:{})});
       let chosen=myRoom.key;
-      if(input.action==='invite') await rtdb.ref(`bomberInvites/${input.target}/${chosen}`).set({room:chosen,name:kitten.name,fromUid:uid,mapId,until:Date.now()+60000});
+      if(input.action==='invite') await rtdb.ref(`bomberInvites/${input.target}/${chosen}`).set({room:chosen,name:kitten.name,fromUid:uid,mapId,until:Date.now()+TICKET});
       else {
         let candidate=null;const lobby=rtdb.ref(`bomberLobby/${mapId}`);
-        await lobby.transaction(slot=>{candidate=null;if(slot&&slot.uid!==uid&&slot.until>Date.now()) {candidate=slot;return null;}return {uid,room:myRoom.key,until:Date.now()+60000};});
+        await lobby.transaction(slot=>{candidate=null;if(slot&&slot.uid!==uid&&slot.until>Date.now()) {candidate=slot;return null;}return {uid,room:myRoom.key,until:Date.now()+TICKET};});
         if(candidate) {
           try {await join(candidate.room,uid,kitten);chosen=candidate.room;await myRoom.remove();}
-          catch (_) {await lobby.transaction(slot=>slot||{uid,room:myRoom.key,until:Date.now()+60000});}
+          catch (_) {await lobby.transaction(slot=>slot||{uid,room:myRoom.key,until:Date.now()+TICKET});}
         }
       }
       await rtdb.ref(`bomberUsers/${uid}/room`).set(chosen);return res.json({room:chosen});
@@ -95,27 +107,48 @@ exports.bomberMatch=onRequest({region:'us-central1',cors:true,maxInstances:4,mem
     } else if(input.action==='pickup') {
       if(typeof input.cell!=='string'||!/^\d{1,2}_\d{1,2}$/.test(input.cell)) throw Error('Poder inválido.');await settle(input.room,(s,m,n)=>E.pickup(s,uid,input.cell,m,n));
     } else if(input.action==='sync') {
-      await settle(input.room,(s,_,now)=>{if(['waiting','ready'].includes(s.status)&&now-s.createdAt>60000) {s.status='abandoned';s.result={winner:'draw',at:now};}});
+      await settle(input.room,(s,_,now)=>{if(['waiting','ready'].includes(s.status)&&now-s.createdAt>WAIT) {s.status='abandoned';s.result={winner:'draw',at:now};}});
     } else if(input.action==='leave') {
       await ref.child('state').transaction(s=>{if(!s||['finished','abandoned'].includes(s.status)) return s;s.status='abandoned';s.result={winner:Object.keys(s.players).find(u=>u!==uid)||'draw',at:Date.now()};return s;});
-      await rtdb.ref(`bomberLobby/${data.state.board.mapId||0}`).transaction(slot=>slot?.uid===uid?null:slot);
+      await rtdb.ref(`bomberLobby/${data.state.board.mapId||0}`).transaction(slot=>slot?.uid===uid&&slot.room===input.room?null:slot);
       if(data.invitedUid) await rtdb.ref(`bomberInvites/${data.invitedUid}/${input.room}`).remove();
     } else throw Error('Acción inválida.');
     return res.json({ok:true});
-  } catch(error) {const auth=String(error.code||'').startsWith('auth/');res.status(auth?401:400).json({error:auth?'Vuelve a iniciar sesión.':error.message});}
+  } catch(error) {const answer=reply(error,e=>logger.error('bomberMatch',e));return res.status(answer.status).json(answer.body);}
 });
+/** Retries help a short outage, not a match that ended long ago. */
+const expired=event=>Date.now()-Date.parse(event.time)>15000;
 exports.bomberBomb=onValueCreated({ref:'/bomberRooms/{room}/state/bombs/{bomb}',instance,region:'us-central1',maxInstances:6,memory:'256MiB',timeoutSeconds:30,retry:true},async event=>{
+  if(expired(event)) return;
   const bomb=event.data.val();await new Promise(resolve=>setTimeout(resolve,Math.max(0,Math.min(E.config.fuse,bomb.explodeAt-Date.now()))));await settle(event.params.room);await finishPending(event.params.room);
 });
 // Timestamped motion catches a cat walking into a blast after detonation,
 // including an event delivered after the short visual flame has faded.
+const touches=(flames,motion,before)=>flames.some(e=>e.cells.includes(motion.cell)
+  &&motion.at>=e.at&&(motion.at<e.until||before?.cell===motion.cell&&before.at<e.until));
 exports.bomberContact=onValueWritten({ref:'/bomberRooms/{room}/motion/{uid}',instance,region:'us-central1',maxInstances:6,memory:'256MiB',timeoutSeconds:30,retry:true},async event=>{
-  const motion=event.data.after.val();if(!motion) return;
-  const s=(await room(event.params.room).child('state').get()).val();
-  if(!s||!['playing','settling'].includes(s.status)||!Object.values(s.events||{}).some(e=>motion.at>=e.at&&motion.at<e.until)) return;
+  const motion=event.data.after.val(),before=event.data.before.val();if(!motion||expired(event)) return;
+  // Only the flames: this runs on every step and the state holds the arena.
+  const flames=Object.values((await room(event.params.room).child('state/events').get()).val()||{});
+  if(!touches(flames,motion,before)) return;
   await settle(event.params.room,(current,motions,now)=>{
-    E.contact(current,event.params.uid,motion,now);
+    E.contact(current,event.params.uid,motion,now,true,before);
     for(const [uid,m] of Object.entries(motions)) E.contact(current,uid,m,now);
   });
   await finishPending(event.params.room);
 });
+/** Matches, invitations and pointers are useless after an hour. */
+async function clean(now=Date.now()) {
+  const rtdb=database(),limit=now-3600000,updates={};
+  const old=(await rtdb.ref('bomberRooms').orderByChild('state/createdAt').endAt(limit).limitToFirst(500).get()).val()||{};
+  for(const id of Object.keys(old)) updates[`bomberRooms/${id}`]=null;
+  const [invites,users]=(await Promise.all(['bomberInvites','bomberUsers'].map(p=>rtdb.ref(p).get()))).map(v=>v.val()||{});
+  for(const [uid,list] of Object.entries(invites)) for(const [id,invite] of Object.entries(list)) if(!(invite.until>limit)) updates[`bomberInvites/${uid}/${id}`]=null;
+  for(const [uid,user] of Object.entries(users)) if(old[user.room]) updates[`bomberUsers/${uid}`]=null;
+  if(Object.keys(updates).length) await rtdb.ref().update(updates);
+  return Object.keys(old).length;
+}
+exports.bomberCleanup=onSchedule({schedule:'every day 05:00',timeZone:'America/Santiago',region:'us-central1',maxInstances:1,memory:'256MiB'},async()=>{
+  logger.info('Salas antiguas borradas',{rooms:await clean()});
+});
+Object.defineProperty(module.exports,'internals',{value:{open,clean,touches,clothes},enumerable:false});

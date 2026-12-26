@@ -106,6 +106,13 @@ class _MzGameScreenState extends State<MzGameScreen>
     WidgetsBinding.instance.addObserver(this);
   }
 
+  /// The game's own setting or the one of the phone.
+  bool get _still =>
+      widget.progress.reducedMotion || MediaQuery.disableAnimationsOf(context);
+
+  final _boardFrame = ValueNotifier(0);
+  Duration _lastPanels = Duration.zero;
+
   void _selectMusic() {
     GameAudio.instance.enter(
       sim.level.world == MzWorld.patio
@@ -136,7 +143,7 @@ class _MzGameScreenState extends State<MzGameScreen>
       ...audioEvents,
       if (warnings.contains(MzThreatKind.boss)) GameSfx.marusLaserStart,
     ]);
-    if (!widget.progress.reducedMotion && warnings.isNotEmpty) {
+    if (!_still && warnings.isNotEmpty) {
       HapticFeedback.lightImpact();
     }
     if (sim.effects.any(
@@ -144,6 +151,7 @@ class _MzGameScreenState extends State<MzGameScreen>
     )) {
       HapticFeedback.lightImpact();
     }
+    final flying = flights.isNotEmpty;
     for (final flight in flights) {
       flight.age += dt;
     }
@@ -159,7 +167,18 @@ class _MzGameScreenState extends State<MzGameScreen>
       nextSave = sim.time + 10;
       unawaited(_save());
     }
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    _boardFrame.value++;
+    // The garden paints on every frame; the panels around it do not need to.
+    if (sim.ended ||
+        flying ||
+        sim.kills != previousKills ||
+        audioEvents.isNotEmpty ||
+        warnings.isNotEmpty ||
+        elapsed - _lastPanels >= const Duration(milliseconds: 100)) {
+      _lastPanels = elapsed;
+      setState(() {});
+    }
   }
 
   @override
@@ -172,6 +191,7 @@ class _MzGameScreenState extends State<MzGameScreen>
   void dispose() {
     GameAudio.instance.stopCombat();
     ticker.dispose();
+    _boardFrame.dispose();
     scenery.dispose();
     focus.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -370,6 +390,7 @@ class _MzGameScreenState extends State<MzGameScreen>
       sim = MzSimulation.fromJson(before)..paused = true;
       visuals.reset();
       visuals.observe(sim);
+      if (mounted) setState(() {});
     } else {
       GameAudio.instance.play(GameSfx.reveal);
       setState(() {
@@ -477,7 +498,7 @@ class _MzGameScreenState extends State<MzGameScreen>
         } else {
           GameAudio.instance.play(GameSfx.coin);
         }
-        if (!p.tuna && p.power == null && !widget.progress.reducedMotion) {
+        if (!p.tuna && p.power == null && !_still) {
           _fly(center);
         }
       }
@@ -595,7 +616,15 @@ class _MzGameScreenState extends State<MzGameScreen>
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
+  Widget build(BuildContext context) {
+    // Nothing moves on a paused garden: let the screen rest.
+    ticker.muted = sim.paused || sim.ended;
+    // The clock goes on while muted; without this, resuming looks like a hang.
+    if (ticker.muted) last = null;
+    return _screen(context);
+  }
+
+  Widget _screen(BuildContext context) => PopScope(
     canPop: leaving,
     onPopInvokedWithResult: (didPop, result) {
       if (!didPop) _pause();
@@ -603,7 +632,12 @@ class _MzGameScreenState extends State<MzGameScreen>
     child: Scaffold(
       backgroundColor: const Color(0xff273f32),
       body: SafeArea(
-        minimum: const EdgeInsets.symmetric(horizontal: 44, vertical: 8),
+        // Wide margins protect the thumbs in landscape; upright they would
+        // leave a small phone without a garden.
+        minimum: EdgeInsets.symmetric(
+          horizontal: MediaQuery.sizeOf(context).width < 600 ? 10 : 44,
+          vertical: 8,
+        ),
         child: Focus(
           focusNode: focus,
           autofocus: true,
@@ -732,8 +766,8 @@ class _MzGameScreenState extends State<MzGameScreen>
                                               threats: threats,
                                               selected: dragging ?? selected,
                                               focusCell: preview ?? cursor,
-                                              reducedMotion:
-                                                  widget.progress.reducedMotion,
+                                              reducedMotion: _still,
+                                              repaint: _boardFrame,
                                             ),
                                           ),
                                         ),
@@ -967,9 +1001,12 @@ class _MzGameScreenState extends State<MzGameScreen>
       ),
       _systemAction(
         'Velocidad x${speed.toInt()}',
-        Text(
-          'x${speed.toInt()}',
-          style: const TextStyle(fontFamily: 'Fredoka', fontSize: 18),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            'x${speed.toInt()}',
+            style: const TextStyle(fontFamily: 'Fredoka', fontSize: 18),
+          ),
         ),
         saving || sim.paused || sim.ended
             ? null
@@ -1018,7 +1055,7 @@ class _MzGameScreenState extends State<MzGameScreen>
       remaining: remaining,
       selected: selected == cat,
       affordable: sim.catnip >= spec.cost,
-      reducedMotion: widget.progress.reducedMotion,
+      reducedMotion: _still,
     );
     return Draggable<MzCat>(
       affinity: wide ? Axis.horizontal : Axis.vertical,

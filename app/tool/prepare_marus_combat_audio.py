@@ -83,7 +83,7 @@ def prepare(ffmpeg):
 def comparison(ffmpeg):
     ledger = json.loads((PREVIEWS / "mz-combat-audio-ledger.json").read_text())
     frames = round(ledger["durationMs"] * 22.05)
-    music = decode(ASSETS / "music/marus/garden-patrol.wav", ffmpeg)
+    music = decode(ASSETS / "music/marus/garden-patrol.mp3", ffmpeg)
     music = list(music[:frames]) + [0.] * max(0, frames - len(music))
     cache, mixes = {}, {}
     for stage in ["before", "after"]:

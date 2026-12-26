@@ -3,11 +3,13 @@ import 'bloc_board.dart';
 import 'bloc_people.dart';
 import 'paw_background.dart';
 import 'block_blaster_background.dart';
+import 'block_blaster_stage.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -27,7 +29,9 @@ import 'cat_room.dart';
 import 'maruversary.dart';
 import 'patio_screen.dart';
 import 'leap_screen.dart';
+import 'card_foil.dart';
 import 'card_palette.dart';
+import 'card_reveal_art.dart';
 import 'card_ar.dart';
 import 'card_ar_photo_review.dart';
 import 'game_leaderboard.dart';
@@ -89,7 +93,7 @@ class CoinIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Image.asset(
-    'assets/moneda.gif',
+    'assets/moneda.webp',
     width: size,
     height: size,
     fit: BoxFit.contain,
@@ -205,7 +209,9 @@ class _RouteAccentLayer extends StatelessWidget {
             '/uncanny-golf' => (MotionMotif.leaf, const Color(0xff389c75)),
             '/wordle' => (MotionMotif.ribbon, const Color(0xff6c57a4)),
             '/sweet' => (MotionMotif.bubble, const Color(0xffce648f)),
-            '/leap' || '/bomber' || '/space-invaders' => (MotionMotif.ring, const Color(0xff4298ba)),
+            '/leap' ||
+            '/bomber' ||
+            '/space-invaders' => (MotionMotif.ring, const Color(0xff4298ba)),
             '/lucky-palace' ||
             '/lucky-palace/scratch' ||
             '/lucky-palace/prizes' => (
@@ -282,8 +288,19 @@ class _RinconHomeState extends State<RinconHome>
   int _selectedPackVolume = 0;
   bool _openingPack = false;
   bool _skipWrapper = false, _celestialWrapper = false;
-  final _packStyles = OpeningBag(PackStyle.values);
-  final _multiStyles = OpeningBag(MultiPackStyle.values);
+  late final _packStyles = {
+    for (final cat in CatKind.values)
+      cat: OpeningBag(
+        PackStyle.of(cat),
+        prefs: s.prefs,
+        key: 'packs.styles.${cat.name}',
+      ),
+  };
+  late final _multiStyles = OpeningBag(
+    MultiPackStyle.values,
+    prefs: s.prefs,
+    key: 'packs.styles.ten',
+  );
   PackStyle _packStyle = PackStyle.peel;
   MultiPackStyle? _multiStyle;
   void _finishWrapper() {
@@ -342,6 +359,7 @@ class _RinconHomeState extends State<RinconHome>
     await s.prefs.setBool('christmas.santaGiftBannerSeen.2026', true);
     if (mounted) setState(() => _santaBannerDismissed = true);
   }
+
   Map<String, dynamic>? _cloudMember;
   String? _cloudError;
   bool _cloudBusy = false;
@@ -746,7 +764,14 @@ class _RinconHomeState extends State<RinconHome>
 
   Future<void> _launchGame(HomeGameEntry game) async {
     if (_gameRouteOpen) return;
-    await s.prefs.setString('home.lastGame', game.id);
+    // The browser cannot run it, so it is nothing to go back to.
+    if (!kIsWeb || game.id != 'uncanny-cat-golf') {
+      try {
+        await s.prefs.setString('home.lastGame', game.id);
+      } catch (_) {
+        // A full browser storage must not keep the game from opening.
+      }
+    }
     if (mounted) setState(() {});
     switch (game.id) {
       case 'blocks-v1':
@@ -959,17 +984,11 @@ class _RinconHomeState extends State<RinconHome>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 4,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 child: Text('Más opciones', style: AppTheme.heading(20)),
               ),
               Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 6,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                 child: Wrap(
                   spacing: AppSpace.md,
                   runSpacing: AppSpace.sm,
@@ -1114,9 +1133,10 @@ class _RinconHomeState extends State<RinconHome>
             child: SafeArea(
               child: Column(
                 children: [
-                  if (s.saveError != null || s.noteSyncError != null)
+                  if ((s.saveError ?? s.muralError ?? s.noteSyncError)
+                      case final String problem)
                     MaterialBanner(
-                      content: Text((s.saveError ?? s.noteSyncError)!),
+                      content: Text(problem),
                       actions: [
                         TextButton(
                           onPressed: s.retrySavedData,
@@ -1399,16 +1419,11 @@ class _RinconHomeState extends State<RinconHome>
         ),
         CatRoom(
           hungryCat: s.catCare.needs(_hungryCat).food < 55 ? _hungryCat : null,
-          onOpenPatio: () => _play(
-            '/patio',
-            PatioScreen(store: s, weather: _patioWeather),
-          ),
+          onOpenPatio: () =>
+              _play('/patio', PatioScreen(store: s, weather: _patioWeather)),
           onOpenCare: () => _openCare(_hungryCat, room: HouseRoom.living),
-          onDecorate: () => _openCare(
-            _hungryCat,
-            room: HouseRoom.living,
-            decorating: true,
-          ),
+          onDecorate: () =>
+              _openCare(_hungryCat, room: HouseRoom.living, decorating: true),
           onFeedCat: _openCare,
           ownedCards: s.cards.keys.toList(),
           cardBuilder: (id) => _CardArt(cardId: id, thumbnail: true),
@@ -1508,9 +1523,7 @@ class _RinconHomeState extends State<RinconHome>
                         : const Icon(Icons.chevron_right)),
               onTap: _cloudBusy
                   ? null
-                  : (_cloudMember == null
-                        ? _activateCloud
-                        : _showProfileSheet),
+                  : (_cloudMember == null ? _activateCloud : _showProfileSheet),
             ),
           ),
         ],
@@ -1669,6 +1682,12 @@ class _RinconHomeState extends State<RinconHome>
     context: context,
     barrierColor: const Color(0xee120a31),
     barrierDismissible: position == null,
+    animationStyle: position == null
+        ? null
+        : const AnimationStyle(
+            duration: Duration(milliseconds: 260),
+            reverseDuration: Duration(milliseconds: 320),
+          ),
     builder: (context) => CardRevealDialog(
       key: position == null ? null : ValueKey('pack-reveal-$position'),
       queuePosition: position,
@@ -1701,12 +1720,12 @@ class _RinconHomeState extends State<RinconHome>
       _multiStyle = _multiStyles.next();
     } else {
       _multiStyle = null;
-      _packStyle = _packStyles.next();
+      _packStyle = _packStyles[opener]!.next(avoid: _packStyle);
     }
     _packAnimation.duration = Duration(milliseconds: ten ? 3900 : 3100);
     GameAudio.instance.play(GameSfx.kitten);
     setState(() => _openingPack = true);
-    HapticFeedback.mediumImpact();
+    unawaited(HapticFeedback.mediumImpact());
     try {
       if (!MediaQuery.disableAnimationsOf(context)) {
         final stage = _packStageKey.currentContext;
@@ -1723,7 +1742,10 @@ class _RinconHomeState extends State<RinconHome>
         await _packAnimation.forward(from: 0).orCancel;
       }
     } on TickerCanceled {
-      if (!_skipWrapper) return;
+      if (!_skipWrapper) {
+        if (mounted) setState(() => _openingPack = false);
+        return;
+      }
     }
     if (!mounted) return;
     final copiesAtDraw = Map<int, int>.of(s.cards);
@@ -1751,7 +1773,7 @@ class _RinconHomeState extends State<RinconHome>
         );
         return;
       }
-      HapticFeedback.heavyImpact();
+      unawaited(HapticFeedback.heavyImpact());
       final copies = [
         for (final result in results)
           copiesAtDraw.update(result.cardId, (v) => v + 1, ifAbsent: () => 1),
@@ -2125,6 +2147,12 @@ class _RinconHomeState extends State<RinconHome>
     }
   }
 
+  /// The finest foil owned of a card, which is the one the album shows.
+  CardFinish _bestFinish(int id) => s
+      .variantsFor(id)
+      .map((key) => CardFinish.values.byName(key.split(':')[2]))
+      .fold(CardFinish.normal, (a, b) => b.index > a.index ? b : a);
+
   Widget _collectionCard(int i, List<int> playfulOwned, {bool animate = true}) {
     final unlocked = s.cards.containsKey(i);
     return _CollectionCatPlay(
@@ -2155,7 +2183,12 @@ class _RinconHomeState extends State<RinconHome>
                 children: [
                   Expanded(
                     child: unlocked
-                        ? _CardArt(cardId: i, thumbnail: true)
+                        ? _FoilArt(
+                            cardId: i,
+                            finish: _bestFinish(i),
+                            thumbnail: true,
+                            still: !animate,
+                          )
                         : const Center(
                             child: Text(
                               '?',
@@ -2229,7 +2262,6 @@ class _RinconHomeState extends State<RinconHome>
       );
     }
     final query = _collectionQuery.trim().toLowerCase();
-    final volumeSelected = _selectedCollection != null;
     final rarityCounts = {
       for (final rarity in CardRarity.values)
         rarity: s.cards.keys
@@ -2239,10 +2271,6 @@ class _RinconHomeState extends State<RinconHome>
     final order = cardNames.keys.toList()
       ..removeWhere((i) {
         final owned = s.cards.containsKey(i);
-        if (_selectedCollection != null &&
-            !cardsForCollection(_selectedCollection!).contains(i)) {
-          return true;
-        }
         if (_collectionOwnedOnly && !owned) return true;
         if (_collectionRarity != null &&
             (!owned ||
@@ -2303,13 +2331,11 @@ class _RinconHomeState extends State<RinconHome>
                     final volumeOwned = volumeCards
                         .where(s.cards.containsKey)
                         .length;
-                    final volumeSelected = _selectedCollection == volumeId;
                     final isV2 = volumeId == anniversaryCollectionV2Id;
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 12),
                       child: InkWell(
-                        onTap: () =>
-                            _selectAlbum(volumeSelected ? null : volumeId),
+                        onTap: () => _selectAlbum(volumeId),
                         borderRadius: BorderRadius.circular(22),
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 250),
@@ -2318,9 +2344,7 @@ class _RinconHomeState extends State<RinconHome>
                             gradient: LinearGradient(
                               begin: Alignment.topLeft,
                               end: Alignment.bottomRight,
-                              colors: volumeSelected
-                                  ? const [Color(0xff3b8eea), Color(0xffcb61ed)]
-                                  : isV2
+                              colors: isV2
                                   ? const [Color(0xff147d78), Color(0xff274b9e)]
                                   : const [
                                       Color(0xff39236d),
@@ -2329,16 +2353,14 @@ class _RinconHomeState extends State<RinconHome>
                             ),
                             borderRadius: BorderRadius.circular(22),
                             border: Border.all(
-                              color: volumeSelected
-                                  ? const Color(0xffffdf78)
-                                  : const Color(0xffb9e8f5),
-                              width: volumeSelected ? 2.5 : 1.5,
+                              color: const Color(0xffb9e8f5),
+                              width: 1.5,
                             ),
                             boxShadow: [
                               BoxShadow(
                                 color: const Color(
                                   0xff8f4ddb,
-                                ).withValues(alpha: volumeSelected ? .35 : .16),
+                                ).withValues(alpha: .16),
                                 blurRadius: 18,
                                 offset: const Offset(0, 7),
                               ),
@@ -2453,10 +2475,8 @@ class _RinconHomeState extends State<RinconHome>
                                 ),
                               ),
                               const SizedBox(width: 8),
-                              Icon(
-                                volumeSelected
-                                    ? Icons.grid_view_rounded
-                                    : Icons.menu_book_rounded,
+                              const Icon(
+                                Icons.menu_book_rounded,
                                 color: Colors.white,
                                 size: 21,
                               ),
@@ -2467,32 +2487,6 @@ class _RinconHomeState extends State<RinconHome>
                     );
                   },
                 ),
-              if (volumeSelected) ...[
-                const SizedBox(height: 9),
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.visibility_off_outlined,
-                      size: 17,
-                      color: ink,
-                    ),
-                    const SizedBox(width: 6),
-                    const Expanded(
-                      child: Text(
-                        'Las cartas no descubiertas permanecen ocultas para evitar spoilers.',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppColors.inkMuted,
-                        ),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: () => _selectAlbum(null),
-                      child: const Text('Ver todas'),
-                    ),
-                  ],
-                ),
-              ],
               const SizedBox(height: 12),
               if (s.lastOpenedCardId case final int id
                   when s.cards.containsKey(id))
@@ -2710,6 +2704,7 @@ class _RinconHomeState extends State<RinconHome>
         ],
       ),
     );
+    if (!mounted) return;
     if (result != null && (result.isNotEmpty || note?.imageBase64 != null)) {
       PocketNote edited;
       if (note == null) {
@@ -2723,7 +2718,7 @@ class _RinconHomeState extends State<RinconHome>
         note.text = result;
         edited = note;
       }
-      s.saveNote(edited, fields: note == null ? null : {'body'});
+      unawaited(s.saveNote(edited, fields: note == null ? null : {'body'}));
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => _blocKey.currentState?.focus(edited),
       );
@@ -2804,10 +2799,7 @@ class _RinconHomeState extends State<RinconHome>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: const Text('El dibujo todavía no termina de cargar.'),
-          action: SnackBarAction(
-            label: 'Reintentar',
-            onPressed: s.retryPhotos,
-          ),
+          action: SnackBarAction(label: 'Reintentar', onPressed: s.retryPhotos),
         ),
       );
       return;
@@ -3141,29 +3133,29 @@ class BlockScreen extends StatefulWidget {
 }
 
 class _BlockScreenState extends State<BlockScreen>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _juice;
-  Timer? _comboTimer;
-  bool _showCombo = false;
+    with TickerProviderStateMixin {
+  late final BlockFx _fx = BlockFx(this);
   late bool _wide = store.prefs.getBool('ui.blocks.wide') ?? false;
   bool _gameOverShown = false;
   CatKind _clearCat = CatKind.lady;
-  int _clearVariation = 0;
   int? _hover;
+  double? _look;
+  int _deal = 0;
+
+  /// A finger would hide the piece, so it floats above it; a mouse does not.
+  bool _touch = true;
+  final _boardKey = GlobalKey();
   GameStore get store => widget.store;
 
-  Future<void> _playBlockSound(bool clear) async {
-    GameAudio.instance.play(clear ? GameSfx.clear : GameSfx.place);
-    if (clear) GameAudio.instance.play(GameSfx.kitten);
+  void _playBlockSound(int lines) {
+    GameAudio.instance.play(lines > 0 ? GameSfx.clear : GameSfx.place);
+    if (lines > 0) GameAudio.instance.play(GameSfx.kitten);
+    if (lines > 2) GameAudio.instance.play(GameSfx.spring);
   }
 
   @override
   void initState() {
     super.initState();
-    _juice = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1100),
-    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && store.game.over) _showGameOver();
     });
@@ -3171,42 +3163,58 @@ class _BlockScreenState extends State<BlockScreen>
 
   @override
   void dispose() {
-    _comboTimer?.cancel();
-    _juice.dispose();
+    _fx.dispose();
     super.dispose();
   }
 
   void _place(int x, int y) {
-    if (!store.place(x, y)) {
+    final g = store.game;
+    final slot = g.selected;
+    final shape = slot == null ? null : g.tray[slot];
+    final before = g.score, record = store.best;
+    if (shape == null || !store.place(x, y)) {
       HapticFeedback.lightImpact();
       return;
     }
-    _juice.forward(from: 0);
-    unawaited(_playBlockSound(store.game.lastClearedCount > 0));
-    if (store.game.lastClearedCount > 0) {
+    final lines = g.lastClearedCount;
+    if (lines > 0) {
       _clearCat = _clearCat == CatKind.lady ? CatKind.maru : CatKind.lady;
-      _clearVariation = (_clearVariation + 1) % 3;
-      _juice.duration = Duration(
-        milliseconds: store.game.lastClearedCount >= 3 ? 1900 : 1300,
-      );
-      _juice.forward(from: 0);
+    }
+    final stage = blockStageOf(g.score);
+    final move = BlockMove(
+      placed: [
+        for (final c in BlockGame.shapes[shape])
+          (y + c.y) * BlockGame.size + x + c.x,
+      ],
+      color: shape + 1,
+      points: g.score - before,
+      cleared: g.lastClearedTiles,
+      rows: g.lastClearedRows,
+      columns: g.lastClearedColumns,
+      combo: g.combo,
+      cat: _clearCat,
+      shout: stage > blockStageOf(before)
+          ? blockStages[stage].name
+          : record > 0 && before < record && g.score > record
+          ? '¡Nuevo récord!'
+          : null,
+    );
+    _fx.add(move);
+    _playBlockSound(lines);
+    if (lines > 1) {
       HapticFeedback.heavyImpact();
-      _comboTimer?.cancel();
-      setState(() => _showCombo = true);
-      _comboTimer = Timer(const Duration(milliseconds: 1450), () {
-        if (mounted) setState(() => _showCombo = false);
-      });
+    } else if (lines == 1) {
+      HapticFeedback.mediumImpact();
     } else {
       HapticFeedback.selectionClick();
-      setState(() => _showCombo = false);
     }
-    if (store.game.over) {
+    setState(() {
+      _hover = null;
+      if (g.tray.every((piece) => piece != null)) _deal++;
+    });
+    if (g.over) {
       Future.delayed(
-        Duration(
-          milliseconds: store.game.lastClearedCount > 0
-              ? _juice.duration!.inMilliseconds + 80
-              : 350,
-        ),
+        Duration(milliseconds: math.max(1000, (move.life * 1000).round())),
         () {
           if (mounted && store.game.over) _showGameOver();
         },
@@ -3214,119 +3222,10 @@ class _BlockScreenState extends State<BlockScreen>
     }
   }
 
-  List<Widget> _catClearParty(
-    Size board,
-    double size,
-    double t,
-    double opacity,
-    List<int> rows,
-    List<int> columns,
-  ) {
-    final lines = [
-      for (final row in rows) (horizontal: true, index: row),
-      for (final col in columns) (horizontal: false, index: col),
-    ];
-    final special = lines.length >= 3;
-    final sweepEnd = special ? .62 : .84;
-    final children = <Widget>[];
-    for (var i = 0; i < lines.length; i++) {
-      final line = lines[i];
-      final reverse = (i + _clearVariation).isOdd;
-      final sweep = ((t - .08 - i * .025) / (sweepEnd - .12)).clamp(0.0, 1.0);
-      final travel = reverse ? 1 - sweep : sweep;
-      var x = line.horizontal
-          ? travel * (board.width + size) - size
-          : (line.index + .5) * board.width / 8 - size / 2;
-      var y = line.horizontal
-          ? (line.index + .5) * board.height / 8 - size * .55
-          : travel * (board.height + size) - size;
-      var angle = reverse ? -.15 : .15;
-      // Every cleared line gets its own helper; both cats share double clears.
-      final cat = i.isEven
-          ? _clearCat
-          : (_clearCat == CatKind.maru ? CatKind.lady : CatKind.maru);
-      if (special && t > .62) {
-        if (i > 1) continue;
-        final finale = ((t - .62) / .38).clamp(0.0, 1.0);
-        final side = i == 0 ? -1.0 : 1.0;
-        final center = Offset(board.width / 2, board.height / 2);
-        final radius = board.width * .22;
-        switch (_clearVariation) {
-          case 0: // A shared leap with a somersault.
-            x = center.dx + side * radius - size / 2;
-            y = center.dy - size / 2 - math.sin(finale * math.pi) * radius;
-            angle = side * finale * math.pi * 2;
-          case 1: // Chase each other around a sparkling circle.
-            final orbit = finale * math.pi * 2 + i * math.pi;
-            x = center.dx + math.cos(orbit) * radius - size / 2;
-            y = center.dy + math.sin(orbit) * radius * .65 - size / 2;
-            angle = math.sin(orbit) * .3;
-          default: // Meet in the middle and bounce paws together.
-            x = center.dx + side * radius * (1 - finale * .6) - size / 2;
-            y =
-                center.dy -
-                size / 2 -
-                math.sin(finale * math.pi * 3).abs() * size * .4;
-            angle = side * math.sin(finale * math.pi * 3) * .35;
-        }
-      } else if (_clearVariation == 1) {
-        y += math.sin(sweep * math.pi * 4) * size * .12;
-      } else if (_clearVariation == 2) {
-        angle += math.sin(sweep * math.pi * 6) * .18;
-      }
-      children.add(
-        Positioned(
-          left: x,
-          top: y,
-          child: Opacity(
-            opacity: opacity,
-            child: Transform.rotate(
-              angle: angle,
-              child: CatActor(
-                cat: cat,
-                size: size,
-                action: CatAction.blocks,
-                active: true,
-                showLabel: false,
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-    if (special && t > .62) {
-      children.add(
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: board.height * .15,
-          child: Opacity(
-            opacity: opacity,
-            child: Text(
-              [
-                '¡Salto de bigotes! ✨',
-                '¡Persecución estelar! 🐾',
-                '¡Choca esas patitas! 💛',
-              ][_clearVariation],
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.w900,
-                shadows: [Shadow(color: Colors.purple, blurRadius: 8)],
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-    return children;
-  }
-
   Future<void> _showGameOver() async {
     if (_gameOverShown || !mounted) return;
     _gameOverShown = true;
-    HapticFeedback.mediumImpact();
+    unawaited(HapticFeedback.mediumImpact());
     final choice = await showDialog<int>(
       context: context,
       barrierColor: const Color(0xee130b2a),
@@ -3339,12 +3238,63 @@ class _BlockScreenState extends State<BlockScreen>
       ),
     );
     if (!mounted) return;
+    // Also when dismissed: "Nueva partida" must be able to end again.
+    setState(() => _gameOverShown = false);
     if (choice == 1) {
-      store.newGame();
-      setState(() => _gameOverShown = false);
+      _newGame();
     } else if (choice == 2) {
       Navigator.pop(context);
     }
+  }
+
+  void _newGame() {
+    _fx.clear();
+    _deal++;
+    store.newGame();
+  }
+
+  Future<void> _askNewGame() async {
+    final g = store.game;
+    if (g.score > 0 && !g.over) {
+      final yes = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('¿Empezar otra partida?'),
+          content: const Text(
+            'Conservas monedas y récord. Se vaciará este tablero.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Seguir jugando'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Nueva partida'),
+            ),
+          ],
+        ),
+      );
+      if (yes != true || !mounted) return;
+    }
+    _newGame();
+  }
+
+  static Size _pieceSize(int shape, double step) {
+    final cells = BlockGame.shapes[shape];
+    return Size(
+      (cells.map((c) => c.x).reduce(math.max) + 1) * step,
+      (cells.map((c) => c.y).reduce(math.max) + 1) * step,
+    );
+  }
+
+  /// Free cell nearest to the floating piece, not to the finger.
+  int? _snap(DragTargetDetails<int> details, double step) {
+    final box = _boardKey.currentContext?.findRenderObject() as RenderBox?;
+    final shape = store.game.tray[details.data];
+    if (box == null || shape == null) return null;
+    final at = box.globalToLocal(details.offset) / step;
+    return BlockGhost.snap(store.game, shape, at.dx, at.dy);
   }
 
   @override
@@ -3365,9 +3315,9 @@ class _BlockScreenState extends State<BlockScreen>
           width -
           32 -
           (split ? TabletBoardLayout.panelWidth + TabletBoardLayout.gap : 0);
-      final heightBudget = size.height - safe.vertical - (split ? 96 : 210);
+      final heightBudget = size.height - safe.vertical - (split ? 96 : 250);
       final compactBody = size.height - safe.vertical - kToolbarHeight - 24;
-      final mobileBoardMax = (compactBody - 216).clamp(190.0, 520.0);
+      final mobileBoardMax = (compactBody - 256).clamp(190.0, 520.0);
       final boardSize = wide
           ? math.min(
               math.min(700.0, available),
@@ -3376,16 +3326,26 @@ class _BlockScreenState extends State<BlockScreen>
             )
           : math.min(available, mobileBoardMax);
       final boardStep = (boardSize - 18) / 8;
+      // Tall phones have room to spare: bigger pieces are easier to grab.
+      final double spare = split || textScale > 1.2
+          ? 0
+          : math.max(0, compactBody - 256 - boardSize);
+      final trayHeight = 82 + math.min<double>(spare * .35, 46);
       final lockPortraitScroll = !wide && textScale < 1.5;
+      final stage = blockStageOf(g.score);
+      final glow = blockStages[stage].glow;
       return Scaffold(
         backgroundColor: const Color(0xff211342),
         appBar: AppBar(
-          title: const Text(
-            'BLOCK BLASTER MARU EDITIONS',
-            style: TextStyle(
-              fontWeight: FontWeight.w900,
-              letterSpacing: 1.4,
-              color: Colors.white,
+          title: const FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              'BLOCK BLASTER MARU EDITIONS',
+              style: TextStyle(
+                fontWeight: FontWeight.w900,
+                letterSpacing: 1,
+                color: Colors.white,
+              ),
             ),
           ),
           actions: [
@@ -3418,536 +3378,45 @@ class _BlockScreenState extends State<BlockScreen>
                     : null,
                 split: split,
                 header: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'PUNTUACIÓN',
-                            style: TextStyle(
-                              color: Color(0xffc1a9ff),
-                              fontWeight: FontWeight.w800,
-                              fontSize: 10,
-                              letterSpacing: 2,
-                            ),
-                          ),
-                          AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 220),
-                            transitionBuilder: (child, animation) =>
-                                ScaleTransition(scale: animation, child: child),
-                            child: Text(
-                              '${g.score}',
-                              key: ValueKey(g.score),
-                              style: const TextStyle(
-                                fontSize: 34,
-                                height: 1.2,
-                                fontWeight: FontWeight.w900,
-                                color: Colors.white,
-                                shadows: [
-                                  Shadow(
-                                    color: Color(0xffa947ff),
-                                    blurRadius: 16,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const CoinIcon(size: 22),
-                              const SizedBox(width: 4),
-                              Text(
-                                '${store.coins}',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  color: Color(0xffffdf7c),
-                                  fontSize: 17,
-                                ),
-                              ),
-                            ],
-                          ),
-                          Text(
-                            'RÉCORD  ${store.best}',
-                            style: const TextStyle(
-                              color: Color(0xffc1a9ff),
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 1,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+                  _scoreRow(g, glow),
                   if (split) ...[
-                    const SizedBox(height: 7),
-                    _CatPair(
-                      compact: true,
-                      caption: '¡Zarpazo listo!',
-                      action: CatAction.blocks,
-                      active: _showCombo,
-                    ),
                     const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 13,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xff342057),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: const Color(0xff644493)),
-                      ),
-                      child: Row(
-                        children: [
-                          const Text('🐾', style: TextStyle(fontSize: 20)),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              g.selected == null
-                                  ? 'Arrastra una pieza al tablero o elígela y toca dónde colocarla.'
-                                  : '¡Esa pieza! Arrástrala o toca una casilla para hacerla encajar.',
-                              style: const TextStyle(
-                                color: Color(0xfff0e8ff),
-                                fontSize: 12,
-                                height: 1.35,
-                              ),
-                            ),
-                          ),
-                        ],
+                    Text(
+                      g.selected == null
+                          ? 'Arrastra una pieza al tablero, o elígela y toca dónde colocarla.'
+                          : 'Toca una casilla para colocar la pieza elegida.',
+                      style: const TextStyle(
+                        color: Color(0xfff0e8ff),
+                        fontSize: 13,
+                        height: 1.35,
                       ),
                     ),
                     const SizedBox(height: 14),
-                  ] else
-                    const SizedBox(height: 8),
-                ],
-                board: Center(
-                  child: SizedBox.square(
-                    key: const ValueKey('block-board-area'),
-                    dimension: boardSize,
-                    child: AnimatedBuilder(
-                      animation: _juice,
-                      builder: (context, child) {
-                        final t = _juice.value;
-                        return Transform.translate(
-                          offset: Offset(
-                            math.sin(t * math.pi * 10) *
-                                (1 - t) *
-                                (g.lastClearedCount > 0 ? 7 : 3),
-                            0,
-                          ),
-                          child: child,
-                        );
-                      },
-                      child: AspectRatio(
-                        aspectRatio: 1,
-                        child: Container(
-                          padding: const EdgeInsets.all(7),
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [
-                                Color(0xff5840a3),
-                                Color(0xff26305f),
-                                Color(0xff17456c),
-                              ],
-                            ),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: const Color(0xff8d73ff),
-                              width: 2,
-                            ),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x994d22c8),
-                                blurRadius: 22,
-                                offset: Offset(0, 9),
-                              ),
-                              BoxShadow(
-                                color: Color(0x5545ddff),
-                                blurRadius: 15,
-                                spreadRadius: -4,
-                              ),
-                            ],
-                          ),
-                          child: Stack(
-                            children: [
-                              GridView.builder(
-                                physics: const NeverScrollableScrollPhysics(),
-                                itemCount: 64,
-                                gridDelegate:
-                                    const SliverGridDelegateWithFixedCrossAxisCount(
-                                      crossAxisCount: 8,
-                                      crossAxisSpacing: 0,
-                                      mainAxisSpacing: 0,
-                                    ),
-                                itemBuilder: (context, i) {
-                                  final x = i % 8,
-                                      y = i ~/ 8,
-                                      selected = g.selected;
-                                  final canGhost =
-                                      _hover != null &&
-                                      selected != null &&
-                                      g.tray[selected] != null &&
-                                      g.fits(
-                                        g.tray[selected]!,
-                                        _hover! % 8,
-                                        _hover! ~/ 8,
-                                      );
-                                  final ghost =
-                                      canGhost &&
-                                      BlockGame.shapes[g.tray[selected]!].any(
-                                        (c) =>
-                                            _hover! % 8 + c.x == x &&
-                                            _hover! ~/ 8 + c.y == y,
-                                      );
-                                  return DragTarget<int>(
-                                    onWillAcceptWithDetails: (details) {
-                                      final slot = details.data;
-                                      if (slot < 0 ||
-                                          slot >= 3 ||
-                                          g.tray[slot] == null) {
-                                        return false;
-                                      }
-                                      store.selectPiece(slot);
-                                      setState(() => _hover = i);
-                                      return g.fits(g.tray[slot]!, x, y);
-                                    },
-                                    onLeave: (_) {
-                                      if (_hover == i) {
-                                        setState(() => _hover = null);
-                                      }
-                                    },
-                                    onAcceptWithDetails: (details) {
-                                      store.selectPiece(details.data);
-                                      _place(x, y);
-                                      setState(() => _hover = null);
-                                    },
-                                    builder: (context, candidates, rejected) => Semantics(
-                                      label:
-                                          'Casilla ${x + 1}, ${y + 1}${g.board[i] > 0 ? ', ocupada' : ''}',
-                                      button: true,
-                                      child: GestureDetector(
-                                        behavior: HitTestBehavior.opaque,
-                                        onTap: () => _place(x, y),
-                                        child: Padding(
-                                          padding: const EdgeInsets.all(1.5),
-                                          child: AnimatedContainer(
-                                            key: ValueKey(
-                                              'tile-$i-${g.board[i]}-${ghost ? 1 : 0}',
-                                            ),
-                                            duration: const Duration(
-                                              milliseconds: 155,
-                                            ),
-                                            curve: Curves.easeOutBack,
-                                            decoration: BoxDecoration(
-                                              gradient: ghost
-                                                  ? const LinearGradient(
-                                                      begin: Alignment.topLeft,
-                                                      end:
-                                                          Alignment.bottomRight,
-                                                      colors: [
-                                                        Color(0xff92fff4),
-                                                        Color(0xff32d9ff),
-                                                        Color(0xff536cff),
-                                                      ],
-                                                    )
-                                                  : g.board[i] > 0
-                                                  ? _gemGradient(g.board[i])
-                                                  : const LinearGradient(
-                                                      begin: Alignment.topLeft,
-                                                      end:
-                                                          Alignment.bottomRight,
-                                                      colors: [
-                                                        Color(0xff292249),
-                                                        Color(0xff302650),
-                                                      ],
-                                                    ),
-                                              borderRadius:
-                                                  BorderRadius.circular(5),
-                                              border: Border.all(
-                                                color: ghost
-                                                    ? Colors.white
-                                                    : g.board[i] > 0
-                                                    ? Colors.white.withValues(
-                                                        alpha: .84,
-                                                      )
-                                                    : const Color(0xff473a71),
-                                                width: ghost ? 2 : 1.2,
-                                              ),
-                                              boxShadow: ghost || g.board[i] > 0
-                                                  ? [
-                                                      BoxShadow(
-                                                        color:
-                                                            (ghost
-                                                                    ? const Color(
-                                                                        0xff3affeb,
-                                                                      )
-                                                                    : tileColors[g
-                                                                          .board[i]])
-                                                                .withValues(
-                                                                  alpha: .42,
-                                                                ),
-                                                        blurRadius: ghost
-                                                            ? 12
-                                                            : 7,
-                                                        spreadRadius: ghost
-                                                            ? 1
-                                                            : 0,
-                                                        offset: const Offset(
-                                                          0,
-                                                          2,
-                                                        ),
-                                                      ),
-                                                    ]
-                                                  : null,
-                                            ),
-                                            child: g.board[i] > 0
-                                                ? Center(
-                                                    child: Icon(
-                                                      Icons.pets,
-                                                      size: 13,
-                                                      color: Colors.white
-                                                          .withValues(
-                                                            alpha: .48,
-                                                          ),
-                                                    ),
-                                                  )
-                                                : ghost
-                                                ? const Center(
-                                                    child: Icon(
-                                                      Icons.pets,
-                                                      size: 13,
-                                                      color: Color(0xff294078),
-                                                    ),
-                                                  )
-                                                : null,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
-                              Positioned.fill(
-                                child: IgnorePointer(
-                                  child: AnimatedBuilder(
-                                    animation: _juice,
-                                    builder: (context, _) => CustomPaint(
-                                      painter: _ClearingTilesPainter(
-                                        progress: _juice.value,
-                                        tiles: g.lastClearedTiles,
-                                        rows: g.lastClearedRows,
-                                        columns: g.lastClearedColumns,
-                                      ),
-                                      foregroundPainter: BoardSparkPainter(
-                                        progress: _juice.value,
-                                        seed: g.score,
-                                        active:
-                                            _juice.value > 0 &&
-                                            _juice.value < 1,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              if (g.lastClearedCount > 0)
-                                Positioned.fill(
-                                  child: IgnorePointer(
-                                    child: AnimatedBuilder(
-                                      animation: _juice,
-                                      builder: (context, _) {
-                                        final t = _juice.value;
-                                        final swipe = ((t - .15) / .51).clamp(
-                                          0.0,
-                                          1.0,
-                                        );
-                                        final opacity =
-                                            (t / .13).clamp(0.0, 1.0) *
-                                            (1 -
-                                                ((t - .78) / .22).clamp(
-                                                  0.0,
-                                                  1.0,
-                                                ));
-                                        return LayoutBuilder(
-                                          builder: (context, c) {
-                                            final catSize = (c.maxWidth / 5)
-                                                .clamp(68.0, 90.0);
-                                            final row =
-                                                g.lastClearedRows.isNotEmpty
-                                                ? g.lastClearedRows.first
-                                                : null;
-                                            final col =
-                                                g.lastClearedColumns.isNotEmpty
-                                                ? g.lastClearedColumns.first
-                                                : null;
-                                            final left = row != null
-                                                ? swipe *
-                                                          (c.maxWidth +
-                                                              catSize) -
-                                                      catSize
-                                                : (col! + .5) * c.maxWidth / 8 -
-                                                      catSize * .5;
-                                            final top = row != null
-                                                ? (row + .5) * c.maxHeight / 8 -
-                                                      catSize * .55
-                                                : swipe *
-                                                          (c.maxHeight +
-                                                              catSize) -
-                                                      catSize;
-                                            return Stack(
-                                              children: [
-                                                Positioned.fill(
-                                                  child: MotionAccent(
-                                                    progress: ((t - .25) / .70)
-                                                        .clamp(0.0, 1.0),
-                                                    motif:
-                                                        g.lastClearedCount > 1
-                                                        ? MotionMotif.ribbon
-                                                        : _clearVariation.isEven
-                                                        ? MotionMotif.glint
-                                                        : MotionMotif.paw,
-                                                    color: const Color(
-                                                      0xffffeab0,
-                                                    ),
-                                                    variant: _clearVariation,
-                                                    origin: Alignment(
-                                                      col == null
-                                                          ? .1
-                                                          : (col + .5) / 4 - 1,
-                                                      row == null
-                                                          ? .22
-                                                          : (row + .5) / 4 - 1,
-                                                    ),
-                                                  ),
-                                                ),
-                                                if (g.lastClearedCount == 1)
-                                                  Positioned(
-                                                    left: left,
-                                                    top: top,
-                                                    child: Opacity(
-                                                      opacity: opacity.clamp(
-                                                        0.0,
-                                                        1.0,
-                                                      ),
-                                                      child: CatActor(
-                                                        cat: _clearCat,
-                                                        size: catSize,
-                                                        action:
-                                                            CatAction.blocks,
-                                                        active: true,
-                                                        showLabel: false,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                if (g.lastClearedCount >= 2)
-                                                  ..._catClearParty(
-                                                    c.biggest,
-                                                    catSize,
-                                                    t,
-                                                    opacity.clamp(0.0, 1.0),
-                                                    g.lastClearedRows,
-                                                    g.lastClearedColumns,
-                                                  ),
-                                              ],
-                                            );
-                                          },
-                                        );
-                                      },
-                                    ),
-                                  ),
-                                ),
-                              if (_showCombo)
-                                Positioned(
-                                  top: 9,
-                                  left: 0,
-                                  right: 0,
-                                  child: Center(
-                                    child: _ComboBanner(
-                                      lines: g.lastClearedCount,
-                                      combo: g.combo,
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
+                  ],
+                  Center(
+                    child: SizedBox(
+                      width: split ? null : boardSize,
+                      child: BlockCatPerch(
+                        fx: _fx,
+                        combo: g.combo,
+                        look: _look,
+                        color: glow,
                       ),
                     ),
                   ),
-                ),
+                ],
+                board: Center(child: _board(g, boardSize, stage)),
                 controls: [
-                  const SizedBox(height: 8),
+                  SizedBox(height: 10 + math.min<double>(spare * .15, 20)),
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       for (var t = 0; t < 3; t++)
                         Expanded(
-                          child: Center(
-                            child: SizedBox(
-                              width: 92,
-                              height: 82,
-                              child: g.tray[t] == null
-                                  ? const Center(
-                                      child: Icon(
-                                        Icons.check_circle,
-                                        color: Color(0xff46e2ae),
-                                        size: 25,
-                                      ),
-                                    )
-                                  : Draggable<int>(
-                                      data: t,
-                                      maxSimultaneousDrags: 1,
-                                      dragAnchorStrategy:
-                                          (draggable, context, position) =>
-                                              Offset(
-                                                boardStep / 2,
-                                                boardStep / 2,
-                                              ),
-                                      feedbackOffset: Offset.zero,
-                                      onDragStarted: () => store.selectPiece(t),
-                                      onDraggableCanceled: (_, _) =>
-                                          setState(() => _hover = null),
-                                      onDragEnd: (_) =>
-                                          setState(() => _hover = null),
-                                      feedback: Material(
-                                        color: Colors.transparent,
-                                        child: _PiecePreview(
-                                          shape: g.tray[t]!,
-                                          width:
-                                              boardStep *
-                                              (BlockGame.shapes[g.tray[t]!]
-                                                      .map((c) => c.x)
-                                                      .reduce(math.max) +
-                                                  1),
-                                          height:
-                                              boardStep *
-                                              (BlockGame.shapes[g.tray[t]!]
-                                                      .map((c) => c.y)
-                                                      .reduce(math.max) +
-                                                  1),
-                                          elevated: true,
-                                        ),
-                                      ),
-                                      childWhenDragging: Opacity(
-                                        opacity: .24,
-                                        child: _pieceCard(g, t),
-                                      ),
-                                      child: GestureDetector(
-                                        onTap: () => store.selectPiece(t),
-                                        child: _pieceCard(g, t),
-                                      ),
-                                    ),
-                            ),
+                          child: SizedBox(
+                            height: trayHeight,
+                            child: g.tray[t] == null
+                                ? null
+                                : _trayPiece(g, t, boardStep, trayHeight),
                           ),
                         ),
                     ],
@@ -3976,47 +3445,11 @@ class _BlockScreenState extends State<BlockScreen>
                       style: TextButton.styleFrom(
                         foregroundColor: const Color(0xff54e7f3),
                       ),
-                      onPressed: () async {
-                        if (g.score > 0 && !g.over) {
-                          final yes = await showDialog<bool>(
-                            context: context,
-                            builder: (context) => AlertDialog(
-                              title: const Text('¿Empezar otra partida?'),
-                              content: const Text(
-                                'Conservas monedas y récord. Se vaciará este tablero.',
-                              ),
-                              actions: [
-                                TextButton(
-                                  onPressed: () =>
-                                      Navigator.pop(context, false),
-                                  child: const Text('Seguir jugando'),
-                                ),
-                                FilledButton(
-                                  onPressed: () => Navigator.pop(context, true),
-                                  child: const Text('Nueva partida'),
-                                ),
-                              ],
-                            ),
-                          );
-                          if (yes != true) return;
-                        }
-                        store.newGame();
-                      },
+                      onPressed: _askNewGame,
                       icon: const Icon(Icons.refresh_rounded),
                       label: const Text('NUEVA PARTIDA'),
                     ),
                   ),
-                  if (split)
-                    const Text(
-                      'ARRASTRA · ENCAJA · HAZ COMBO',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: Color(0xffae9bd6),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 1.4,
-                      ),
-                    ),
                 ],
               ),
             ),
@@ -4026,124 +3459,277 @@ class _BlockScreenState extends State<BlockScreen>
     },
   );
 
-  Widget _pieceCard(BlockGame game, int index) {
-    final shape = game.tray[index]!;
-    final selected = game.selected == index;
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 170),
-      padding: const EdgeInsets.all(6),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: selected
-              ? [const Color(0xffffda7a), const Color(0xffff9d41)]
-              : [const Color(0xff39265e), const Color(0xff29224a)],
-        ),
-        border: Border.all(
-          color: selected ? const Color(0xfffff1a2) : const Color(0xff7157a5),
-          width: selected ? 2.5 : 1.3,
-        ),
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: [
-          if (selected)
-            const BoxShadow(
-              color: Color(0xbbffbd44),
-              blurRadius: 17,
-              spreadRadius: 1,
-            ),
-        ],
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Expanded(
-            child: Center(
-              child: _PiecePreview(shape: shape, width: 62, height: 48),
-            ),
-          ),
-          Text(
-            'PIEZA ${index + 1}',
-            style: TextStyle(
-              fontSize: 8,
-              fontWeight: FontWeight.w900,
-              letterSpacing: 1,
-              color: selected
-                  ? const Color(0xff492c54)
-                  : const Color(0xffe9dcff),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-LinearGradient _gemGradient(int value) {
-  final c = tileColors[value];
-  return LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [
-      Color.lerp(c, Colors.white, .46)!,
-      c,
-      Color.lerp(c, Colors.black, .29)!,
-    ],
-  );
-}
-
-class _PiecePreview extends StatelessWidget {
-  final int shape;
-  final double width, height;
-  final bool elevated;
-  const _PiecePreview({
-    required this.shape,
-    required this.width,
-    required this.height,
-    this.elevated = false,
-  });
-  @override
-  Widget build(BuildContext context) {
-    final cells = BlockGame.shapes[shape];
-    final maxX = cells.map((c) => c.x).reduce(math.max) + 1;
-    final maxY = cells.map((c) => c.y).reduce(math.max) + 1;
-    final side = math.min(width / maxX, height / maxY);
-    return SizedBox(
-      width: width,
-      height: height,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          for (final cell in cells)
-            Positioned(
-              left: (width - maxX * side) / 2 + cell.x * side,
-              top: (height - maxY * side) / 2 + cell.y * side,
-              child: Container(
-                width: side - 2.5,
-                height: side - 2.5,
-                decoration: BoxDecoration(
-                  gradient: _gemGradient(shape + 1),
-                  borderRadius: BorderRadius.circular(math.max(3, side * .14)),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: .7),
-                    width: 1,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: tileColors[shape + 1].withValues(
-                        alpha: elevated ? .8 : .35,
-                      ),
-                      blurRadius: elevated ? 15 : 6,
-                      offset: const Offset(0, 2),
+  Widget _scoreRow(BlockGame g, Color glow) {
+    Widget side(Widget icon, String value, String label, Alignment align) =>
+        Expanded(
+          child: Semantics(
+            label: '$label $value',
+            excludeSemantics: true,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: align,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  icon,
+                  const SizedBox(width: 5),
+                  Text(
+                    value,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xffffdf7c),
+                      fontSize: 18,
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
-        ],
+          ),
+        );
+    return Row(
+      children: [
+        side(
+          const Icon(
+            Icons.emoji_events_rounded,
+            color: Color(0xffffdf7c),
+            size: 22,
+          ),
+          '${store.best}',
+          'Récord',
+          Alignment.centerLeft,
+        ),
+        Expanded(
+          flex: 2,
+          child: Center(
+            child: BlockScore(score: g.score, glow: glow),
+          ),
+        ),
+        side(
+          const CoinIcon(size: 22),
+          '${store.coins}',
+          'Monedas',
+          Alignment.centerRight,
+        ),
+      ],
+    );
+  }
+
+  Widget _board(BlockGame g, double boardSize, int stage) {
+    final still = MediaQuery.disableAnimationsOf(context);
+    final step = (boardSize - 18) / 8;
+    final glow = blockStages[stage].glow;
+    final piece = g.selected == null ? null : g.tray[g.selected!];
+    final ghost =
+        _hover == null ||
+            piece == null ||
+            !g.fits(piece, _hover! % 8, _hover! ~/ 8)
+        ? null
+        : BlockGhost(g, piece, _hover! % 8, _hover! ~/ 8);
+    return SizedBox.square(
+      key: const ValueKey('block-board-area'),
+      dimension: boardSize,
+      child: AnimatedBuilder(
+        animation: _fx,
+        builder: (context, child) => Transform.translate(
+          offset: still ? Offset.zero : _fx.push,
+          child: child,
+        ),
+        child: DragTarget<int>(
+          onWillAcceptWithDetails: (details) =>
+              details.data >= 0 &&
+              details.data < 3 &&
+              g.tray[details.data] != null,
+          onMove: (details) {
+            final cell = _snap(details, step);
+            if (cell == _hover) return;
+            if (cell != null) HapticFeedback.selectionClick();
+            setState(() {
+              _hover = cell;
+              if (cell != null) _look = (cell % 8 - 3) / 4;
+            });
+          },
+          onLeave: (_) => setState(() => _hover = null),
+          onAcceptWithDetails: (details) {
+            final cell = _snap(details, step);
+            if (cell == null) return;
+            store.selectPiece(details.data);
+            _place(cell % 8, cell ~/ 8);
+          },
+          builder: (context, _, _) => AnimatedContainer(
+            duration: Duration(milliseconds: still ? 0 : 600),
+            padding: const EdgeInsets.all(7),
+            decoration: BoxDecoration(
+              color: Color.lerp(blockStages[stage].deep, Colors.black, .3),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: glow, width: 2),
+              boxShadow: [
+                BoxShadow(color: glow.withValues(alpha: .38), blurRadius: 22),
+              ],
+            ),
+            child: Stack(
+              key: _boardKey,
+              clipBehavior: Clip.none,
+              fit: StackFit.expand,
+              children: [
+                TweenAnimationBuilder<double>(
+                  tween: Tween(end: g.over ? 1 : 0),
+                  duration: Duration(milliseconds: still || !g.over ? 0 : 850),
+                  builder: (context, lost, _) => RepaintBoundary(
+                    child: CustomPaint(
+                      painter: BlockBoardPainter(
+                        fx: _fx,
+                        board: g.board,
+                        colors: tileColors,
+                        stage: stage,
+                        ghost: ghost,
+                        lost: lost,
+                        still: still,
+                      ),
+                    ),
+                  ),
+                ),
+                GridView.builder(
+                  padding: EdgeInsets.zero,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: 64,
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 8,
+                  ),
+                  itemBuilder: (context, i) => Semantics(
+                    label:
+                        'Casilla ${i % 8 + 1}, ${i ~/ 8 + 1}${g.board[i] > 0 ? ', ocupada' : ''}',
+                    button: true,
+                    child: GestureDetector(
+                      key: ValueKey('tile-$i'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _place(i % 8, i ~/ 8),
+                    ),
+                  ),
+                ),
+                IgnorePointer(
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      painter: BlockPartyPainter(
+                        fx: _fx,
+                        colors: tileColors,
+                        outfits: {
+                          for (final cat in CatKind.values)
+                            cat: CatCareScope.outfitOf(context, cat),
+                        },
+                        still: still,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
+
+  Widget _trayPiece(BlockGame g, int t, double step, double tall) {
+    final shape = g.tray[t]!;
+    final piece = _pieceSize(shape, step);
+    // Like the board, a piece without room says so before you try it.
+    final usable = List.generate(
+      64,
+      (i) => i,
+    ).any((i) => g.fits(shape, i % 8, i ~/ 8));
+    final rise = _touch ? piece.height / 2 + 48 : 0.0;
+    final still = MediaQuery.disableAnimationsOf(context);
+    final selected = g.selected == t;
+    final mini = math.min(step * .72, (tall - 20) / 3.2);
+    final card = AnimatedContainer(
+      duration: const Duration(milliseconds: 170),
+      margin: const EdgeInsets.symmetric(horizontal: 4),
+      decoration: BoxDecoration(
+        color: const Color(0xff2a1f4c).withValues(alpha: selected ? .95 : .6),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: selected ? const Color(0xffffe28a) : const Color(0x557157a5),
+          width: 2,
+        ),
+      ),
+      alignment: Alignment.center,
+      child: Opacity(
+        opacity: usable ? 1 : .32,
+        child: CustomPaint(
+          size: _pieceSize(shape, mini),
+          painter: _PiecePainter(shape),
+        ),
+      ),
+    );
+    return Semantics(
+      key: ValueKey('block-piece-$t'),
+      button: true,
+      selected: selected,
+      label:
+          'Pieza ${t + 1}, ${BlockGame.shapes[shape].length} bloques${usable ? '' : ', no cabe'}',
+      child: Listener(
+        onPointerDown: (event) {
+          final touch = event.kind != ui.PointerDeviceKind.mouse;
+          if (touch != _touch) setState(() => _touch = touch);
+        },
+        child: Draggable<int>(
+          data: t,
+          maxSimultaneousDrags: 1,
+          dragAnchorStrategy: (_, _, _) =>
+              Offset(piece.width / 2, piece.height / 2 + rise),
+          feedbackOffset: Offset(0, -rise),
+          onDragStarted: () => store.selectPiece(t),
+          onDragEnd: (_) => setState(() {
+            _hover = null;
+            _look = null;
+          }),
+          feedback: TweenAnimationBuilder<double>(
+            tween: Tween(begin: still ? 1 : .62, end: 1),
+            duration: const Duration(milliseconds: 110),
+            curve: Curves.easeOut,
+            builder: (context, scale, child) =>
+                Transform.scale(scale: scale, child: child),
+            child: CustomPaint(size: piece, painter: _PiecePainter(shape)),
+          ),
+          childWhenDragging: const SizedBox.expand(),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => store.selectPiece(t),
+            child: TweenAnimationBuilder<double>(
+              key: ValueKey('$_deal-$t'),
+              tween: Tween(begin: still ? 1 : 0, end: 1),
+              duration: Duration(milliseconds: 260 + t * 90),
+              curve: Curves.easeOutBack,
+              builder: (context, scale, child) =>
+                  Transform.scale(scale: scale, child: child),
+              child: card,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PiecePainter extends CustomPainter {
+  const _PiecePainter(this.shape);
+  final int shape;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cells = BlockGame.shapes[shape];
+    final step = size.width / (cells.map((c) => c.x).reduce(math.max) + 1);
+    for (final cell in cells) {
+      paintBlockTile(
+        canvas,
+        Rect.fromLTWH(cell.x * step + 1, cell.y * step + 1, step - 2, step - 2),
+        tileColors[shape + 1],
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PiecePainter old) => old.shape != shape;
 }
 
 class _GameOverDialog extends StatelessWidget {
@@ -4173,196 +3759,6 @@ class _GameOverDialog extends StatelessWidget {
       onHome: onHome,
     ),
   );
-}
-
-class _ComboBanner extends StatelessWidget {
-  final int lines, combo;
-  const _ComboBanner({required this.lines, required this.combo});
-
-  @override
-  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-    tween: Tween(begin: .45, end: 1),
-    duration: const Duration(milliseconds: 430),
-    curve: Curves.elasticOut,
-    builder: (context, value, child) =>
-        Transform.scale(scale: value, child: child),
-    child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 19, vertical: 9),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xfffff37a), Color(0xffffa329), Color(0xffff579b)],
-        ),
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: Colors.white, width: 2),
-        boxShadow: const [
-          BoxShadow(color: Color(0xbbff8b37), blurRadius: 20, spreadRadius: 2),
-          BoxShadow(
-            color: Color(0xdd2a1246),
-            blurRadius: 4,
-            offset: Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Text(
-        combo > 1
-            ? '¡COMBO x$combo! · $lines LÍNEAS'
-            : '¡ZARPAZO! · $lines ${lines == 1 ? 'LÍNEA' : 'LÍNEAS'}',
-        style: const TextStyle(
-          color: Color(0xff491447),
-          fontWeight: FontWeight.w900,
-          fontSize: 15,
-          letterSpacing: 1,
-          shadows: [Shadow(color: Color(0x88ffffff), blurRadius: 5)],
-        ),
-      ),
-    ),
-  );
-}
-
-class _ClearingTilesPainter extends CustomPainter {
-  final double progress;
-  final Map<int, int> tiles;
-  final List<int> rows, columns;
-  const _ClearingTilesPainter({
-    required this.progress,
-    required this.tiles,
-    required this.rows,
-    required this.columns,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (tiles.isEmpty || progress >= 1) return;
-    final cell = (size.width - 21) / 8;
-    final step = cell + 3;
-    final burst = ((progress - .42) / .58).clamp(0.0, 1.0);
-    for (final tile in tiles.entries) {
-      final x = tile.key % 8, y = tile.key ~/ 8;
-      final rect = Rect.fromLTWH(x * step, y * step, cell, cell);
-      final color = tileColors[tile.value];
-      if (burst < .25) {
-        final opacity = (1 - burst * 4).clamp(0.0, 1.0);
-        final block = Paint()
-          ..shader = LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              Color.lerp(color, Colors.white, .38)!.withValues(alpha: opacity),
-              color.withValues(alpha: opacity),
-            ],
-          ).createShader(rect);
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(rect, const Radius.circular(5)),
-          block,
-        );
-        canvas.drawLine(
-          rect.topLeft.translate(3, 2),
-          rect.topRight.translate(-3, 2),
-          Paint()
-            ..color = Colors.white.withValues(alpha: opacity * .8)
-            ..strokeWidth = 2,
-        );
-        if (progress > .24) {
-          final crack = Paint()
-            ..color = Colors.white.withValues(alpha: (progress - .24) * 3)
-            ..strokeWidth = 1.5;
-          canvas.drawLine(rect.topCenter, rect.center.translate(-3, 2), crack);
-          canvas.drawLine(
-            rect.center.translate(-3, 2),
-            rect.bottomRight.translate(-4, -2),
-            crack,
-          );
-        }
-      }
-      if (burst > 0) {
-        for (var shard = 0; shard < 4; shard++) {
-          final angle = (tile.key * .7 + shard * math.pi / 2);
-          final center = rect.center.translate(
-            math.cos(angle) * burst * 28,
-            math.sin(angle) * burst * 31,
-          );
-          final scale = (1 - burst) * cell * .28;
-          final triangle = Path()
-            ..moveTo(center.dx, center.dy - scale)
-            ..lineTo(center.dx + scale, center.dy + scale)
-            ..lineTo(center.dx - scale, center.dy + scale * .4)
-            ..close();
-          canvas.drawPath(
-            triangle,
-            Paint()..color = color.withValues(alpha: 1 - burst),
-          );
-        }
-      }
-    }
-    final scan = ((progress - .16) / .48).clamp(0.0, 1.0);
-    if (scan > 0 && scan < 1) {
-      final glow = Paint()
-        ..color = const Color(0xff4be7ff).withValues(alpha: 1 - scan * .3)
-        ..strokeWidth = 12
-        ..strokeCap = StrokeCap.round
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12);
-      final core = Paint()
-        ..color = Colors.white.withValues(alpha: 1 - scan * .3)
-        ..strokeWidth = 3
-        ..strokeCap = StrokeCap.round;
-      for (final row in rows) {
-        final y = (row + .5) * step;
-        final end = Offset(size.width * scan, y);
-        canvas.drawLine(Offset(0, y), end, glow);
-        canvas.drawLine(Offset(0, y), end, core);
-      }
-      for (final column in columns) {
-        final x = (column + .5) * step;
-        final end = Offset(x, size.height * scan);
-        canvas.drawLine(Offset(x, 0), end, glow);
-        canvas.drawLine(Offset(x, 0), end, core);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _ClearingTilesPainter old) =>
-      old.progress != progress ||
-      old.tiles != tiles ||
-      old.rows != rows ||
-      old.columns != columns;
-}
-
-class BoardSparkPainter extends CustomPainter {
-  final double progress;
-  final int seed;
-  final bool active;
-  const BoardSparkPainter({
-    required this.progress,
-    required this.seed,
-    required this.active,
-  });
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (!active) return;
-    final rng = math.Random(seed);
-    for (var i = 0; i < 34; i++) {
-      final x = rng.nextDouble() * size.width;
-      final startY = rng.nextDouble() * size.height;
-      final y = startY - progress * (32 + rng.nextDouble() * 110);
-      final radius = (1 + rng.nextDouble() * 3.8) * (1 - progress * .6);
-      final colors = [
-        const Color(0xffffe95c),
-        const Color(0xff4ff8ff),
-        const Color(0xffff7fe8),
-        Colors.white,
-      ];
-      final p = Paint()
-        ..color = colors[i % colors.length].withValues(
-          alpha: (1 - progress).clamp(0.0, 1.0),
-        );
-      canvas.drawCircle(Offset(x, y), radius, p);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant BoardSparkPainter old) =>
-      old.progress != progress || old.active != active || old.seed != seed;
 }
 
 class HoloPatternPainter extends CustomPainter {
@@ -4403,47 +3799,6 @@ class HoloPatternPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant HoloPatternPainter old) =>
       old.progress != progress;
-}
-
-class _RevealSparklePainter extends CustomPainter {
-  final double progress;
-  final Color color;
-  const _RevealSparklePainter({required this.progress, required this.color});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    for (var i = 0; i < 9; i++) {
-      final phase = (progress * 1.35 + i * .137) % 1;
-      if (phase > .56) continue;
-      final x = (i * 73.0 + size.width * .12) % size.width;
-      final y = (i * 109.0 + size.height * .08) % size.height;
-      final strength = math.sin(phase / .56 * math.pi).clamp(0.0, 1.0);
-      final radius = 2.2 + strength * (i.isEven ? 4.2 : 2.6);
-      final paint = Paint()
-        ..color = Color.lerp(
-          color,
-          Colors.white,
-          .55,
-        )!.withValues(alpha: strength * .78)
-        ..strokeWidth = 1.4
-        ..strokeCap = StrokeCap.round;
-      canvas.drawLine(Offset(x - radius, y), Offset(x + radius, y), paint);
-      canvas.drawLine(Offset(x, y - radius), Offset(x, y + radius), paint);
-      if (i % 3 == 0) {
-        canvas.drawCircle(
-          Offset(x, y),
-          radius * 1.7,
-          Paint()
-            ..color = color.withValues(alpha: strength * .15)
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
-        );
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _RevealSparklePainter oldDelegate) =>
-      oldDelegate.progress != progress || oldDelegate.color != color;
 }
 
 class _CollectionBadge extends StatelessWidget {
@@ -4717,46 +4072,18 @@ class _CardArt extends StatelessWidget {
   }
 }
 
-class _RarityBurstPainter extends CustomPainter {
-  final double progress;
-  final CardRarity rarity;
-  _RarityBurstPainter({required this.progress, required this.rarity});
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final paint = Paint()
-      ..color = rarityColor(rarity).withValues(alpha: .12 + rarity.rank * .025)
-      ..strokeWidth = 1.5 + rarity.rank;
-    final count = 5 + rarity.rank * 4;
-    for (var i = 0; i < count; i++) {
-      final angle = i * math.pi * 2 / count + progress * math.pi * 2;
-      final direction = Offset(math.cos(angle), math.sin(angle));
-      final pulse = .55 + .45 * math.sin(progress * math.pi * 2 + i);
-      canvas.drawLine(
-        center + direction * 72,
-        center + direction * (90 + pulse * (20 + rarity.rank * 14)),
-        paint,
-      );
-    }
-    if (rarity.rank >= 3) {
-      canvas.drawCircle(
-        center,
-        85 + progress * 50,
-        paint..style = PaintingStyle.stroke,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _RarityBurstPainter oldDelegate) =>
-      oldDelegate.progress != progress || oldDelegate.rarity != rarity;
-}
-
 class _FoilArt extends StatefulWidget {
   final int cardId;
   final CardFinish finish;
   final Key? imageKey;
-  const _FoilArt({required this.cardId, required this.finish, this.imageKey});
+  final bool thumbnail, still;
+  const _FoilArt({
+    required this.cardId,
+    required this.finish,
+    this.imageKey,
+    this.thumbnail = false,
+    this.still = false,
+  });
   @override
   State<_FoilArt> createState() => _FoilArtState();
 }
@@ -4766,6 +4093,8 @@ class _FoilArtState extends State<_FoilArt>
   late final AnimationController _shine = AnimationController(
     vsync: this,
     duration: const Duration(seconds: 7),
+    // A foil that rests still shows its light halfway across.
+    value: .3,
   );
   @override
   void didChangeDependencies() {
@@ -4782,6 +4111,7 @@ class _FoilArtState extends State<_FoilArt>
   void _syncShine() {
     final shine =
         widget.finish != CardFinish.normal &&
+        !widget.still &&
         !MediaQuery.disableAnimationsOf(context);
     if (shine && !_shine.isAnimating) _shine.repeat();
     if (!shine && _shine.isAnimating) _shine.stop();
@@ -4794,46 +4124,21 @@ class _FoilArtState extends State<_FoilArt>
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: _shine,
-    child: _CardArt(cardId: widget.cardId, imageKey: widget.imageKey),
-    builder: (context, art) => ClipRRect(
-      borderRadius: BorderRadius.circular(12),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          art!,
-          if (widget.finish != CardFinish.normal) ...[
-            IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  border: Border.all(
-                    width: 4,
-                    color: widget.finish == CardFinish.gold
-                        ? const Color(0xffffda68)
-                        : const Color(0xffdce9f6),
-                  ),
-                  gradient: LinearGradient(
-                    begin: Alignment(-3 + _shine.value * 6, -1),
-                    end: Alignment(-1 + _shine.value * 6, 1),
-                    colors: [
-                      Colors.transparent,
-                      (widget.finish == CardFinish.gold
-                              ? const Color(0xffffdd68)
-                              : const Color(0xffd9f0ff))
-                          .withValues(alpha: .48),
-                      Colors.white.withValues(alpha: .65),
-                      Colors.transparent,
-                    ],
-                    stops: const [0, .4, .5, 1],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ],
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      _CardArt(
+        cardId: widget.cardId,
+        imageKey: widget.imageKey,
+        thumbnail: widget.thumbnail,
       ),
-    ),
+      if (widget.finish != CardFinish.normal)
+        IgnorePointer(
+          child: RepaintBoundary(
+            child: CustomPaint(painter: FoilPainter(widget.finish, _shine)),
+          ),
+        ),
+    ],
   );
 }
 
@@ -4950,6 +4255,7 @@ class _InspectCardDialogState extends State<_InspectCardDialog>
     });
     try {
       await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
       final boundary =
           _arTextureKey.currentContext!.findRenderObject()!
               as RenderRepaintBoundary;
@@ -4980,8 +4286,10 @@ class _InspectCardDialogState extends State<_InspectCardDialog>
       } finally {
         image.dispose();
       }
+      if (!mounted) return;
       setState(() => _turn = math.pi);
       await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
       final backImage = await boundary.toImage(pixelRatio: 2);
       late Uint8List backTexture;
       try {
@@ -4991,6 +4299,7 @@ class _InspectCardDialogState extends State<_InspectCardDialog>
       } finally {
         backImage.dispose();
       }
+      if (!mounted) return;
       setState(() => _turn = 0);
       final photo = await CardAr.capture(
         texture,
@@ -5685,16 +4994,23 @@ class CardRevealDialog extends StatefulWidget {
 }
 
 class _CardRevealDialogState extends State<CardRevealDialog>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _foil;
+
+  /// Runs once: light, ribbon and cat arrive around the turning card.
+  late final AnimationController _entrance = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1300),
+  );
   late CardPalette _palette;
   double _pointerX = 0;
   double _pointerY = 0;
 
-  void _tiltCard(Offset position) {
+  void _tiltCard(Offset position, double width) {
+    final x = width / 2, y = width * .71;
     setState(() {
-      _pointerY = ((position.dx - 105) / 105).clamp(-1.0, 1.0) * .24;
-      _pointerX = ((132 - position.dy) / 132).clamp(-1.0, 1.0) * .20;
+      _pointerY = ((position.dx - x) / x).clamp(-1.0, 1.0) * .24;
+      _pointerX = ((y - position.dy) / y).clamp(-1.0, 1.0) * .20;
     });
   }
 
@@ -5741,14 +5057,17 @@ class _CardRevealDialogState extends State<CardRevealDialog>
     if (MediaQuery.disableAnimationsOf(context) ||
         widget.rarity == CardRarity.celestial) {
       _foil.stop();
-    } else if (!_foil.isAnimating) {
-      _foil.repeat();
+      _entrance.value = 1;
+    } else {
+      if (!_foil.isAnimating) _foil.repeat();
+      _entrance.forward();
     }
   }
 
   @override
   void dispose() {
     _foil.dispose();
+    _entrance.dispose();
     super.dispose();
   }
 
@@ -5774,581 +5093,395 @@ class _CardRevealDialogState extends State<CardRevealDialog>
                 (widget.queuePosition ?? 0) * 11)
             .abs() %
         4;
-    final rarityAccent = rarityColor(widget.rarity);
-    final dialogTop = Color.lerp(
-      switch (v) {
-        1 => const Color(0xff2c387a),
-        2 => const Color(0xff672768),
-        3 => const Color(0xff1e4959),
-        _ => const Color(0xff49277c),
-      },
-      _palette.primary,
-      .16,
-    )!;
-    final dialogBottom = Color.lerp(
-      switch (v) {
-        1 => const Color(0xff12193d),
-        2 => const Color(0xff281137),
-        3 => const Color(0xff102235),
-        _ => const Color(0xff201447),
-      },
-      _palette.secondary,
-      .14,
-    )!;
-    final openerAction = switch (v) {
-      1 => CatAction.collection,
-      2 => CatAction.blocks,
-      3 => CatAction.notes,
-      _ => CatAction.pack,
-    };
+    final glow = rarityColor(widget.rarity);
     final openerMood = switch (v) {
       1 => '¡Qué suerte!',
       2 => '¡Brilla hermoso!',
       3 => '¡Tesoro del sobre!',
       _ => '¡Recién abierto!',
     };
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.all(18),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(27),
-        child: Container(
-          width: 340,
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: v.isEven ? Alignment.topLeft : Alignment.topRight,
-              end: v.isEven ? Alignment.bottomRight : Alignment.bottomLeft,
-              colors: [dialogTop, dialogBottom],
-            ),
-            borderRadius: BorderRadius.circular(27),
-            border: Border.all(
-              color: Color.lerp(const Color(0xffffdf78), rarityAccent, .45)!,
-              width: 2,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Color.lerp(
-                  const Color(0xbb9f39ff),
-                  rarityAccent,
-                  .38,
-                )!.withValues(alpha: .72),
-                blurRadius: 35,
-                spreadRadius: 3,
-              ),
-            ],
-          ),
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: IgnorePointer(
+    final single = widget.queuePosition == null;
+    return Semantics(
+      scopesRoute: true,
+      explicitChildNodes: true,
+      child: Material(
+        type: MaterialType.transparency,
+        // The scene covers the barrier, so it closes the way the barrier does.
+        child: DefaultTextStyle.merge(
+          style: const TextStyle(fontVariations: cardRevealWeight),
+          child: GestureDetector(
+            excludeFromSemantics: true,
+            behavior: HitTestBehavior.opaque,
+            onTap: single ? () => Navigator.maybePop(context) : null,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                IgnorePointer(
                   child: AnimatedBuilder(
-                    animation: _foil,
+                    animation: Listenable.merge([_foil, _entrance]),
                     builder: (context, _) => CustomPaint(
-                      painter: _CardRevealBackdropPainter(
-                        variant: v,
-                        progress: reduced ? .22 : _foil.value,
-                        accent: rarityAccent,
-                        paletteAccent: _palette.accent,
+                      painter: CardRevealScenePainter(
+                        time: reduced ? .22 : _foil.value,
+                        entrance: _entrance.value,
+                        rank: widget.rarity.rank,
+                        glow: glow,
+                        accent: _palette.accent,
+                        still: reduced,
                       ),
                     ),
                   ),
                 ),
-              ),
-              SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '¡${widget.rarity.label.toUpperCase()}!',
-                      style: TextStyle(
-                        color: rarityAccent,
-                        fontWeight: FontWeight.w900,
-                        fontSize: 19,
-                        letterSpacing: 2,
-                        shadows: [
-                          Shadow(
-                            color: Color.lerp(
-                              const Color(0xfffc57e5),
-                              rarityAccent,
-                              .4,
-                            )!,
-                            blurRadius: 12,
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 11,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: .1),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: rarityAccent.withValues(alpha: .35),
+                LayoutBuilder(
+                  builder: (context, bounds) {
+                    final width = math
+                        .min(
+                          bounds.maxWidth * .68,
+                          (bounds.maxHeight - 300) / 1.42,
+                        )
+                        .clamp(196.0, 290.0);
+                    return Center(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 14,
                         ),
-                      ),
-                      child: Text(
-                        widget.finish.label,
-                        style: const TextStyle(
-                          color: Color(0xffffedbe),
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        CatActor(
-                          cat: widget.opener,
-                          size: 54,
-                          action: openerAction,
-                          active: true,
-                          showLabel: false,
-                          turn: v.isEven ? -.16 : .16,
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'La abrió ${widget.opener == CatKind.lady ? 'Lady' : 'Maru'}',
-                                style: const TextStyle(
-                                  color: Color(0xffffedbe),
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 12,
-                                ),
-                              ),
-                              Text(
-                                openerMood,
-                                style: TextStyle(
-                                  color: rarityAccent.withValues(alpha: .95),
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 10.5,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    _RewardTurn(
-                      reduced: reduced,
-                      rarity: widget.rarity,
-                      volume: widget.collectionId,
-                      child: MouseRegion(
-                        onHover: reduced
-                            ? null
-                            : (event) => _tiltCard(event.localPosition),
-                        onExit: (_) => _resetTilt(),
-                        child: Listener(
-                          onPointerMove: reduced
-                              ? null
-                              : (event) => _tiltCard(event.localPosition),
-                          onPointerCancel: (_) => _resetTilt(),
-                          onPointerUp: (_) => _resetTilt(),
-                          child: AnimatedBuilder(
-                            animation: _foil,
-                            builder: (context, child) {
-                              if (reduced) return child!;
-                              final orbit =
-                                  _foil.value * math.pi * 2 + v * (math.pi / 4);
-                              final breathe =
-                                  1 +
-                                  math.sin(orbit - math.pi / 2) *
-                                      (v == 3 ? .026 : .018);
-                              final float =
-                                  math.sin(orbit * 2) * (v == 1 ? 4.2 : 3.0);
-                              final swayZ =
-                                  math.sin(orbit * 2 + .8) *
-                                  (v == 2 ? .026 : .018);
-                              return Transform(
-                                alignment: Alignment.center,
-                                transform: Matrix4.identity()
-                                  ..setEntry(3, 2, .0018)
-                                  ..translateByDouble(0, float, 0, 1)
-                                  ..scaleByDouble(breathe, breathe, breathe, 1)
-                                  ..rotateX(_pointerX + math.sin(orbit) * .055)
-                                  ..rotateY(_pointerY + math.cos(orbit) * .09)
-                                  ..rotateZ(swayZ),
-                                child: child,
-                              );
-                            },
-                      child: _RarityFrame(
-                        rarity: widget.rarity,
-                        child: Container(
-                          width: 210,
-                          constraints: const BoxConstraints(minHeight: 265),
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [
-                                _palette.accent,
-                                _palette.primary,
-                                _palette.secondary,
-                              ],
-                            ),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: rarityColor(widget.rarity),
-                              width: 3,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: _palette.accent.withValues(alpha: .65),
-                                blurRadius: 25,
-                                spreadRadius: 1,
-                              ),
-                              const BoxShadow(
-                                color: Color(0xff21123e),
-                                blurRadius: 9,
-                                offset: Offset(0, 8),
-                              ),
-                            ],
-                          ),
-                          child: Stack(
-                            children: [
-                              Positioned.fill(
-                                child: AnimatedBuilder(
-                                  animation: _foil,
-                                  builder: (context, _) => Stack(
-                                    fit: StackFit.expand,
-                                    children: [
-                                      CustomPaint(
-                                        painter: HoloPatternPainter(
-                                          progress: _foil.value,
-                                        ),
-                                      ),
-                                      CustomPaint(
-                                        painter: _RevealSparklePainter(
-                                          progress: _foil.value,
-                                          color: rarityColor(widget.rarity),
-                                        ),
-                                      ),
-                                      CustomPaint(
-                                        painter: _RarityBurstPainter(
-                                          progress: _foil.value,
-                                          rarity: widget.rarity,
-                                        ),
-                                      ),
-                                    ],
+                        child: GestureDetector(
+                          excludeFromSemantics: true,
+                          onTap: () {},
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 340),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                ScaleTransition(
+                                  scale: CurvedAnimation(
+                                    parent: _entrance,
+                                    curve: const Interval(
+                                      .35,
+                                      .75,
+                                      curve: Curves.easeOutBack,
+                                    ),
+                                  ),
+                                  child: RarityRibbon(
+                                    rarity: widget.rarity,
+                                    glow: glow,
                                   ),
                                 ),
-                              ),
-                              Center(
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    SizedBox(
-                                      height: 172,
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                        ),
-                                        child: _FoilArt(
-                                          cardId: cardId,
-                                          finish: widget.finish,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                      ),
-                                      child: Text(
-                                        cardName(cardId),
-                                        textAlign: TextAlign.center,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w900,
-                                          shadows: [
-                                            Shadow(
-                                              color: Color(0xff321453),
-                                              blurRadius: 8,
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 10),
-                                    Text(
-                                      'SOBRE SORPRESA · ${widget.collectionId == anniversaryCollectionV2Id ? 'VOL. 02' : 'VOL. 01'}',
+                                const SizedBox(height: 14),
+                                _cardWithCat(
+                                  width,
+                                  glow,
+                                  openerMood,
+                                  v,
+                                  reduced,
+                                ),
+                                const SizedBox(height: 18),
+                                Text(
+                                  copies == 1
+                                      ? 'Nueva en tu colección'
+                                      : 'Copia $copies en tu colección',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: Color(0xffffefb0),
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                                if (bonus)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Text(
+                                      total == 6
+                                          ? '¡Colección en marcha! Ya juntaste 6 cartas.'
+                                          : '¡Increíble! Ya llevas 9 cartas en total.',
+                                      textAlign: TextAlign.center,
                                       style: const TextStyle(
-                                        color: Color(0xfffff0bf),
-                                        fontSize: 8,
-                                        letterSpacing: 1.2,
-                                        fontWeight: FontWeight.w900,
+                                        color: Color(0xffddd2ff),
+                                        fontSize: 12,
                                       ),
                                     ),
-                                  ],
-                                ),
-                              ),
-                              Positioned(
-                                right: 9,
-                                top: 9,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 9,
-                                    vertical: 5,
                                   ),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xff3a206d),
-                                    borderRadius: BorderRadius.circular(18),
+                                if (!single) ...[
+                                  const SizedBox(height: 10),
+                                  RevealQueue(
+                                    position: widget.queuePosition!,
+                                    count: widget.queueCount!,
+                                    color: glow,
+                                  ),
+                                ],
+                                const SizedBox(height: 12),
+                                FilledButton.icon(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: const Color(0xffffdc70),
+                                    foregroundColor: const Color(0xff452278),
+                                    minimumSize: const Size(250, 52),
+                                    elevation: 6,
+                                    shadowColor: const Color(0xffffb53d),
+                                    shape: const StadiumBorder(),
+                                  ),
+                                  onPressed: () => Navigator.pop(
+                                    context,
+                                    single
+                                        ? PackDestination.album
+                                        : PackDestination.next,
+                                  ),
+                                  icon: single
+                                      ? const Icon(
+                                          Icons.collections_bookmark_rounded,
+                                        )
+                                      : NextCardIcon(
+                                          beat: reduced
+                                              ? kAlwaysDismissedAnimation
+                                              : _foil,
+                                        ),
+                                  label: Text(
+                                    single
+                                        ? 'Ver en el álbum'
+                                        : 'SIGUIENTE · ${widget.queuePosition}/${widget.queueCount}',
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w900,
+                                      letterSpacing: .6,
+                                      fontVariations: cardRevealWeight,
+                                    ),
+                                  ),
+                                ),
+                                TextButton(
+                                  style: TextButton.styleFrom(
+                                    minimumSize: const Size(0, 48),
+                                  ),
+                                  onPressed: () => Navigator.pop(
+                                    context,
+                                    single
+                                        ? PackDestination.stay
+                                        : PackDestination.summary,
                                   ),
                                   child: Text(
-                                    '×$copies',
+                                    single
+                                        ? 'Seguir abriendo'
+                                        : 'Ver las ${widget.queueCount}',
                                     style: const TextStyle(
                                       color: Colors.white,
-                                      fontWeight: FontWeight.w900,
+                                      fontVariations: cardRevealWeight,
                                     ),
                                   ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  ),
+                    );
+                  },
                 ),
-              ),
-              const SizedBox(height: 17),
-              Text(
-                copies == 1
-                    ? 'Nueva en tu colección'
-                    : 'Copia $copies en tu colección',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Color(0xffffefb0),
-                  fontSize: 15,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: .7,
-                  shadows: [Shadow(color: Color(0xffff72d6), blurRadius: 11)],
-                ),
-              ),
-              if (bonus)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(
-                    total == 6
-                        ? '¡Colección en marcha! Ya juntaste 6 cartas.'
-                        : '¡Increíble! Ya llevas 9 cartas en total.',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: Color(0xffddd2ff),
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-              const SizedBox(height: 12),
-              FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: Color.lerp(
-                    const Color(0xffffdc70),
-                    rarityAccent,
-                    v == 1 ? .22 : 0,
-                  )!,
-                  foregroundColor: const Color(0xff452278),
-                  minimumSize: const Size(0, 48),
-                ),
-                onPressed: () => Navigator.pop(
-                  context,
-                  widget.queuePosition == null
-                      ? PackDestination.album
-                      : PackDestination.next,
-                ),
-                icon: const Icon(Icons.auto_awesome),
-                label: Text(
-                  widget.queuePosition == null
-                      ? 'Ver en el álbum'
-                      : 'SIGUIENTE · ${widget.queuePosition}/${widget.queueCount}',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 1,
-                  ),
-                ),
-              ),
-              TextButton(
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 48),
-                ),
-                onPressed: () => Navigator.pop(
-                  context,
-                  widget.queuePosition == null
-                      ? PackDestination.stay
-                      : PackDestination.summary,
-                ),
-                child: Text(
-                  widget.queuePosition == null
-                      ? 'Seguir abriendo'
-                      : 'Ver las ${widget.queueCount}',
-                  style: const TextStyle(color: Colors.white),
-                ),
-              ),
-            ],
-          ),
-        ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
     );
   }
+
+  /// The cat that opened the pack looks over the top edge of the card.
+  Widget _cardWithCat(
+    double width,
+    Color glow,
+    String mood,
+    int v,
+    bool reduced,
+  ) {
+    final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
+    final perch = 56 + (scale - 1).clamp(0.0, 1.0) * 34;
+    final arrive = CurvedAnimation(
+      parent: _entrance,
+      curve: const Interval(.55, 1, curve: Curves.easeOutBack),
+    );
+    return SizedBox(
+      width: width,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(
+            left: 4,
+            top: perch - 60,
+            child: AnimatedBuilder(
+              animation: arrive,
+              // Hidden behind the card until the card faces the player.
+              builder: (context, cat) => Opacity(
+                opacity: _entrance.value < .55 ? 0 : 1,
+                child: Transform.translate(
+                  offset: Offset(0, (1 - arrive.value) * 62),
+                  child: cat,
+                ),
+              ),
+              child: CatActor(
+                cat: widget.opener,
+                size: 92,
+                action: CatAction.collection,
+                active: true,
+                showLabel: false,
+                showShadow: false,
+                turn: .16,
+              ),
+            ),
+          ),
+          Positioned(
+            left: 98,
+            right: -20,
+            top: 0,
+            height: perch - 8,
+            child: FadeTransition(
+              opacity: CurvedAnimation(
+                parent: _entrance,
+                curve: const Interval(.75, 1),
+              ),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 5,
+                    ),
+                    decoration: const BoxDecoration(
+                      color: Color(0xfffff7e4),
+                      borderRadius: BorderRadius.only(
+                        topLeft: Radius.circular(14),
+                        topRight: Radius.circular(14),
+                        bottomRight: Radius.circular(14),
+                        bottomLeft: Radius.circular(2),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          mood,
+                          style: const TextStyle(
+                            color: Color(0xff452278),
+                            fontWeight: FontWeight.w900,
+                            fontSize: 13,
+                          ),
+                        ),
+                        Text(
+                          'La abrió ${widget.opener == CatKind.lady ? 'Lady' : 'Maru'}',
+                          style: const TextStyle(
+                            color: Color(0xff6b5a86),
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.only(top: perch),
+            child: _CardPass(
+              enabled: widget.queuePosition != null && !reduced,
+              first: widget.queuePosition == 1,
+              width: width,
+              child: _RewardTurn(
+                reduced: reduced,
+                rarity: widget.rarity,
+                volume: widget.collectionId,
+                child: MouseRegion(
+                  onHover: reduced
+                      ? null
+                      : (event) => _tiltCard(event.localPosition, width),
+                  onExit: (_) => _resetTilt(),
+                  child: Listener(
+                    onPointerMove: reduced
+                        ? null
+                        : (event) => _tiltCard(event.localPosition, width),
+                    onPointerCancel: (_) => _resetTilt(),
+                    onPointerUp: (_) => _resetTilt(),
+                    child: AnimatedBuilder(
+                      animation: _foil,
+                      builder: (context, child) {
+                        if (reduced) return child!;
+                        final orbit =
+                            _foil.value * math.pi * 2 + v * (math.pi / 4);
+                        return Transform(
+                          alignment: Alignment.center,
+                          transform: Matrix4.identity()
+                            ..setEntry(3, 2, .0014)
+                            ..translateByDouble(
+                              0,
+                              math.sin(orbit * 2) * 2,
+                              0,
+                              1,
+                            )
+                            ..rotateX(_pointerX + math.sin(orbit) * .045)
+                            ..rotateY(_pointerY + math.cos(orbit) * .08)
+                            ..rotateZ(math.sin(orbit * 2 + .8) * .012),
+                          child: child,
+                        );
+                      },
+                      child: RewardCard(
+                        cardId: cardId,
+                        copies: copies,
+                        rarity: widget.rarity,
+                        finish: widget.finish,
+                        volume: widget.collectionId == anniversaryCollectionV2Id
+                            ? 'VOL. 02'
+                            : 'VOL. 01',
+                        palette: _palette,
+                        glow: glow,
+                        shine: _foil,
+                        width: width,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
-class _CardRevealBackdropPainter extends CustomPainter {
-  final int variant;
-  final double progress;
-  final Color accent;
-  final Color paletteAccent;
-  const _CardRevealBackdropPainter({
-    required this.variant,
-    required this.progress,
-    required this.accent,
-    required this.paletteAccent,
+/// In a pack of ten the seen card is thrown aside and the next one slides in.
+class _CardPass extends StatelessWidget {
+  const _CardPass({
+    required this.enabled,
+    required this.first,
+    required this.width,
+    required this.child,
   });
-
+  final bool enabled, first;
+  final double width;
+  final Widget child;
   @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width * .5, size.height * .46);
-    final pulse = math.sin(progress * math.pi * 2);
-    canvas.drawCircle(
-      center,
-      size.width * .48,
-      Paint()
-        ..shader = RadialGradient(
-          colors: [
-            paletteAccent.withValues(alpha: .16),
-            accent.withValues(alpha: .06),
-            Colors.transparent,
-          ],
-          stops: const [0.0, 0.55, 1.0],
-        ).createShader(
-          Rect.fromCircle(center: center, radius: size.width * .48),
-        ),
-    );
-
-    final starPaint = Paint()..color = accent.withValues(alpha: .28);
-    final softPaint = Paint()..color = Colors.white.withValues(alpha: .09);
-    final strokePaint = Paint()
-      ..color = Colors.white.withValues(alpha: .10)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.3;
-
-    if (variant == 0) {
-      // Rayos orbitales estelares
-      for (var i = 0; i < 8; i++) {
-        final angle = i * math.pi / 4 + progress * math.pi * .25;
-        final p1 = center + Offset(math.cos(angle) * 58, math.sin(angle) * 58);
-        final p2 = center + Offset(math.cos(angle) * 145, math.sin(angle) * 145);
-        canvas.drawLine(p1, p2, strokePaint);
-      }
-      for (final pos in [
-        Offset(size.width * .14, size.height * .16 + pulse * 3),
-        Offset(size.width * .86, size.height * .20 - pulse * 3),
-        Offset(size.width * .18, size.height * .80 - pulse * 2),
-        Offset(size.width * .84, size.height * .76 + pulse * 2),
-      ]) {
-        _star(canvas, pos, 5.5, starPaint);
-      }
-    } else if (variant == 1) {
-      // Anillos orbitales + destellos
-      for (final r in [72.0, 108.0, 146.0]) {
-        canvas.drawCircle(center, r + pulse * 2.5, strokePaint);
-      }
-      for (var i = 0; i < 6; i++) {
-        final angle = i * math.pi / 3 + progress * math.pi * 2;
-        final at = center + Offset(math.cos(angle) * 108, math.sin(angle) * 108);
-        _star(canvas, at, i.isEven ? 5.0 : 3.5, starPaint);
-      }
-    } else if (variant == 2) {
-      // Constelacion de patitas y chispas
-      final spots = [
-        Offset(size.width * .16, size.height * .18),
-        Offset(size.width * .84, size.height * .18),
-        Offset(size.width * .14, size.height * .72),
-        Offset(size.width * .86, size.height * .74),
-      ];
-      for (var i = 0; i < spots.length; i++) {
-        _paw(
-          canvas,
-          spots[i] + Offset(0, pulse * (i.isEven ? 3 : -3)),
-          i.isEven ? -.25 : .25,
-          softPaint,
+  Widget build(BuildContext context) {
+    final route = ModalRoute.of(context)?.animation;
+    if (!enabled || route == null) return child;
+    return AnimatedBuilder(
+      animation: route,
+      child: child,
+      builder: (context, child) {
+        final leaving = route.status == AnimationStatus.reverse;
+        final away = 1 - route.value;
+        if (away == 0 || (first && !leaving)) return child!;
+        final far = Curves.easeIn.transform(away);
+        return Transform.translate(
+          offset: leaving
+              ? Offset(-width * 1.5 * far, -width * .25 * far)
+              : Offset(width * 1.2 * far, 0),
+          child: Transform.rotate(
+            angle: (leaving ? -.5 : .16) * far,
+            child: child,
+          ),
         );
-      }
-      _star(canvas, Offset(size.width * .5, size.height * .1), 4.5, starPaint);
-    } else {
-      // Rombo celestial + lluvia de confeti suave
-      for (var i = 0; i < 10; i++) {
-        final angle = i * .628 + progress * math.pi;
-        final dist = 82.0 + (i % 3) * 28.0;
-        final at = center + Offset(math.cos(angle) * dist, math.sin(angle) * dist);
-        canvas.drawPath(
-          Path()
-            ..moveTo(at.dx, at.dy - 5)
-            ..lineTo(at.dx + 4, at.dy)
-            ..lineTo(at.dx, at.dy + 5)
-            ..lineTo(at.dx - 4, at.dy)
-            ..close(),
-          i.isEven ? starPaint : softPaint,
-        );
-      }
-    }
-  }
-
-  void _star(Canvas canvas, Offset at, double r, Paint paint) {
-    canvas.drawPath(
-      Path()
-        ..moveTo(at.dx, at.dy - r)
-        ..lineTo(at.dx + r * .34, at.dy - r * .34)
-        ..lineTo(at.dx + r, at.dy)
-        ..lineTo(at.dx + r * .34, at.dy + r * .34)
-        ..lineTo(at.dx, at.dy + r)
-        ..lineTo(at.dx - r * .34, at.dy + r * .34)
-        ..lineTo(at.dx - r, at.dy)
-        ..lineTo(at.dx - r * .34, at.dy - r * .34)
-        ..close(),
-      paint,
+      },
     );
   }
-
-  void _paw(Canvas canvas, Offset at, double angle, Paint paint) {
-    canvas.save();
-    canvas.translate(at.dx, at.dy);
-    canvas.rotate(angle);
-    canvas.drawOval(
-      Rect.fromCenter(center: Offset.zero, width: 12, height: 10),
-      paint,
-    );
-    for (final toe in const [
-      Offset(-7, -8),
-      Offset(-2.4, -10),
-      Offset(2.4, -10),
-      Offset(7, -8),
-    ]) {
-      canvas.drawCircle(toe, 2.4, paint);
-    }
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_CardRevealBackdropPainter old) =>
-      old.variant != variant ||
-      old.progress != progress ||
-      old.accent != accent ||
-      old.paletteAccent != paletteAccent;
 }
 
 /// The artwork turns over while the reward actions stay still and tappable.
@@ -6414,274 +5547,4 @@ class _RewardTurn extends StatelessWidget {
       },
     );
   }
-}
-
-class _CatPair extends StatelessWidget {
-  final bool compact;
-  final String? caption;
-  final CatAction action;
-  final bool active;
-  const _CatPair({
-    this.compact = false,
-    this.caption,
-    this.action = CatAction.idle,
-    this.active = false,
-  });
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: EdgeInsets.symmetric(
-      horizontal: compact ? 10 : 12,
-      vertical: compact ? 6 : 18,
-    ),
-    decoration: BoxDecoration(
-      color: const Color(0xfffffdf8),
-      borderRadius: BorderRadius.circular(22),
-      border: Border.all(color: const Color(0xffe7dfcf)),
-    ),
-    child: compact
-        ? Row(
-            children: [
-              CatActor(
-                cat: CatKind.maru,
-                size: 62,
-                action: action,
-                active: active,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      caption ?? 'Maru & Lady',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: ink,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    const Text(
-                      'Tócalos y mira qué hacen 🐾',
-                      style: TextStyle(fontSize: 10, color: Color(0xff69776d)),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              CatActor(
-                cat: CatKind.lady,
-                size: 62,
-                action: action,
-                active: active,
-              ),
-            ],
-          )
-        : LayoutBuilder(
-            builder: (context, constraints) {
-              final actorSize = math.min(
-                185.0,
-                (constraints.maxWidth - 30) / 2,
-              );
-              return Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      CatActor(
-                        cat: CatKind.maru,
-                        size: actorSize,
-                        action: action,
-                        active: active,
-                        movable: action == CatAction.idle,
-                      ),
-                      const Icon(
-                        Icons.favorite,
-                        color: Color(0xffef8eaa),
-                        size: 27,
-                      ),
-                      CatActor(
-                        cat: CatKind.lady,
-                        size: actorSize,
-                        action: action,
-                        active: active,
-                        movable: action == CatAction.idle,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    caption ?? 'Maru & Lady',
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w800,
-                      color: ink,
-                    ),
-                  ),
-                  Text(
-                    action == CatAction.idle
-                        ? 'Tócalos para acariciar · mantén pulsado y arrastra · dos toques para dormir'
-                        : 'Tócalos y mira qué hacen 🐾',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 11, color: Color(0xff69776d)),
-                  ),
-                ],
-              );
-            },
-          ),
-  );
-}
-
-class LaserMouse extends StatefulWidget {
-  const LaserMouse({super.key});
-  @override
-  State<LaserMouse> createState() => _LaserMouseState();
-}
-
-class _LaserMouseState extends State<LaserMouse>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _run;
-  @override
-  void initState() {
-    super.initState();
-    _run = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1750),
-    )..repeat(reverse: true);
-  }
-
-  @override
-  void dispose() {
-    _run.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: _run,
-    builder: (context, _) => Row(
-      children: [
-        CatActor(
-          cat: CatKind.lady,
-          size: 76,
-          action: CatAction.notes,
-          active: _run.value < .13,
-          focus: 1,
-          showLabel: false,
-        ),
-        const SizedBox(width: 4),
-        Expanded(
-          child: LayoutBuilder(
-            builder: (context, c) {
-              final travel = (c.maxWidth - 24).clamp(0.0, double.infinity);
-              return SizedBox(
-                height: 84,
-                child: Stack(
-                  children: [
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      top: 48,
-                      child: Container(
-                        height: 1,
-                        color: const Color(0x557a5964),
-                      ),
-                    ),
-                    Positioned(
-                      left: travel * _run.value,
-                      top: 27 + math.sin(_run.value * math.pi * 2) * 6,
-                      child: Transform.flip(
-                        flipX: _run.status == AnimationStatus.reverse,
-                        child: const _RealMouse(size: 30),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-        ),
-        const SizedBox(width: 4),
-        CatActor(
-          cat: CatKind.maru,
-          size: 76,
-          action: CatAction.notes,
-          active: _run.value > .87,
-          focus: -1,
-          showLabel: false,
-        ),
-      ],
-    ),
-  );
-}
-
-class _RealMouse extends StatelessWidget {
-  final double size;
-  const _RealMouse({required this.size});
-
-  @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: size,
-    child: CustomPaint(painter: _RealMousePainter()),
-  );
-}
-
-class _RealMousePainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final body = Paint()..color = const Color(0xff81726d);
-    final pink = Paint()..color = const Color(0xffe8a0aa);
-    final line = Paint()
-      ..color = const Color(0xff5b4b47)
-      ..strokeWidth = size.width * .065
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-    canvas.drawPath(
-      Path()
-        ..moveTo(size.width * .18, size.height * .58)
-        ..cubicTo(
-          -size.width * .12,
-          size.height * .34,
-          size.width * .04,
-          size.height * .12,
-          size.width * .22,
-          size.height * .28,
-        ),
-      line,
-    );
-    canvas.drawOval(
-      Rect.fromLTWH(
-        size.width * .18,
-        size.height * .30,
-        size.width * .68,
-        size.height * .48,
-      ),
-      body,
-    );
-    canvas.drawCircle(
-      Offset(size.width * .63, size.height * .30),
-      size.width * .12,
-      pink,
-    );
-    canvas.drawCircle(
-      Offset(size.width * .80, size.height * .47),
-      size.width * .04,
-      Paint()..color = Colors.black,
-    );
-    canvas.drawCircle(
-      Offset(size.width * .88, size.height * .57),
-      size.width * .045,
-      pink,
-    );
-    for (final dy in [-.06, .03, .12]) {
-      canvas.drawLine(
-        Offset(size.width * .82, size.height * (.58 + dy)),
-        Offset(size.width, size.height * (.52 + dy)),
-        line..strokeWidth = 1,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

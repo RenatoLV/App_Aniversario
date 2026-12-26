@@ -9,6 +9,8 @@ Juego por oleadas: 5 niveles, cada uno con dos formaciones y un jefe, y después
 | `space_invaders_game.dart` | Reglas, sin Flutter. Avanza con `step(dt)` y avisa con `pendingEvents` |
 | `space_invaders_screen.dart` | Menú, sonidos, teclado y pago de monedas |
 | `space_hud.dart` | Marcador, barra de jefe, avisos de poder y botones |
+| `space_defeat_overlay.dart` | Mensaje al perder: quién ganó, cuánto faltó, monedas y consejo |
+| `space_victory_overlay.dart` | Final de la campaña |
 | `space_invaders_painter.dart` | Ordena la escena y dibuja carteles, haz y Zarpazo |
 | `art/space_ink.dart` | Trazo común: borde ciruela, ojos, huellas, corazones y textos |
 | `art/space_world_art.dart` | Los cinco mundos |
@@ -58,10 +60,36 @@ Solo la arena se redibuja en cada cuadro (`repaint`). El marcador y los botones 
 
 `skipEntrances()` salta las entradas en pruebas y simulaciones.
 
+## Dificultad
+
+`_paces` define cada nivel: probabilidad y pausa mínima entre latas de poder, y qué parte de los disparos sale del enemigo que está sobre la nave. Los primeros niveles dan pocas latas porque sus enemigos son débiles; los últimos dan más porque hacen falta. Un ovni suelta lata el 40 % de las veces. Las armas duran 4,5 s (la triple 4,75 s) y el dúo 5 s, con tope de 10 s.
+
+- **Provisiones del jefe:** un corazón al llegar y un arma al enojarse. Sin ellas, bajar las latas vuelve injustos a los jefes.
+- **Refugios:** 3 golpes por bloque. Se reparan un punto al pasar de nivel, no entre oleadas.
+- **Bajada:** la formación baja según lo que caminó (5 a 13). Con una bajada fija, las formaciones anchas aterrizaban en 15 s y terminaban la partida con corazones de sobra.
+
+Medido con 150 partidas simuladas por nivel, empezando cada uno con 3 corazones, antes y después de acortar los poderes y cargar el Zarpazo con 15 aciertos:
+
+| Nivel | Lo pasa | Tiempo con poder | Un Zarpazo cada |
+| --- | --- | --- | --- |
+| 1 | 99 % → 99 % | 58 % → 28 % | 30 s → 12 s |
+| 2 | 76 % → 95 % | 57 % → 27 % | 24 s → 12 s |
+| 3 | 62 % → 75 % | 55 % → 24 % | 22 s → 11 s |
+| 4 | 44 % → 49 % | 64 % → 31 % | 19 s → 11 s |
+| 5 | 28 % → 19 % | 65 % → 32 % | 21 s → 11 s |
+
+Con `pawShots` en 35 el Zarpazo tarda unos 25 s, pero los niveles 3 a 5 casi no se pasan (9 %, 2 % y 0 %).
+
+Son de un jugador casual simulado (reacciona en 0,24–0,40 s y se equivoca el 18 % de las veces): sirven para comparar cambios, no para predecir a una persona.
+
+## Mensaje al perder
+
+`SpaceInvadersGame.defeat` guarda la causa. Las monedas que muestra son todas las que pagó la partida (`_runCoins`), no solo las recogidas. **Reintentar** vuelve al nivel donde se perdió, no al que se eligió al empezar.
+
 ## Zarpazo y rachas
 
-- `miauCharge` va de 0 a 1. Sube al derribar enemigos (más con racha) y al golpear jefes.
-- `tryMiau()` quita 4 de vida a cada enemigo y 14 al jefe, y borra los disparos rivales. Lo que derriba no recarga.
+- El Zarpazo se carga con `pawShots` (15) disparos que den en un enemigo; nunca con el tiempo. Un disparo triple, láser o doble cuenta una vez (`SpaceVolley`).
+- `tryMiau()` quita 5 de vida a cada enemigo y 16 al jefe, y borra los disparos rivales. Lo que derriba no recarga.
 - La racha se pierde a los 1,7 s sin derribos o al recibir daño. No da monedas ni puntos.
 
 ## Animaciones reducidas

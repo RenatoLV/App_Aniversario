@@ -6,8 +6,9 @@
 | --- | --- | --- |
 | `SharedPreferences`, claves de `ProgressSync.keys` | Monedas, cartas, ropa, récords y campañas | Sí |
 | `SharedPreferences`, otras claves | Volumen, tamaño de tablero, ciudad del patio | No |
+| `lib/local_vault.dart` (en web, IndexedDB `anivermaru-vault-v1`) | Fotos pendientes del bloc y copias de recuperación | No |
 | Base sembast `lucky-palace-local-v1` | Fichas, recibos, raspes y ruleta | No |
-| Firestore `spaces/*` y Storage | Notas, fotos y dibujos del bloc | Es su origen compartido |
+| Firestore `spaces/*` y Storage | Notas, fotos y dibujos del bloc | Es su origen compartido. Las reglas solo aceptan fotos guardadas bajo la misma nota |
 
 `rincon.v1` es el guardado principal: lo escribe `GameStore.save()` como un solo JSON.
 
@@ -19,6 +20,9 @@
 4. **Máximo 850.000 bytes.** Por encima, la subida falla con «Guardado demasiado grande» y no se copia nada. No guardes un registro permanente por cada moneda o disparo.
 5. **Dos dispositivos con avances distintos generan un conflicto.** La persona elige qué versión conservar y no se suman monedas.
 6. **Cada cuenta tiene su guardado.** Al cambiar de cuenta, el progreso anterior se archiva por UID.
+
+7. **Lo pesado va en `local_vault.dart`.** El navegador da unos 5 MB en total a `SharedPreferences`; si se llenan, no se guarda nada.
+8. **El bloc y el progreso fallan por separado.** Una foto que no cabe deja su aviso en `muralError` y las monedas se guardan igual.
 
 ## Cuándo se sube
 
@@ -57,7 +61,7 @@ Compila el código real de la app, lo abre en un navegador sin ventana y usa cue
 
 ## Recibos
 
-`gameRewards` contiene los identificadores ya pagados y vive dentro de `rincon.v1`, así que crece para siempre.
+`gameRewards` contiene los identificadores ya pagados y vive dentro de `rincon.v1`. `_trimReceipts` borra los más antiguos de los premios que ya no pueden repetirse; si agregas otro tipo de recibo, revisa si también debe recortarse.
 
 | Situación | Método |
 | --- | --- |

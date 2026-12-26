@@ -169,6 +169,8 @@ class CameraCardActivity : Activity(), TextureView.SurfaceTextureListener {
                 override fun onOpened(camera: CameraDevice) {
                     if (!active || token != generation || !preview.isAvailable) { camera.close(); return }
                     opening = false; device = camera
+                    // The camera can be taken away between opening and this call.
+                    try {
                     val output = Surface(preview.surfaceTexture!!); target = output
                     camera.createCaptureSession(listOf(output), object : CameraCaptureSession.StateCallback() {
                         override fun onConfigured(configured: CameraCaptureSession) {
@@ -180,13 +182,14 @@ class CameraCardActivity : Activity(), TextureView.SurfaceTextureListener {
                                 }
                                 configured.setRepeatingRequest(request.build(), object : CameraCaptureSession.CaptureCallback() {
                                     override fun onCaptureCompleted(s: CameraCaptureSession, r: CaptureRequest, result: TotalCaptureResult) {
-                                        if (active && device === camera) { ready = true; shutter.isEnabled = true }
+                                        if (!ready && active && device === camera) { ready = true; shutter.isEnabled = true }
                                     }
                                 }, handler)
                             } catch (_: Exception) { fail("No se pudo iniciar la cámara. Cierra otras apps que la usen.") }
                         }
                         override fun onConfigureFailed(s: CameraCaptureSession) { if (token == generation) fail("No se pudo preparar la cámara.") }
                     }, handler)
+                    } catch (_: Exception) { closeCamera(); fail("No se pudo preparar la cámara. Vuelve a intentarlo.") }
                 }
                 override fun onDisconnected(camera: CameraDevice) { camera.close(); if (active && token == generation) fail("La cámara se desconectó.") }
                 override fun onError(camera: CameraDevice, error: Int) { camera.close(); if (active && token == generation) fail("No se pudo abrir la cámara.") }
@@ -230,12 +233,26 @@ class CameraCardActivity : Activity(), TextureView.SurfaceTextureListener {
             card.draw(Canvas(image))
             val ratio = min(1f, 1600f / maxOf(image.width, image.height))
             val small = Bitmap.createScaledBitmap(image, (image.width * ratio).toInt(), (image.height * ratio).toInt(), true)
-            val photo = File.createTempFile("ar-photo-", ".jpg", cacheDir)
-            photo.outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-            if (small !== image) small.recycle()
-            image.recycle()
-            setResult(RESULT_OK, Intent().putExtra("photoPath", photo.absolutePath)); finish()
-        } catch (_: Exception) { shutter.isEnabled = true; Toast.makeText(this, "No pudimos tomar la foto. Intenta otra vez.", Toast.LENGTH_SHORT).show() }
+            // Compressing and writing would freeze the preview.
+            Thread {
+                val photo = try {
+                    File.createTempFile("ar-photo-", ".jpg", cacheDir).apply {
+                        outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                    }
+                } catch (_: Exception) { null }
+                if (small !== image) small.recycle()
+                image.recycle()
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) photo?.delete()
+                    else if (photo == null) captureFailed()
+                    else { setResult(RESULT_OK, Intent().putExtra("photoPath", photo.absolutePath)); finish() }
+                }
+            }.start()
+        } catch (_: Exception) { captureFailed() }
+    }
+    private fun captureFailed() {
+        shutter.isEnabled = ready
+        Toast.makeText(this, "No pudimos tomar la foto. Intenta otra vez.", Toast.LENGTH_SHORT).show()
     }
 
     private class ControlIcon(private val kind: String, private val size: Int) : android.graphics.drawable.Drawable() {

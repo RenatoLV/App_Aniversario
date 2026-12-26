@@ -450,6 +450,8 @@ class _CatCareScreenState extends State<CatCareScreen>
         _applyTool(seconds.clamp(0.0, .1) / 3.5);
       }
     });
+    // The shower keeps rinsing while held still, also when opening here.
+    if (_room == HouseRoom.bath) _action.repeat();
     _needsRefresh = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted) setState(() {});
     });
@@ -524,7 +526,7 @@ class _CatCareScreenState extends State<CatCareScreen>
         _message = '¡$name quedó limpio y esponjoso!';
       });
       if (!MediaQuery.disableAnimationsOf(context)) {
-        _bathGlow.forward(from: 0);
+        unawaited(_bathGlow.forward(from: 0));
       }
     }
     GameAudio.instance.play(GameSfx.kitten);

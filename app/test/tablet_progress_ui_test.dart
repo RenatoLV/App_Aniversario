@@ -131,7 +131,7 @@ void main() {
         if (split) {
           final control = title == 'Candy'
               ? find.text('+5 (1)')
-              : find.text('PIEZA 1');
+              : find.byKey(const ValueKey('block-piece-0'));
           await t.ensureVisible(control);
           await t.pump();
           expect(control.hitTestable(), findsOneWidget);

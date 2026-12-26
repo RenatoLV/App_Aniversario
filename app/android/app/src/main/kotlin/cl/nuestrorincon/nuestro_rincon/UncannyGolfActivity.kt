@@ -6,6 +6,7 @@ import android.content.pm.ActivityInfo
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.OnBackPressedCallback
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -28,6 +29,7 @@ class UncannyGolfActivity : GodotActivity() {
         game = findViewById(org.godotengine.godot.R.id.godot_fragment_container)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         enterFullscreen()
+        keepClearOfCutout()
         // Godot handles direct aiming; only translucent buttons intercept touches.
         bindKey(R.id.ucg_overlay_pause, KeyEvent.KEYCODE_ESCAPE)
         bindKey(R.id.ucg_overlay_retry, KeyEvent.KEYCODE_R)
@@ -38,6 +40,25 @@ class UncannyGolfActivity : GodotActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = sendKey(KeyEvent.KEYCODE_ESCAPE)
         })
+    }
+
+    /** In landscape the notch or camera hole would cover the side buttons. */
+    private fun keepClearOfCutout() {
+        val left = findViewById<View>(R.id.ucg_overlay_left)
+        val right = findViewById<View>(R.id.ucg_overlay_right)
+        ViewCompat.setOnApplyWindowInsetsListener(left.parent as View) { _, insets ->
+            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            left.translationX = cutout.left.toFloat()
+            right.translationX = -cutout.right.toFloat()
+            insets
+        }
+    }
+
+    override fun onDestroy() {
+        val closing = isFinishing
+        super.onDestroy()
+        // However it was closed: Godot cannot start twice in one process.
+        if (closing) android.os.Process.killProcess(android.os.Process.myPid())
     }
 
     override fun onGodotForceQuit(instance: Godot) {

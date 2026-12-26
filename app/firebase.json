@@ -32,6 +32,7 @@
   },
   "functions": {
     "source": "functions",
+    "ignore": ["node_modules", ".git", "test", "economy_v2", "*.log"],
     "runtime": "nodejs22"
   }
 }

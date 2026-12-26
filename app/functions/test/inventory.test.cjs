@@ -36,3 +36,14 @@ test('Celestial GIF cards swap exact copies and retain the appended rarity index
   assert.deepEqual(ac.rarities, {'10000': 6, '10001': 6});
   assert.equal(ac.coins, 500);
 });
+test('Receipts keep the newest 200 and an oversized save is refused', () => {
+  const a=doc({'1:rare:normal':1}), b=doc({'2:epic:normal':1});
+  const payload=JSON.parse(a.payload), core=JSON.parse(payload['rincon.v1']);
+  core.tradeReceipts=Object.fromEntries(Array.from({length:230},(_,i)=>['old'+i,{outgoing:'x',incoming:'y'}]));
+  payload['rincon.v1']=JSON.stringify(core); a.payload=JSON.stringify(payload);
+  const receipts=unpack({payload:transfer(a,b,'1:rare:normal','2:epic:normal','new')[0]}).core.tradeReceipts;
+  assert.equal(Object.keys(receipts).length,200);
+  assert(receipts.new && receipts.old229 && !receipts.old0);
+  payload.extra='x'.repeat(850000); a.payload=JSON.stringify(payload);
+  assert.throws(() => transfer(a,b,'1:rare:normal','2:epic:normal','new'), /lleno/);
+});

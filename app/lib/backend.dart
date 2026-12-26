@@ -17,6 +17,12 @@ enum AccessFailure {
   offline('No hay conexión ahora mismo'),
   cancelled('Inicio de sesión cancelado.'),
   denied('Tu cuenta no tiene permiso para esta acción.'),
+  popupBlocked(
+    'El navegador bloqueó la ventana de Google. Permite las ventanas emergentes de este sitio y vuelve a tocar Iniciar sesión.',
+  ),
+  unsupportedBrowser(
+    'Este navegador no permite iniciar sesión con Google. Abre la página en Safari o Chrome, fuera de otra app.',
+  ),
   other('No pudimos completar el acceso.');
 
   const AccessFailure(this.message);
@@ -56,6 +62,9 @@ enum AccessFailure {
         'cancelled-popup-request' ||
         'web-context-cancelled' => cancelled,
         'permission-denied' || 'user-disabled' => denied,
+        'popup-blocked' => popupBlocked,
+        'operation-not-supported-in-this-environment' ||
+        'web-storage-unsupported' => unsupportedBrowser,
         _ => other,
       };
     }
@@ -97,6 +106,7 @@ class Backend {
   static FirebaseFirestore get db => FirebaseFirestore.instance;
   static String? get uid => configured ? auth.currentUser?.uid : null;
   static String? space;
+  // ignore: cancel_subscriptions, stopPresence cancels both
   static StreamSubscription<DatabaseEvent>? _presence;
   static final Map<String, String> _mediaCache = {};
   static final Map<String, Future<String?>> _downloads = {};
@@ -127,12 +137,13 @@ class Backend {
         _cacheImage(path, image);
         return image;
       } finally {
-        if (generation == _mediaGeneration) _downloads.remove(path);
+        if (generation == _mediaGeneration) unawaited(_downloads.remove(path));
       }
     });
   }
 
   static final ValueNotifier<String> presenceStatus = ValueNotifier('');
+  // ignore: cancel_subscriptions
   static StreamSubscription<DatabaseEvent>? _others;
   static DatabaseReference? _connection;
   static bool _googleReady = false;
@@ -276,9 +287,10 @@ class Backend {
       }, SetOptions(merge: true));
     });
     if (uid != author) throw AccessFailure.cancelled;
-    final member = await membership();
+    final member = await membership(options: options);
     if (uid != author) throw AccessFailure.cancelled;
-    return member!;
+    if (member == null) throw AccessFailure.offline;
+    return member;
   }
 
   static Future<void> updateNickname(String name) async {
@@ -318,7 +330,8 @@ class Backend {
   }
 
   static Future<void> joinSpace(String invitation) async {
-    if (uid == null) throw StateError('Inicia sesión primero.');
+    final author = uid;
+    if (author == null) throw StateError('Inicia sesión primero.');
     final code = invitation.trim();
     if (!RegExp(r'^[a-zA-Z0-9]{20}$').hasMatch(code)) {
       throw StateError('Código inválido.');
@@ -330,18 +343,25 @@ class Backend {
         .exists) {
       throw StateError('No encontramos ese espacio.');
     }
+    if (uid != author) {
+      throw StateError('La sesión cambió. Inténtalo de nuevo.');
+    }
     final batch = db.batch();
-    batch.set(room.collection('members').doc(uid), {
+    batch.set(room.collection('members').doc(author), {
       'nickname': _nickname ?? auth.currentUser!.displayName ?? 'Jugador',
     });
     batch.update(profile, {'spaceId': code});
-    await batch.commit();
-    space = code;
+    await batch.commit().timeout(const Duration(seconds: 12));
+    if (uid == author) space = code;
   }
 
+  static int _presenceTurn = 0;
+
   static Future<void> startPresence(String spaceId) async {
-    await stopPresence();
-    if (uid == null) return;
+    final turn = ++_presenceTurn;
+    await _clearPresence();
+    // Another start or stop arrived while the old connection was closing.
+    if (uid == null || turn != _presenceTurn) return;
     final author = uid!;
     final root = FirebaseDatabase.instance.ref('blocPresenceV2/$spaceId');
     final connection = root.child('presence/$uid').push();
@@ -375,7 +395,10 @@ class Backend {
             await connection.remove();
             return;
           }
-          await _others?.cancel();
+          final previous = _others;
+          _others = null;
+          await previous?.cancel();
+          if (_connection != connection) return;
           _others = root
               .child('presence')
               .onValue
@@ -397,11 +420,20 @@ class Backend {
     );
   }
 
-  static Future<void> stopPresence() async {
-    await _presence?.cancel();
-    await _others?.cancel();
-    final old = _connection;
+  static Future<void> stopPresence() {
+    _presenceTurn++;
+    return _clearPresence();
+  }
+
+  static Future<void> _clearPresence() async {
+    final presence = _presence, others = _others, old = _connection;
+    _presence = null;
+    _others = null;
     _connection = null;
+    // Before waiting: a newer connection may already have written its own.
+    presenceStatus.value = '';
+    await presence?.cancel();
+    await others?.cancel();
     if (old != null) {
       try {
         await old.remove().timeout(const Duration(seconds: 3));
@@ -409,7 +441,6 @@ class Backend {
         /* onDisconnect still removes it. */
       }
     }
-    presenceStatus.value = '';
   }
 
   static Future<void> signOut() async {

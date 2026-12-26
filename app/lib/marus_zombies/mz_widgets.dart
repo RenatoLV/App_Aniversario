@@ -74,13 +74,16 @@ class MzOutlinedText extends StatelessWidget {
       fit: BoxFit.scaleDown,
       child: Stack(
         children: [
-          Text(
-            text,
-            style: style.copyWith(
-              foreground: Paint()
-                ..color = Colors.black
-                ..style = PaintingStyle.stroke
-                ..strokeWidth = 3,
+          // Only the outline: a screen reader must not say it twice.
+          ExcludeSemantics(
+            child: Text(
+              text,
+              style: style.copyWith(
+                foreground: Paint()
+                  ..color = Colors.black
+                  ..style = PaintingStyle.stroke
+                  ..strokeWidth = 3,
+              ),
             ),
           ),
           Text(
@@ -142,7 +145,11 @@ class MzSeedCard extends StatelessWidget {
           : 120,
     ),
     curve: Curves.easeOutBack,
-    child: _buildCard(),
+    // The card has a fixed size; bigger letters would push the cat out of it.
+    child: MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.3,
+      child: _buildCard(),
+    ),
   );
 
   Widget _buildCard() {
@@ -334,7 +341,9 @@ class _MzActionButtonState extends State<MzActionButton> {
         onTapCancel: () => depress(false),
         onTap: widget.onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 80),
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 80),
           transform: Matrix4.translationValues(0, pressed ? 4 : 0, 0),
           constraints: BoxConstraints(
             minWidth: widget.dimension,

@@ -523,7 +523,10 @@ class BomberPowerPainter extends CustomPainter {
     c.save();
     c.scale(size.width / 100, size.height / 100);
     if (!active) {
-      c.saveLayer(null, Paint()..color = Colors.white.withValues(alpha: .35));
+      c.saveLayer(
+        const Rect.fromLTWH(-20, -20, 140, 140),
+        Paint()..color = Colors.white.withValues(alpha: .35),
+      );
     }
     paintPowerIcon(c, power);
     if (!active) c.restore();

@@ -2,6 +2,7 @@ package cl.nuestrorincon.nuestro_rincon
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -21,16 +22,27 @@ import java.util.concurrent.atomic.AtomicBoolean
 object UpdateSecurity {
     const val RELEASE_PREFIX = "https://github.com/RenatoLV/App_Aniversario/releases/download/"
 
-    fun isValidDownloadUrl(url: String?): Boolean {
-        if (url == null) return false
-        return url.startsWith(RELEASE_PREFIX) && url.endsWith(".apk")
+    // Tag and file only: no room for "..", "%2e" or a query.
+    private val FILE = Regex("[A-Za-z0-9][\\w.+-]*/[A-Za-z0-9][\\w.+-]*")
+
+    private fun isReleaseFile(url: String?, extension: String) =
+        url != null && url.startsWith(RELEASE_PREFIX) && url.endsWith(extension) &&
+            FILE.matches(url.substring(RELEASE_PREFIX.length))
+
+    fun isValidDownloadUrl(url: String?): Boolean = isReleaseFile(url, ".apk")
+
+    fun isValidPatchUrl(url: String?): Boolean = isReleaseFile(url, ".patch")
+
+    /** GitHub entrega los archivos desde sus propios servidores. */
+    fun isTrustedHop(url: URL): Boolean {
+        val host = url.host.lowercase()
+        return url.protocol.equals("https", ignoreCase = true) && url.userInfo == null &&
+            (url.port == -1 || url.port == 443) &&
+            (host == "github.com" || host.endsWith(".githubusercontent.com"))
     }
 
-    fun isValidPatchUrl(url: String?): Boolean =
-        url != null && url.startsWith(RELEASE_PREFIX) && url.endsWith(".patch")
-
     fun isValidSha256(hash: String?): Boolean {
-        if (hash.isNullOrEmpty()) return true
+        if (hash == null) return false
         return hash.length == 64 && hash.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
     }
 
@@ -51,7 +63,42 @@ object UpdateSecurity {
 class AppUpdater(private val context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
-    private val cancelled = AtomicBoolean(false)
+
+    /** Cada descarga tiene su propia señal: cancelar una no revive otra anterior. */
+    private class Job {
+        val cancelled = AtomicBoolean(false)
+        @Volatile var connection: HttpURLConnection? = null
+    }
+    @Volatile
+    private var job = Job()
+
+    private fun newJob(): Job {
+        cancelDownload()
+        return Job().also { job = it }
+    }
+
+    private val dir get() = File(context.cacheDir, "updates").apply { mkdirs() }
+
+    /** Un APK ya instalado o a medias ocupa cientos de MB y nadie lo volverá a usar. */
+    fun cleanUp() {
+        worker.execute {
+            try {
+                File(dir, "update.apk.part").delete()
+                File(dir, "update.patch").delete()
+                val apk = File(dir, "update.apk")
+                if (!apk.exists()) return@execute
+                val packages = context.packageManager
+                val saved = packages.getPackageArchiveInfo(apk.path, 0)
+                if (saved == null || code(saved) <= code(packages.getPackageInfo(context.packageName, 0))) apk.delete()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun code(info: PackageInfo) =
+        if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+
     @Volatile
     private var progressSink: EventChannel.EventSink? = null
 
@@ -75,28 +122,33 @@ class AppUpdater(private val context: Context) {
     fun startDownload(url: String, expectedSha256: String?) {
         require(UpdateSecurity.isValidDownloadUrl(url)) { "Descarga no válida" }
         require(UpdateSecurity.isValidSha256(expectedSha256)) { "SHA-256 inválido" }
-        cancelled.set(false)
+        val job = newJob()
+        val cancelled = job.cancelled
         worker.execute {
-            val dir = File(context.cacheDir, "updates").apply { mkdirs() }
             val temp = File(dir, "update.apk.part")
             val dest = File(dir, "update.apk")
             temp.delete()
+            dest.delete()
             var conn: HttpURLConnection? = null
             try {
-                emit(mapOf("stage" to "connecting", "progress" to 0.0, "received" to 0L, "total" to -1L))
-                conn = openHttpsWithRedirects(url)
+                emit(job, mapOf("stage" to "connecting", "progress" to 0.0, "received" to 0L, "total" to -1L))
+                conn = openHttpsWithRedirects(url, job)
                 val total = conn.contentLengthLong
+                if (total > 0 && dir.usableSpace < total + SPARE_BYTES) {
+                    emit(job, mapOf("stage" to "error", "message" to spaceMessage(total + SPARE_BYTES)))
+                    return@execute
+                }
                 val digest = MessageDigest.getInstance("SHA-256")
                 var received = 0L
                 var lastEmit = 0L
 
                 conn.inputStream.use { input ->
                     FileOutputStream(temp).use { out ->
-                        val buffer = ByteArray(16 * 1024)
+                        val buffer = ByteArray(BUFFER_BYTES)
                         while (true) {
                             if (cancelled.get()) {
                                 temp.delete()
-                                emit(mapOf("stage" to "cancelled"))
+                                emit(job, mapOf("stage" to "cancelled"))
                                 return@execute
                             }
                             val n = input.read(buffer)
@@ -109,6 +161,7 @@ class AppUpdater(private val context: Context) {
                                 lastEmit = now
                                 val ratio = if (total > 0) (received.toDouble() / total).coerceIn(0.0, 1.0) else null
                                 emit(
+                                    job,
                                     mapOf(
                                         "stage" to "downloading",
                                         "received" to received,
@@ -125,35 +178,36 @@ class AppUpdater(private val context: Context) {
 
                 if (cancelled.get()) {
                     temp.delete()
-                    emit(mapOf("stage" to "cancelled"))
+                    emit(job, mapOf("stage" to "cancelled"))
                     return@execute
                 }
 
-                if (received < 100_000L) {
+                if (received < 100_000L || (total > 0 && received != total)) {
                     temp.delete()
-                    emit(mapOf("stage" to "error", "message" to "La descarga quedó incompleta."))
+                    emit(job, mapOf("stage" to "error", "message" to "La descarga quedó incompleta."))
                     return@execute
                 }
 
-                emit(mapOf("stage" to "verifying", "progress" to 1.0, "received" to received, "total" to total))
+                emit(job, mapOf("stage" to "verifying", "progress" to 1.0, "received" to received, "total" to total))
                 val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
-                if (!expectedSha256.isNullOrEmpty() && !actualHash.equals(expectedSha256, ignoreCase = true)) {
+                if (!actualHash.equals(expectedSha256, ignoreCase = true)) {
                     temp.delete()
-                    emit(mapOf("stage" to "error", "message" to "La verificación de integridad SHA-256 no coincidió."))
+                    emit(job, mapOf("stage" to "error", "message" to "La verificación de integridad SHA-256 no coincidió."))
                     return@execute
                 }
 
-                if (dest.exists()) dest.delete()
                 if (!temp.renameTo(dest)) {
                     temp.copyTo(dest, overwrite = true)
                     temp.delete()
                 }
-                emit(mapOf("stage" to "ready", "path" to dest.absolutePath, "sha256" to actualHash))
+                emit(job, mapOf("stage" to "ready", "path" to dest.absolutePath, "sha256" to actualHash))
             } catch (_: Exception) {
                 temp.delete()
-                if (!cancelled.get()) {
-                    emit(mapOf("stage" to "error", "message" to "No pudimos completar la descarga desde GitHub."))
-                }
+                emit(
+                    job,
+                    if (cancelled.get()) mapOf("stage" to "cancelled")
+                    else mapOf("stage" to "error", "message" to "No pudimos completar la descarga desde GitHub."),
+                )
             } finally {
                 conn?.disconnect()
             }
@@ -167,10 +221,10 @@ class AppUpdater(private val context: Context) {
      */
     fun startPatch(url: String, expectedSha256: String) {
         require(UpdateSecurity.isValidPatchUrl(url)) { "Descarga no válida" }
-        require(expectedSha256.isNotEmpty() && UpdateSecurity.isValidSha256(expectedSha256)) { "SHA-256 inválido" }
-        cancelled.set(false)
+        require(UpdateSecurity.isValidSha256(expectedSha256)) { "SHA-256 inválido" }
+        val job = newJob()
+        val cancelled = job.cancelled
         worker.execute {
-            val dir = File(context.cacheDir, "updates").apply { mkdirs() }
             val patch = File(dir, "update.patch")
             val temp = File(dir, "update.apk.part")
             val dest = File(dir, "update.apk")
@@ -178,52 +232,55 @@ class AppUpdater(private val context: Context) {
             temp.delete()
             dest.delete()
             try {
-                emit(mapOf("stage" to "connecting"))
-                if (!downloadPatch(url, patch)) {
-                    emit(mapOf("stage" to "cancelled"))
+                emit(job, mapOf("stage" to "connecting"))
+                if (!downloadPatch(url, patch, job)) {
+                    emit(job, mapOf("stage" to "cancelled"))
                     return@execute
                 }
             } catch (_: Exception) {
                 patch.delete()
-                emit(mapOf("stage" to if (cancelled.get()) "cancelled" else "error", "message" to "No pudimos descargar los cambios desde GitHub."))
+                emit(job, mapOf("stage" to if (cancelled.get()) "cancelled" else "error", "message" to "No pudimos descargar los cambios desde GitHub."))
                 return@execute
             }
             try {
                 val installed = File(context.applicationInfo.sourceDir)
-                val needed = installed.length() + 50_000_000L
+                val needed = installed.length() + SPARE_BYTES
                 if (dir.usableSpace < needed) {
                     emit(
+                        job,
                         mapOf(
                             "stage" to "error",
-                            "message" to "Falta espacio para armar la actualización. Deja libres unos ${needed / 1_000_000} MB y vuelve a intentarlo.",
+                            "message" to spaceMessage(needed),
                         ),
                     )
                     return@execute
                 }
                 val digest = MessageDigest.getInstance("SHA-256")
                 var lastEmit = 0L
-                val finished = DigestOutputStream(FileOutputStream(temp), digest).use { out ->
-                    UpdatePatch.apply(installed, patch.inputStream(), out) { written, total ->
-                        val now = System.currentTimeMillis()
-                        if (now - lastEmit >= 75) {
-                            lastEmit = now
-                            emit(mapOf("stage" to "building", "progress" to written.toDouble() / total))
+                val finished = DigestOutputStream(FileOutputStream(temp).buffered(BUFFER_BYTES), digest).use { out ->
+                    patch.inputStream().use { changes ->
+                        UpdatePatch.apply(installed, changes, out) { written, total ->
+                            val now = System.currentTimeMillis()
+                            if (now - lastEmit >= 75) {
+                                lastEmit = now
+                                emit(job, mapOf("stage" to "building", "progress" to written.toDouble() / total))
+                            }
+                            !cancelled.get()
                         }
-                        !cancelled.get()
                     }
                 }
                 if (!finished) {
-                    emit(mapOf("stage" to "cancelled"))
+                    emit(job, mapOf("stage" to "cancelled"))
                     return@execute
                 }
                 val actual = digest.digest().joinToString("") { "%02x".format(it) }
                 if (!actual.equals(expectedSha256, ignoreCase = true) || !temp.renameTo(dest)) {
-                    emit(mapOf("stage" to "patchFailed"))
+                    emit(job, mapOf("stage" to "patchFailed"))
                     return@execute
                 }
-                emit(mapOf("stage" to "ready", "path" to dest.absolutePath, "sha256" to actual))
+                emit(job, mapOf("stage" to "ready", "path" to dest.absolutePath, "sha256" to actual))
             } catch (_: Exception) {
-                emit(mapOf("stage" to if (cancelled.get()) "cancelled" else "patchFailed"))
+                emit(job, mapOf("stage" to if (cancelled.get()) "cancelled" else "patchFailed"))
             } finally {
                 patch.delete()
                 temp.delete()
@@ -232,17 +289,17 @@ class AppUpdater(private val context: Context) {
     }
 
     /** Devuelve `false` si la persona canceló. */
-    private fun downloadPatch(url: String, file: File): Boolean {
-        val conn = openHttpsWithRedirects(url)
+    private fun downloadPatch(url: String, file: File, job: Job): Boolean {
+        val conn = openHttpsWithRedirects(url, job)
         try {
             val total = conn.contentLengthLong
             var received = 0L
             var lastEmit = 0L
             conn.inputStream.use { input ->
                 FileOutputStream(file).use { out ->
-                    val buffer = ByteArray(16 * 1024)
+                    val buffer = ByteArray(BUFFER_BYTES)
                     while (true) {
-                        if (cancelled.get()) {
+                        if (job.cancelled.get()) {
                             file.delete()
                             return false
                         }
@@ -254,6 +311,7 @@ class AppUpdater(private val context: Context) {
                         if (now - lastEmit >= 75) {
                             lastEmit = now
                             emit(
+                                job,
                                 mapOf(
                                     "stage" to "downloading",
                                     "received" to received,
@@ -274,8 +332,15 @@ class AppUpdater(private val context: Context) {
     }
 
     fun cancelDownload() {
-        cancelled.set(true)
+        val current = job
+        current.cancelled.set(true)
+        // A stalled read would otherwise wait for its 30 s limit.
+        val connection = current.connection ?: return
+        Thread { connection.disconnect() }.start()
     }
+
+    private fun spaceMessage(needed: Long) =
+        "Falta espacio para la actualización. Deja libres unos ${needed / 1_000_000} MB y vuelve a intentarlo."
 
     fun installApk(): String {
         val apk = File(File(context.cacheDir, "updates"), "update.apk")
@@ -295,21 +360,23 @@ class AppUpdater(private val context: Context) {
     }
 
     fun dispose() {
-        cancelled.set(true)
+        cancelDownload()
         worker.shutdownNow()
     }
 
-    private fun openHttpsWithRedirects(initialUrl: String): HttpURLConnection {
+    private fun openHttpsWithRedirects(initialUrl: String, job: Job): HttpURLConnection {
         var currentUrl = initialUrl
         for (hop in 0..6) {
             val parsed = URL(currentUrl)
-            require(parsed.protocol.equals("https", ignoreCase = true)) { "Solo se permiten descargas HTTPS" }
+            require(UpdateSecurity.isTrustedHop(parsed)) { "Solo se permiten descargas de GitHub" }
             val conn = (parsed.openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 connectTimeout = 15_000
                 readTimeout = 30_000
                 setRequestProperty("Accept", "application/octet-stream")
             }
+            job.connection = conn
+            if (job.cancelled.get()) throw java.io.IOException("Cancelada")
             val code = conn.responseCode
             if (code in 300..399) {
                 val location = conn.getHeaderField("Location")
@@ -324,7 +391,13 @@ class AppUpdater(private val context: Context) {
         throw IllegalStateException("Demasiadas redirecciones")
     }
 
-    private fun emit(event: Map<String, Any>) {
-        mainHandler.post { progressSink?.success(event) }
+    /** Una descarga ya reemplazada no puede avisar sobre la nueva. */
+    private fun emit(from: Job, event: Map<String, Any>) {
+        mainHandler.post { if (from === job) progressSink?.success(event) }
+    }
+
+    private companion object {
+        const val SPARE_BYTES = 50_000_000L
+        const val BUFFER_BYTES = 256 * 1024
     }
 }

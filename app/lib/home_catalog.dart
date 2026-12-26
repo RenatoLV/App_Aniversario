@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'app_theme.dart';
 import 'christmas_decor.dart';
@@ -157,7 +158,9 @@ const homeGameCatalog = <HomeGameEntry>[
     route: '/uncanny-golf',
     eyebrow: 'GOLF ARCADE',
     title: 'Uncanny Cat Golf',
-    description: 'Mapas originales en horizontal con controles táctiles.',
+    description: kIsWeb
+        ? 'Solo en la app de Android: el navegador no puede abrirlo.'
+        : 'Mapas originales en horizontal con controles táctiles.',
     colors: [Color(0xff183940), Color(0xff255e52)],
     accent: Color(0xffa8ffea),
     art: HomeGameArtKind.golf,

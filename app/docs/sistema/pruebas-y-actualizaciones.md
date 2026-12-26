@@ -15,6 +15,13 @@ Compila el código actual (cerca de 1 minuto) y abre `http://127.0.0.1:7361/tele
 - `abrir-web.ps1` es distinto: usa el puerto 7360 y sí conecta con Firebase.
 - Solo en Android: Uncanny Cat Golf, cámara de cartas, vibración, inclinación y el actualizador. La fluidez del teléfono tampoco se puede juzgar aquí.
 
+## Pantallas y rendimiento
+
+- `test/large_text_test.dart` revisa 320 × 640 con texto al 200 % y 390 × 844 normal. Agrega ahí cada pantalla nueva.
+- Un juego en pausa debe silenciar su reloj (`ticker.muted`) y olvidar el último instante: el reloj sigue contando y al volver daría un salto.
+- En un dibujo que corre en cada cuadro, usa `textCache` (`lib/text_cache.dart`) para los textos.
+- Si corres varios `flutter test` a la vez después de cambiar `pubspec.yaml`, lanza uno primero: chocan al preparar los recursos.
+
 ## Publicación web en GitHub Pages
 
 Además de la APK de Android y las pruebas locales en PC, el repositorio publica la versión web en:
@@ -22,6 +29,7 @@ Además de la APK de Android y las pruebas locales en PC, el repositorio publica
 `https://renatolv.github.io/App_Aniversario/`
 
 - El flujo `.github/workflows/web-pages.yml` corre en cada push a `main` que toque `app/**` (excluyendo docs y `.md`) o manualmente desde Actions con `workflow_dispatch`.
+- Antes de compilar corre `flutter analyze` y toda la suite: si algo falla, no publica. Después borra `build/web/canvaskit` (unos 25 MB que el navegador baja de gstatic.com).
 - Compila con `flutter build web --release --no-wasm-dry-run --base-href "/App_Aniversario/"` (sin `ANIVERMARU_LOCAL_PREVIEW`, así que conecta con Firebase real) y agrega `.nojekyll` y `404.html`.
 - No comparte contador ni bloquea a `android-release.yml`: republicar solo la web no sube el `build-number` de Android.
 - En el navegador no aparece el actualizador de APK: `web/flutter_bootstrap.js` versiona `main.dart.js` para cargar la versión nueva al recargar.

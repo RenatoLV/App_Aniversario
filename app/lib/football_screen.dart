@@ -79,6 +79,7 @@ class _FootballScreenState extends State<FootballScreen>
   }
 
   void _syncPause() {
+    ticker.muted = _paused;
     _last = Duration.zero;
     _pointer = null;
     game.cancelAim();
@@ -521,7 +522,8 @@ class FootballPainter extends CustomPainter {
       c.drawCircle(
         Offset(bx, by),
         2.3,
-        Paint()..color = color.withValues(alpha: (.75 + .25 * twinkle).clamp(0, 1)),
+        Paint()
+          ..color = color.withValues(alpha: (.75 + .25 * twinkle).clamp(0, 1)),
       );
     }
     for (final corner in [const Offset(83, 70), const Offset(317, 70)]) {
@@ -736,6 +738,7 @@ class FootballPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant FootballPainter old) =>
       old.game != game ||
+      old.weather != weather ||
       old.light != light ||
       old.keeper != keeper ||
       old.outfit != outfit ||

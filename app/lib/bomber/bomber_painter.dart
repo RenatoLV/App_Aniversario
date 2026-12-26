@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../text_cache.dart';
 import '../cat_care.dart';
 import 'bomber_art.dart';
 import 'bomber_cats.dart';
@@ -65,6 +66,16 @@ class _ArenaCache {
     walls = sim.walls;
   }
 
+  void dispose() {
+    floor?.dispose();
+    floor = null;
+    for (final row in rows) {
+      row.dispose();
+    }
+    rows = const [];
+    board = null;
+  }
+
   static ui.Picture _record(void Function(Canvas) draw) {
     final recorder = ui.PictureRecorder();
     draw(Canvas(recorder));
@@ -87,6 +98,21 @@ class BomberBoardPainter extends CustomPainter {
   final bool reducedMotion;
 
   static final _caches = Expando<_ArenaCache>();
+
+  /// Frees the pictures now: they live outside the Dart heap, so the garbage
+  /// collector is in no hurry. Call it when [sim] leaves the screen.
+  static void release(BomberSimulation sim) {
+    _caches[sim]?.dispose();
+    _caches[sim] = null;
+  }
+
+  static final _outfits = Expando<CatOutfit>();
+  CatOutfit _outfit(String uid) {
+    final raw = objectMap(sim.members[uid])['outfit'];
+    if (raw is! Map) return CatOutfit.fromJson(raw);
+    return _outfits[raw] ??= CatOutfit.fromJson(raw);
+  }
+
   static const _flames = [
     Color(0xffff7a2f),
     Color(0xff8a6bff),
@@ -444,7 +470,10 @@ class BomberBoardPainter extends CustomPainter {
     }
     final ghost = valueNum(p['boxUntil']) > sim.now;
     if (ghost) {
-      c.saveLayer(null, Paint()..color = Colors.white.withValues(alpha: .62));
+      c.saveLayer(
+        const Rect.fromLTWH(-110, -160, 220, 220),
+        Paint()..color = Colors.white.withValues(alpha: .62),
+      );
     }
     c.save();
     c.translate(-64, -91);
@@ -453,7 +482,7 @@ class BomberBoardPainter extends CustomPainter {
     paintBomberCat(
       c,
       _kind(uid),
-      outfit: CatOutfit.fromJson(objectMap(sim.members[uid])['outfit']),
+      outfit: _outfit(uid),
       facing: won ? const Offset(0, 1) : sim.facing[uid] ?? const Offset(0, 1),
       stride: sim.strides[uid] ?? 0,
       walking: walking,
@@ -541,7 +570,7 @@ class BomberBoardPainter extends CustomPainter {
     c.translate(f.at.dx * cell, f.at.dy * cell);
     c.scale(cell / 100);
     c.saveLayer(
-      null,
+      const Rect.fromLTWH(-140, -330, 280, 400),
       Paint()..color = Colors.white.withValues(alpha: 1 - t * t),
     );
     c.translate(0, -28 - rise);
@@ -560,7 +589,7 @@ class BomberBoardPainter extends CustomPainter {
     paintBomberCat(
       c,
       _kind(uid),
-      outfit: CatOutfit.fromJson(objectMap(sim.members[uid])['outfit']),
+      outfit: _outfit(uid),
       mood: CatMood.dizzy,
       time: reducedMotion ? 1 : t * 3,
     );
@@ -574,8 +603,9 @@ class BomberBoardPainter extends CustomPainter {
         .where((p) => p.name == sim.lastPower)
         .firstOrNull;
     if (power == null || t < 0 || t >= 1 || !sim.alive(sim.localId)) return;
-    final label = TextPainter(
-      text: TextSpan(
+    final label = textCache.get(
+      ('bomber', power.gain, cell),
+      () => TextSpan(
         text: power.gain,
         style: TextStyle(
           fontFamily: 'Fredoka',
@@ -588,8 +618,7 @@ class BomberBoardPainter extends CustomPainter {
           ],
         ),
       ),
-      textDirection: TextDirection.ltr,
-    )..layout();
+    );
     final double width = sim.columns * cell,
         x = (sim.local.dx * cell - label.width / 2).clamp(
           2.0,

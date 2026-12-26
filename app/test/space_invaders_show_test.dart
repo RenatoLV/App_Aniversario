@@ -113,7 +113,7 @@ void main() {
     expect(game.campaignCompleted, isTrue);
   });
 
-  test('The paw charges with kills, clears enemy fire and hits everyone', () {
+  test('The paw charges with 15 landed shots, clears enemy fire and hits everyone', () {
     final game = SpaceInvadersGame(seed: 2)..skipEntrances();
     expect(game.tryMiau(), isFalse);
     final first = game.enemies.first..hp = 1;
@@ -122,7 +122,41 @@ void main() {
     expect(game.miauCharge, greaterThan(0));
     expect(game.combo, 1);
 
-    game.miauCharge = 1;
+    // Time and missed shots do not charge it.
+    final charge = game.miauCharge;
+    game.bullets.add(
+      SpaceBullet(x: 2, y: 440, vx: 0, vy: -400, fromPlayer: true),
+    );
+    for (var i = 0; i < 90; i++) {
+      game.step(1 / 60);
+    }
+    expect(game.miauCharge, charge);
+
+    // One triple shot counts once, however many bullets land.
+    game.applyPower(SpacePowerType.spread);
+    final volley = SpaceVolley();
+    final target = game.enemies.firstWhere((e) => e.isFormation)..hp = 99;
+    game.bullets.addAll([
+      for (var i = 0; i < 3; i++)
+        SpaceBullet(
+          x: target.x,
+          y: target.y,
+          vx: 0,
+          vy: -1,
+          fromPlayer: true,
+          volley: volley,
+        ),
+    ]);
+    game.step(1 / 60);
+    expect(game.miauCharge, closeTo(2 / 15, .001));
+
+    for (var i = 2; i < 15; i++) {
+      expect(game.miauReady, isFalse);
+      game.bullets.add(shotAt(target));
+      game.step(1 / 60);
+    }
+    expect(game.miauReady, isTrue);
+    target.hp = 5;
     game.bullets.add(
       SpaceBullet(x: 20, y: 200, vx: 0, vy: 60, fromPlayer: false),
     );

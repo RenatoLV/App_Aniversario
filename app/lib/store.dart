@@ -13,6 +13,7 @@ import 'celestial_cards.dart';
 export 'celestial_cards.dart';
 import 'cat_character.dart';
 import 'progress_sync.dart';
+import 'local_vault.dart';
 import 'note_cloud.dart';
 import 'lucky_palace/lucky_prizes.dart';
 
@@ -181,6 +182,7 @@ class PackResult {
 
 class GameStore extends ChangeNotifier {
   final SharedPreferences prefs;
+  final LocalVault vault;
   late final CatCare catCare = CatCare(onChanged: () => save(mural: false));
   final NoteCloud _noteCloud;
   BlockGame game = BlockGame();
@@ -294,6 +296,10 @@ class GameStore extends ChangeNotifier {
   final Map<String, int> _noteRevisions = {};
   int get pendingNoteCount => _dirtyNotes.length;
   String? saveError;
+
+  /// A photo or note that did not fit on the device. Kept apart so it never
+  /// blocks coins, cards or purchases.
+  String? muralError;
   String? _noteReadError;
   String? _noteWriteError;
   String? get noteSyncError => _noteWriteError ?? _noteReadError;
@@ -304,12 +310,14 @@ class GameStore extends ChangeNotifier {
     prefs,
     _reloadProgress,
     beforeRestore: () => _pending,
+    vault: vault,
   );
   Timer? _noteRetry;
   bool _sendingNotes = false;
   Completer<void>? _noteIdle;
-  GameStore(this.prefs, {NoteCloud? noteCloud})
-    : _noteCloud = noteCloud ?? FirebaseNoteCloud() {
+  GameStore(this.prefs, {NoteCloud? noteCloud, LocalVault? vault})
+    : vault = vault ?? PrefsVault(prefs),
+      _noteCloud = noteCloud ?? FirebaseNoteCloud() {
     final raw = prefs.getString('rincon.v1');
     if (raw == null && !prefs.containsKey(muralKey)) return;
     var recovered = false;
@@ -465,6 +473,7 @@ class GameStore extends ChangeNotifier {
       footballBestStreak = (j['footballBestStreak'] as int?) ?? 0;
       _footballClaims = ((j['footballClaims'] as Map<String, dynamic>?) ?? {})
           .map((k, v) => MapEntry(k, (v as num).toInt()));
+      _trimReceipts();
       dailyPacksOpened =
           ((j['dailyPacksOpened'] as num?)?.toInt() ??
                   (lastDiscountPackDay == null ? 0 : 1))
@@ -501,7 +510,7 @@ class GameStore extends ChangeNotifier {
                     (n['y'] as num).toDouble(),
                     cloudId: n['cloudId'] as String?,
                     imageBase64: n['imageKey'] is String
-                        ? prefs.getString(n['imageKey'])
+                        ? this.vault.read(n['imageKey'])
                         : n['imageBase64'] as String?,
                     mediaKind: n['mediaKind'] as String?,
                     mediaPath: n['mediaPath'] as String?,
@@ -510,7 +519,7 @@ class GameStore extends ChangeNotifier {
                   )
                   .._localImageKey = n['imageKey'] as String?
                   .._localImage = n['imageKey'] is String
-                      ? prefs.getString(n['imageKey'])
+                      ? this.vault.read(n['imageKey'])
                       : null,
           )
           .toList();
@@ -586,14 +595,24 @@ class GameStore extends ChangeNotifier {
     if (_recoveryPending == copy) _recoveryPending = null;
   }
 
-  Future<void> connectCloud(String spaceId) async {
+  Future<void> _connecting = Future.value();
+
+  /// One connection at a time: two overlapping calls would leave two listeners
+  /// and give every note a second id.
+  Future<void> connectCloud(String spaceId) {
+    final next = _connecting.catchError((_) {}).then((_) => _connect(spaceId));
+    _connecting = next;
+    return next;
+  }
+
+  Future<void> _connect(String spaceId) async {
     if (_cloudSpaceId == spaceId) return;
     await _noteIdle?.future;
     await cloud.start();
     await _notesSubscription?.cancel();
     final oldSpace = prefs.getString('firebase.noteSpace');
     if (oldSpace != null && oldSpace != spaceId) {
-      await prefs.setString(
+      await vault.write(
         'firebase.notes.recovery.$oldSpace',
         jsonEncode(notes.map((n) => n.toJson()).toList()),
       );
@@ -637,9 +656,8 @@ class GameStore extends ChangeNotifier {
     _notesSubscription = _noteCloud
         .watch(
           spaceId,
-          hasImage: (path) => notes.any(
-            (n) => n.mediaPath == path && n.imageBase64 != null,
-          ),
+          hasImage: (path) =>
+              notes.any((n) => n.mediaPath == path && n.imageBase64 != null),
         )
         .listen(
           (rows) {
@@ -878,7 +896,7 @@ class GameStore extends ChangeNotifier {
   }
 
   void _reloadProgress() {
-    final restored = GameStore(prefs);
+    final restored = GameStore(prefs, vault: vault);
     coins = restored.coins;
     catCare.restore(restored.catCare.toJson(), notify: true);
     best = restored.best;
@@ -913,17 +931,26 @@ class GameStore extends ChangeNotifier {
       ..addAll(restored._gameRewards);
     _sweetClaim = restored._sweetClaim;
     _bomberClaim = restored._bomberClaim;
+    restored.dispose();
     notifyListeners();
   }
 
   Future<void> disconnectCloud() async {
+    // A connection still opening would come back to life after leaving.
+    await _connecting
+        .catchError((_) {})
+        .timeout(const Duration(seconds: 12), onTimeout: () {});
     // Último intento de subir lo pendiente; sin red no bloquea la salida.
-    await cloud
-        .sync()
-        .timeout(const Duration(seconds: 6), onTimeout: () => false);
+    await cloud.sync().timeout(
+      const Duration(seconds: 6),
+      onTimeout: () => false,
+    );
     _noteRetry?.cancel();
     await _notesSubscription?.cancel();
-    await _noteIdle?.future;
+    await _noteIdle?.future.timeout(
+      const Duration(seconds: 6),
+      onTimeout: () {},
+    );
     await cloud.stop();
     _cloudSpaceId = null;
     _noteReadError = null;
@@ -963,6 +990,7 @@ class GameStore extends ChangeNotifier {
     if (amount <= 0 || coins < amount) return false;
     coins -= amount;
     _gameRewards.add(receipt);
+    _trimReceipts();
     await save(mural: false);
     if (saveError == null) return true;
     coins += amount;
@@ -974,11 +1002,52 @@ class GameStore extends ChangeNotifier {
   /// Photos are kept under their own keys. Without this, replaced or removed
   /// ones stayed on the phone forever.
   Future<void> _dropUnusedMedia(Set<String> used) async {
-    if (prefs.containsKey('$muralKey.recovery')) return;
-    for (final key in prefs.getKeys().toList()) {
-      if (key.startsWith('bloc.media.') && !used.contains(key)) {
-        await prefs.remove(key);
+    // A damaged mural and the accounts archived on this device still need
+    // their photos. Reading the keys as text also works on broken JSON.
+    final kept = {...used};
+    for (final key in prefs.getKeys()) {
+      if (key != '$muralKey.recovery' && !key.startsWith('firebase.account.')) {
+        continue;
       }
+      final text = prefs.get(key);
+      if (text is String) {
+        kept.addAll(_mediaKeys.allMatches(text).map((m) => m[0]!));
+      }
+    }
+    for (final key in vault.keys.toList()) {
+      if (key.startsWith('bloc.media.') && !kept.contains(key)) {
+        await vault.remove(key);
+      }
+    }
+  }
+
+  static final _mediaKeys = RegExp(r'bloc\.media\.[a-z0-9-]+');
+
+  Future<void> _writeMural(Map<String, String> media, String manifest) async {
+    for (final file in media.entries) {
+      if (vault.read(file.key) == null) await vault.write(file.key, file.value);
+    }
+    if (prefs.getString(muralKey) != manifest &&
+        !await prefs.setString(muralKey, manifest)) {
+      throw StateError('mural');
+    }
+  }
+
+  /// Receipts only matter while something can still ask for them: the current
+  /// Wordlady round, a casino purchase left half way. Older ones made the
+  /// synced save grow forever.
+  void _trimReceipts() {
+    void keepLast(Set<String> from, String prefix, int keep) {
+      final found = from.where((id) => id.startsWith(prefix)).toList();
+      from.removeAll(found.take(max(0, found.length - keep)));
+    }
+
+    // At most five hints per round, so this covers the last two.
+    keepLast(_gameRewards, 'wordle.hint:', 10);
+    keepLast(_gameRewards, 'chips:', 5);
+    keepLast(_wordleRewards, '', 5);
+    while (_footballClaims.length > 3) {
+      _footballClaims.remove(_footballClaims.keys.first);
     }
   }
 
@@ -1001,71 +1070,83 @@ class GameStore extends ChangeNotifier {
             'fields': _noteFields.map((k, v) => MapEntry(k, v.toList())),
           })
         : null;
-    final snapshot = !writeProgress ? null : jsonEncode({
-      'coins': coins,
-      'mzCoinsClaimed': _mzCoinsClaimed,
-      'catCare': catCare.toJson(),
-      'wordleRewards': _wordleRewards.toList(),
-      'gameRewards': _gameRewards.toList(),
-      'sweetClaim': {
-        'id': _sweetClaim.id,
-        'blasts': _sweetClaim.blasts,
-        'won': _sweetClaim.won,
-      },
-      'bomberClaim': {
-        'id': _bomberClaim.id,
-        'coins': _bomberClaim.coins,
-        'won': _bomberClaim.won,
-        'wins': _bomberClaim.wins,
-      },
-      'best': best,
-      'lastOpenedCardId': ?lastOpenedCardId,
-      'packsSinceLegendary': packsSinceLegendary,
-      'lastDiscountPackDay': lastDiscountPackDay,
-      'dailyPacksOpened': dailyPacksOpened,
-      'footballGoals': footballGoals,
-      'footballBestStreak': footballBestStreak,
-      'footballClaims': _footballClaims,
-      'cardVariants': cardVariants,
-      'tradeReceipts': _tradeReceipts,
-      'cards': cards.map((k, v) => MapEntry('$k', v)),
-      'rarities': rarities.map((k, v) => MapEntry('$k', v.index)),
-      'cardOpeners': cardOpeners.map((k, v) => MapEntry('$k', v)),
-      'cardCollections': cardCollections.map((k, v) => MapEntry('$k', v)),
-      'game': game.toJson(),
-    });
+    final snapshot = !writeProgress
+        ? null
+        : jsonEncode({
+            'coins': coins,
+            'mzCoinsClaimed': _mzCoinsClaimed,
+            'catCare': catCare.toJson(),
+            'wordleRewards': _wordleRewards.toList(),
+            'gameRewards': _gameRewards.toList(),
+            'sweetClaim': {
+              'id': _sweetClaim.id,
+              'blasts': _sweetClaim.blasts,
+              'won': _sweetClaim.won,
+            },
+            'bomberClaim': {
+              'id': _bomberClaim.id,
+              'coins': _bomberClaim.coins,
+              'won': _bomberClaim.won,
+              'wins': _bomberClaim.wins,
+            },
+            'best': best,
+            'lastOpenedCardId': ?lastOpenedCardId,
+            'packsSinceLegendary': packsSinceLegendary,
+            'lastDiscountPackDay': lastDiscountPackDay,
+            'dailyPacksOpened': dailyPacksOpened,
+            'footballGoals': footballGoals,
+            'footballBestStreak': footballBestStreak,
+            'footballClaims': _footballClaims,
+            'cardVariants': cardVariants,
+            'tradeReceipts': _tradeReceipts,
+            'cards': cards.map((k, v) => MapEntry('$k', v)),
+            'rarities': rarities.map((k, v) => MapEntry('$k', v.index)),
+            'cardOpeners': cardOpeners.map((k, v) => MapEntry('$k', v)),
+            'cardCollections': cardCollections.map((k, v) => MapEntry('$k', v)),
+            'game': game.toJson(),
+          });
     _pending = _pending.then((_) async {
+      final before = (saveError, muralError);
       try {
         await _writeRecoveryCopy();
-        for (final file in media.entries) {
-          if (!prefs.containsKey(file.key) &&
-              !await prefs.setString(file.key, file.value)) {
-            throw StateError('adjunto');
+        if (manifest != null) {
+          try {
+            await _writeMural(media, manifest);
+            muralError = null;
+          } catch (_) {
+            // Old saves hold the notes inside the progress: replacing it now
+            // would lose them.
+            if (_legacyMural) rethrow;
+            await _reloadPrefs();
+            muralError =
+                'No se pudo guardar una nota o foto en este dispositivo. Libera espacio e inténtalo otra vez.';
           }
         }
-        if (manifest != null &&
-            prefs.getString(muralKey) != manifest &&
-            !await prefs.setString(muralKey, manifest)) {
-          throw StateError('mural');
-        }
-        if (snapshot != null &&
-            !await prefs.setString('rincon.v1', snapshot)) {
+        if (snapshot != null && !await prefs.setString('rincon.v1', snapshot)) {
           throw StateError('save');
         }
-        if (manifest != null) await _dropUnusedMedia(media.keys.toSet());
-        if (manifest != null) _legacyMural = false;
-        saveError = null;
+        if (manifest != null && muralError == null) {
+          await _dropUnusedMedia(media.keys.toSet());
+          _legacyMural = false;
+        }
+        // Saving a note says nothing about coins that failed to save before.
+        if (snapshot != null) saveError = null;
       } catch (_) {
-        try {
-          await prefs.reload();
-        } catch (_) {}
+        await _reloadPrefs();
         saveError =
             'No se pudo guardar. Mantén la app abierta e inténtalo otra vez.';
       }
-      notifyListeners();
+      // The change itself was announced below; only a new result matters here.
+      if (before != (saveError, muralError)) notifyListeners();
     });
     notifyListeners();
     return _pending;
+  }
+
+  Future<void> _reloadPrefs() async {
+    try {
+      await prefs.reload();
+    } catch (_) {}
   }
 
   Future<bool> buyWordleHint(String roundId, int position) =>
@@ -1073,6 +1154,7 @@ class GameStore extends ChangeNotifier {
 
   Future<void> rewardWordle(String roundId) async {
     if (!_wordleRewards.add(roundId)) return;
+    _trimReceipts();
     coins += 100;
     await save(mural: false);
   }
@@ -1170,7 +1252,10 @@ class GameStore extends ChangeNotifier {
       final same = _bomberClaim.id == id;
       _bomberClaim = (
         id: id,
-        coins: max(same ? _bomberClaim.coins : 0, int.tryParse(coin ?? '') ?? 0),
+        coins: max(
+          same ? _bomberClaim.coins : 0,
+          int.tryParse(coin ?? '') ?? 0,
+        ),
         won: same && _bomberClaim.won || coin == null,
         wins: _bomberClaim.wins + (coin == null ? 1 : 0),
       );
@@ -1221,6 +1306,7 @@ class GameStore extends ChangeNotifier {
     if (attempt == null || attempt <= (_footballClaims[session] ?? 0)) return;
     // One high-water mark per run, rather than an ever-growing ID per goal.
     _footballClaims[session] = attempt;
+    _trimReceipts();
     coins += reward.clamp(0, footballGoalCoins);
     footballGoals++;
     footballBestStreak = max(footballBestStreak, streak);
@@ -1389,6 +1475,7 @@ class GameStore extends ChangeNotifier {
     _noteRetry?.cancel();
     _notesSubscription?.cancel();
     cloud.dispose();
+    catCare.dispose();
     super.dispose();
   }
 }

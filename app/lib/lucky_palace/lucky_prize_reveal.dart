@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../cat_character.dart';
@@ -14,7 +15,7 @@ Future<bool> showLuckyPrizeReveal(
   LuckyPrize prize,
 ) async {
   GameAudio.instance.play(GameSfx.casinoPayout);
-  HapticFeedback.heavyImpact();
+  unawaited(HapticFeedback.heavyImpact());
   return await showDialog<bool>(
         context: context,
         barrierColor: const Color(0xcc0b0716),

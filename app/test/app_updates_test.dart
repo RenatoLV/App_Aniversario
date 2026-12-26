@@ -18,7 +18,7 @@ void main() {
     'body': 'Cambios',
   };
 
-  test('reads stable APK metadata, optional sha256 and increasing build number', () {
+  test('reads stable APK metadata, sha256 and increasing build number', () {
     final update = AvailableUpdate.parse(
       release('${releasePrefix}v1.1.1/app.apk'),
       {...metadata, 'sha256': validSha.toUpperCase()},
@@ -27,11 +27,28 @@ void main() {
     expect(update.version, '1.1.1');
     expect(update.sha256, validSha);
 
-    final legacy = AvailableUpdate.parse(
-      release('${releasePrefix}v1.1.1/app.apk'),
-      metadata,
+    // Without its hash nobody can tell a complete file from a damaged one.
+    expect(
+      () => AvailableUpdate.parse(
+        release('${releasePrefix}v1.1.1/app.apk'),
+        metadata,
+      ),
+      throwsFormatException,
     );
-    expect(legacy.sha256, isNull);
+  });
+
+  test('download addresses cannot leave this repository', () {
+    expect(isReleaseUrl('${releasePrefix}v1.14.0-build1044/a-1.apk', '.apk'), isTrue);
+    for (final path in [
+      '../../../../otro/repo/releases/download/v1/app.apk',
+      'v1/../../x/app.apk',
+      '%2e%2e/%2e%2e/app.apk',
+      'v1/app.apk?x=.apk',
+      'v1/app.exe#.apk',
+      '.apk',
+    ]) {
+      expect(isReleaseUrl('$releasePrefix$path', '.apk'), isFalse, reason: path);
+    }
   });
 
   test('rejects external download, prerelease and invalid sha256', () {
@@ -89,7 +106,6 @@ void main() {
       expect(patchFor(2), goodUrl);
       expect(patchFor(1), isNull);
       expect(patchFor(2, url: 'https://example.com/a.patch'), isNull);
-      expect(patchFor(2, meta: {'sha256': ''}), isNull);
       expect(patchFor(2, meta: {'patches': 'dañado'}), isNull);
     });
 

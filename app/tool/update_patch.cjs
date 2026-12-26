@@ -15,7 +15,8 @@ const MAX_DATA = 1 << 20;
 /** Datos de cada archivo del ZIP: dónde empiezan, cuánto miden y su CRC. */
 function entries(apk) {
   let end = apk.length - 22;
-  while (end >= 0 && apk.readUInt32LE(end) !== 0x06054b50) end--;
+  // La firma también podría aparecer por azar: el comentario debe llegar justo al final.
+  while (end >= 0 && !(apk.readUInt32LE(end) === 0x06054b50 && end + 22 + apk.readUInt16LE(end + 20) === apk.length)) end--;
   if (end < 0) throw Error('ZIP inválido');
   const count = apk.readUInt16LE(end + 10);
   let at = apk.readUInt32LE(end + 16);

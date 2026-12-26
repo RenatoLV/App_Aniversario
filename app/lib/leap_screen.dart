@@ -12,6 +12,7 @@ import 'leap.dart';
 import 'game_result.dart';
 import 'store.dart';
 import 'game_audio.dart';
+import 'text_cache.dart';
 import 'audio_settings_panel.dart';
 import 'motion_accents.dart';
 
@@ -161,7 +162,27 @@ class _LeapScreenState extends State<LeapScreen>
       duration: const Duration(seconds: 1),
     );
     _physics = createTicker(_tick);
-    _scheduleBlink();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncIdle();
+  }
+
+  /// Breathing, tail and blinks rest while paused or with reduced motion.
+  void _syncIdle() {
+    final still = _paused || MediaQuery.disableAnimationsOf(context);
+    if (still) {
+      _breath.stop();
+      _tail.stop();
+      _blinkTimer?.cancel();
+      _blinkTimer = null;
+      return;
+    }
+    if (!_breath.isAnimating) _breath.repeat();
+    if (!_tail.isAnimating) _tail.repeat(reverse: true);
+    if (_blinkTimer == null) _scheduleBlink();
   }
 
   void _scheduleBlink() {
@@ -172,7 +193,7 @@ class _LeapScreenState extends State<LeapScreen>
         await _blink.forward(from: 0);
         if (!mounted) return;
         await _blink.reverse();
-        if (mounted) _scheduleBlink();
+        if (mounted && _blinkTimer != null) _scheduleBlink();
       },
     );
   }
@@ -274,6 +295,7 @@ class _LeapScreenState extends State<LeapScreen>
       _lastHudClock = 0;
       _started = true;
       _paused = false;
+      _syncIdle();
       _lastZone = LeapWorldZone.underground;
       _zoneMessageUntil = 2.8;
       _fall.reset();
@@ -291,6 +313,7 @@ class _LeapScreenState extends State<LeapScreen>
   void _pause(bool pause) {
     if (!_started || _game.over) return;
     setState(() => _paused = pause);
+    _syncIdle();
     GameAudio.instance.pauseGame(pause);
     _touches.clear();
     _dragOrigins.clear();
@@ -306,7 +329,31 @@ class _LeapScreenState extends State<LeapScreen>
     }
   }
 
+  bool _buyingTrail = false;
+
+  /// Null while another purchase runs. The receipt makes a retry free: if the
+  /// coins were taken but the trail was not saved, it is not charged again.
+  Future<bool?> _buyTrail(String id, int price) async {
+    if (_buyingTrail) return null;
+    _buyingTrail = true;
+    try {
+      final store = widget.store;
+      if (price > 0 && !await store.debitOnce('trail:$id', price)) return false;
+      final owned = {..._ownedTrails, id}.toList();
+      if (!await store.prefs.setStringList('leap.trails', owned)) return false;
+      _ownedTrails.add(id);
+      await store.prefs.setString('leap.trail', id);
+      if (mounted) setState(() => _trail = id);
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      _buyingTrail = false;
+    }
+  }
+
   Future<void> _openTrailShop() async {
+    String? shopError;
     const trails = [
       (
         'none',
@@ -375,62 +422,78 @@ class _LeapScreenState extends State<LeapScreen>
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
-          children: [
-            const Text(
-              'Tienda de estelas',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
-            ),
-            const Text('Equipa una estela para verla detrás de Maru o Lady.'),
-            const SizedBox(height: 10),
-            for (final trail in trails)
-              ListTile(
-                leading: Icon(trail.$5, color: const Color(0xff7045c7)),
-                title: Text(trail.$2),
-                subtitle: Text(trail.$3),
-                trailing: _trail == trail.$1
-                    ? const Chip(label: Text('EQUIPADA'))
-                    : _ownedTrails.contains(trail.$1)
-                    ? OutlinedButton(
-                        onPressed: () async {
-                          await widget.store.prefs.setString(
-                            'leap.trail',
-                            trail.$1,
-                          );
-                          if (mounted) setState(() => _trail = trail.$1);
-                          if (context.mounted) Navigator.pop(context);
-                        },
-                        child: const Text('Equipar'),
-                      )
-                    : FilledButton(
-                        onPressed: widget.store.coins < trail.$4
-                            ? null
-                            : () async {
-                                if (trail.$4 > 0) {
-                                  widget.store.coins -= trail.$4;
-                                }
-                                _ownedTrails.add(trail.$1);
-                                await widget.store.prefs.setStringList(
-                                  'leap.trails',
-                                  _ownedTrails.toList(),
-                                );
-                                await widget.store.prefs.setString(
-                                  'leap.trail',
-                                  trail.$1,
-                                );
-                                await widget.store.save();
-                                if (mounted) setState(() => _trail = trail.$1);
-                                if (context.mounted) Navigator.pop(context);
-                              },
-                        child: Text(
-                          trail.$4 == 0 ? 'Equipar' : '${trail.$4} 🪙',
-                        ),
-                      ),
+      builder: (context) => StatefulBuilder(
+        builder: (context, setSheet) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
+            children: [
+              const Text(
+                'Tienda de estelas',
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
               ),
-          ],
+              const Text('Equipa una estela para verla detrás de Maru o Lady.'),
+              if (shopError case final String error)
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    error,
+                    style: const TextStyle(
+                      color: Color(0xffb3261e),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 10),
+              for (final trail in trails)
+                ListTile(
+                  leading: Icon(trail.$5, color: const Color(0xff7045c7)),
+                  title: Text(trail.$2),
+                  subtitle: Text(trail.$3),
+                  trailing: _trail == trail.$1
+                      ? const Chip(label: Text('EQUIPADA'))
+                      : _ownedTrails.contains(trail.$1)
+                      ? OutlinedButton(
+                          onPressed: () async {
+                            await widget.store.prefs.setString(
+                              'leap.trail',
+                              trail.$1,
+                            );
+                            if (mounted) setState(() => _trail = trail.$1);
+                            if (context.mounted) Navigator.pop(context);
+                          },
+                          child: const Text('Equipar'),
+                        )
+                      : FilledButton(
+                          // Already paid but not stored: the retry is free.
+                          onPressed:
+                              widget.store.coins < trail.$4 &&
+                                  !widget.store.hasDebit('trail:${trail.$1}')
+                              ? null
+                              : () async {
+                                  final bought = await _buyTrail(
+                                    trail.$1,
+                                    trail.$4,
+                                  );
+                                  if (bought == null || !context.mounted) {
+                                    return;
+                                  }
+                                  if (bought) {
+                                    Navigator.pop(context);
+                                  } else {
+                                    setSheet(
+                                      () => shopError =
+                                          'No se guardó la compra. Toca el precio para reintentar: no se cobrará dos veces.',
+                                    );
+                                  }
+                                },
+                          child: Text(
+                            trail.$4 == 0 ? 'Equipar' : '${trail.$4} 🪙',
+                          ),
+                        ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -845,7 +908,9 @@ class _LeapScreenState extends State<LeapScreen>
                               width: 64,
                               height: 42,
                               child: MotionAccent(
-                                progress: _bounce.isAnimating ? _bounce.value : 1,
+                                progress: _bounce.isAnimating
+                                    ? _bounce.value
+                                    : 1,
                                 motif: _springLanding
                                     ? MotionMotif.ring
                                     : MotionMotif.leaf,
@@ -933,27 +998,35 @@ class _LeapScreenState extends State<LeapScreen>
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        Text(
-                                          'Puntos: ${_game.points}',
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w900,
-                                            fontSize: 21,
-                                            color: Colors.white,
-                                            shadows: [
-                                              Shadow(
-                                                color: Color(0xff184e75),
-                                                blurRadius: 3,
-                                                offset: Offset(0, 2),
-                                              ),
-                                            ],
+                                        // One line each: wrapping would cover
+                                        // the sky and the zone banner.
+                                        FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Text(
+                                            'Puntos: ${_game.points}',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w900,
+                                              fontSize: 21,
+                                              color: Colors.white,
+                                              shadows: [
+                                                Shadow(
+                                                  color: Color(0xff184e75),
+                                                  blurRadius: 3,
+                                                  offset: Offset(0, 2),
+                                                ),
+                                              ],
+                                            ),
                                           ),
                                         ),
-                                        Text(
-                                          '${_game.coins == 1 ? '1 moneda' : '${_game.coins} monedas'} · récord $_best',
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            color: Colors.white,
-                                            fontWeight: FontWeight.w700,
+                                        FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Text(
+                                            '${_game.coins == 1 ? '1 moneda' : '${_game.coins} monedas'} · récord $_best',
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.w700,
+                                            ),
                                           ),
                                         ),
                                       ],
@@ -995,7 +1068,10 @@ class _LeapScreenState extends State<LeapScreen>
                             ),
                           ),
                           Positioned(
-                            top: 84,
+                            top: math.max(
+                              84,
+                              26 + MediaQuery.textScalerOf(context).scale(48),
+                            ),
                             left: 34,
                             right: 34,
                             child: IgnorePointer(
@@ -1004,7 +1080,10 @@ class _LeapScreenState extends State<LeapScreen>
                                     _running && _game.clock < _zoneMessageUntil
                                     ? 1
                                     : 0,
-                                duration: const Duration(milliseconds: 350),
+                                duration:
+                                    MediaQuery.disableAnimationsOf(context)
+                                    ? Duration.zero
+                                    : const Duration(milliseconds: 350),
                                 child: DecoratedBox(
                                   decoration: BoxDecoration(
                                     color: const Color(
@@ -1231,10 +1310,9 @@ class _LeapScreenState extends State<LeapScreen>
                                                 ),
                                                 const SizedBox(height: 16),
                                                 if (!_started) ...[
-                                                  Row(
-                                                    mainAxisAlignment:
-                                                        MainAxisAlignment
-                                                            .spaceEvenly,
+                                                  Wrap(
+                                                    alignment: WrapAlignment
+                                                        .spaceEvenly,
                                                     children: [
                                                       for (final cat
                                                           in CatKind.values)
@@ -1685,8 +1763,10 @@ class LeapWorldPainter extends CustomPainter {
         final scroll = game.camera * (near ? .38 : .18);
         final fall = game.clock * (near ? 54 : 30);
         final y = ((i * 83.3 + fall + scroll) % (height + 24)) - 12;
-        final alpha =
-            ((1 - space * .55) * (near ? .72 : .42)).clamp(0.14, 0.78);
+        final alpha = ((1 - space * .55) * (near ? .72 : .42)).clamp(
+          0.14,
+          0.78,
+        );
         canvas.drawCircle(
           Offset(x, y),
           near ? 2.4 : 1.35,
@@ -2182,13 +2262,13 @@ class LeapWorldPainter extends CustomPainter {
         );
       }
       if (platform.motion > 0 && platform.kind != LeapPlatformKind.airplane) {
-        final tp = TextPainter(
-          text: const TextSpan(
+        final tp = textCache.get(
+          'leap-moving',
+          () => const TextSpan(
             text: '↔',
             style: TextStyle(fontSize: 12, color: Colors.white),
           ),
-          textDirection: TextDirection.ltr,
-        )..layout();
+        );
         tp.paint(canvas, Offset(platform.x - 6, y + 14));
       }
     }
@@ -2294,8 +2374,9 @@ class LeapWorldPainter extends CustomPainter {
               ..strokeCap = StrokeCap.round,
           );
           if (pickup.value > 1) {
-            final label = TextPainter(
-              text: TextSpan(
+            final label = textCache.get(
+              ('leap-coin', pickup.value, silver),
+              () => TextSpan(
                 text: '${pickup.value}',
                 style: TextStyle(
                   color: silver
@@ -2309,8 +2390,7 @@ class LeapWorldPainter extends CustomPainter {
                   ],
                 ),
               ),
-              textDirection: TextDirection.ltr,
-            )..layout();
+            );
             label.paint(canvas, Offset(-label.width / 2, -label.height / 2));
           } else {
             canvas.drawOval(
@@ -2344,7 +2424,9 @@ class LeapWorldPainter extends CustomPainter {
       if (at.dy < -40 || at.dy > height + 40) continue;
       final fade = (1.0 - p * p).clamp(0.0, 1.0);
       final silver = burst.value == 5;
-      final primary = silver ? const Color(0xff9ee8ff) : const Color(0xffffdf6e);
+      final primary = silver
+          ? const Color(0xff9ee8ff)
+          : const Color(0xffffdf6e);
 
       canvas.save();
       canvas.translate(at.dx, at.dy);
@@ -2423,7 +2505,8 @@ class LeapWorldPainter extends CustomPainter {
                 const Rect.fromLTWH(-3.5, -1.6, 7, 3.2),
                 const Radius.circular(1.2),
               ),
-              Paint()..color = confetti[i % confetti.length].withValues(alpha: fade),
+              Paint()
+                ..color = confetti[i % confetti.length].withValues(alpha: fade),
             );
             canvas.restore();
           }
@@ -2469,6 +2552,7 @@ class LeapWorldPainter extends CustomPainter {
         canvas,
         Offset(-gain.width / 2, -16 - p * 28 - gain.height / 2),
       );
+      gain.dispose(); // Fades on every frame, so it is not worth caching.
       canvas.restore();
     }
   }
@@ -2544,7 +2628,8 @@ class LeapWorldPainter extends CustomPainter {
           ..lineTo(360, base + 14)
           ..lineTo(0, base + 14)
           ..close(),
-        Paint()..color = const Color(0xfff4fbff).withValues(alpha: meadow * .85),
+        Paint()
+          ..color = const Color(0xfff4fbff).withValues(alpha: meadow * .85),
       );
       for (var i = 0; i < 5; i++) {
         final x = 18.0 + i * 82;
@@ -2568,7 +2653,8 @@ class LeapWorldPainter extends CustomPainter {
             ..lineTo(x - 4, tipY + 11)
             ..lineTo(x + 9, tipY + 11)
             ..close(),
-          Paint()..color = const Color(0xfff4fbff).withValues(alpha: meadow * .92),
+          Paint()
+            ..color = const Color(0xfff4fbff).withValues(alpha: meadow * .92),
         );
         canvas.drawCircle(
           Offset(x + 2.5, tipY - 2),
@@ -2610,12 +2696,16 @@ class LeapWorldPainter extends CustomPainter {
             ..quadraticBezierTo(x + 29, base - h - 13, x - 4, base - h)
             ..close(),
           Paint()
-            ..color = const Color(0xfff5fbff).withValues(alpha: neighborhood * .88),
+            ..color = const Color(
+              0xfff5fbff,
+            ).withValues(alpha: neighborhood * .88),
         );
         canvas.drawRect(
           Rect.fromLTWH(x + 11, base - h + 10, 10, 10),
           Paint()
-            ..color = const Color(0xffffdf85).withValues(alpha: neighborhood * .9),
+            ..color = const Color(
+              0xffffdf85,
+            ).withValues(alpha: neighborhood * .9),
         );
         canvas.drawRect(
           Rect.fromLTWH(x + 23, base - 23, 13, 23),
@@ -2732,13 +2822,18 @@ class LeapWorldPainter extends CustomPainter {
         : ((altitude - zoneStart) / 700).clamp(0.0, 1.0);
     final blendOut = ((zoneEnd - altitude) / 700).clamp(0.0, 1.0);
     final alpha = math.min(blendIn, blendOut);
-    canvas.saveLayer(
-      Rect.fromLTWH(0, 0, 360, height),
-      Paint()
-        ..color = Colors.white.withValues(
-          alpha: alpha * alpha * (3 - 2 * alpha),
-        ),
-    );
+    // The layer is only for the fade between two worlds.
+    if (alpha >= 1) {
+      canvas.save();
+    } else {
+      canvas.saveLayer(
+        Rect.fromLTWH(0, 0, 360, height),
+        Paint()
+          ..color = Colors.white.withValues(
+            alpha: alpha * alpha * (3 - 2 * alpha),
+          ),
+      );
+    }
     final paint = Paint()..strokeWidth = 1.5;
     for (var i = 0; i < 12; i++) {
       final x = 18.0 + (i * 83.0) % 324;
@@ -2898,8 +2993,9 @@ class LeapWorldPainter extends CustomPainter {
       canvas.drawLine(Offset(gx, gateY - 122), Offset(gx, gateY - 8), gold);
     }
     canvas.drawLine(Offset(180, gateY - 160), Offset(180, gateY), gold);
-    final label = TextPainter(
-      text: const TextSpan(
+    final label = textCache.get(
+      'leap-heaven',
+      () => const TextSpan(
         text: 'CIELO',
         style: TextStyle(
           color: Color(0xffad7818),
@@ -2908,8 +3004,7 @@ class LeapWorldPainter extends CustomPainter {
           letterSpacing: 4,
         ),
       ),
-      textDirection: TextDirection.ltr,
-    )..layout();
+    );
     label.paint(canvas, Offset(180 - label.width / 2, gateY - 222));
     for (var i = 0; i < 5; i++) {
       canvas.drawCircle(Offset(106 + i * 37.0, gateY + 8), 30, cloud);

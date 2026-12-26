@@ -83,6 +83,19 @@ test('fire expires exactly at its boundary and stale motion cannot cause a ghost
  E.advance(s,{a:{x:1.5,y:11.5,at:500}},1200);
  assert.equal(s.players.a.alive,true);
 });
+test('standing still or going silent is no protection from a blast',()=>{
+ const blast={cells:['1_11'],at:1000,until:1650},at11={x:1.5,y:11.5,cell:'1_11'};
+ for(const [m,alive] of [[{vx:0,vy:0,at:200},false],[{vx:2.6,vy:0,at:200},true],[{vx:0,vy:0,at:-600},true]]) {
+  const s=match();s.events.one=blast;E.advance(s,{a:{...at11,...m}},1100);assert.equal(s.players.a.alive,alive,JSON.stringify(m));
+ }
+ // Reports paused for the whole flame: same tile before and after.
+ const paused=match();paused.events.one=blast;
+ E.contact(paused,'a',{...at11,vx:1,vy:0,at:1700},1750,true,{...at11,at:950});
+ assert.equal(paused.players.a.alive,false);
+ const moved=match();moved.events.one=blast;
+ E.contact(moved,'a',{x:1.5,y:9.5,cell:'1_9',vx:0,vy:-1,at:1700},1750,true,{...at11,at:950});
+ assert.equal(moved.players.a.alive,true);
+});
 test('late chain reaction shares the initiating bomb scheduled time',()=>{
  const s=match();s.board.walls={};s.board.crates={};
  s.bombs={one:{x:3,y:3,range:2,owner:'a',explodeAt:1000},two:{x:4,y:3,range:2,owner:'b',explodeAt:3000}};
@@ -108,4 +121,31 @@ test('settlement checks both latest motions and rejects late or expired flame co
  E.contact(winner,'a',{...safe.a,at:1400},2000);
  E.contact(winner,'b',{...safe.b,at:1650},2200);
  E.advance(winner,{},2650);assert.equal(winner.result.winner,'b');
+});
+test('a bomb that explodes late still counts who reported inside its flame',()=>{
+ const inFlame={x:1.5,y:11.5,cell:'1_11',vx:.01,vy:0};
+ // The server woke up 1.2 s late: the flame is over, but this report was in it.
+ const s=match();s.bombs.one={owner:'b',x:1,y:11,range:2,createdAt:-1800,explodeAt:1000};
+ E.advance(s,{a:{...inFlame,at:1300}},2200);assert.equal(s.players.a.alive,false);
+ // A report from before the blast proves nothing: the cat may have left.
+ const left=match();left.bombs.one={owner:'b',x:1,y:11,range:2,createdAt:-1800,explodeAt:1000};
+ E.advance(left,{a:{...inFlame,at:900}},2200);assert.equal(left.players.a.alive,true);
+ // The next report from the same tile does, even if the previous was in the flame.
+ const next=match();next.events={one:{cells:['1_11'],at:1000,until:1650,owner:'b'}};
+ E.contact(next,'a',{...inFlame,at:2100},2200,true,{...inFlame,at:1300});assert.equal(next.players.a.alive,false);
+ // Pretending to walk while standing still is no way out either.
+ const fake=match();fake.events={one:{cells:['1_11'],at:1000,until:1650,owner:'b'}};
+ E.contact(fake,'a',{...inFlame,at:1700},1750,true,{...inFlame,at:950});assert.equal(fake.players.a.alive,false);
+});
+test('only a step on a burning tile needs the whole match',()=>{
+ const {touches}=require('../bomber_server.cjs').internals,flames=[{cells:['1_11'],at:1000,until:1650}];
+ assert.equal(touches(flames,{cell:'1_11',at:1200}),true);
+ assert.equal(touches(flames,{cell:'5_5',at:1200}),false);
+ assert.equal(touches(flames,{cell:'1_11',at:1700},{cell:'1_11',at:900}),true);
+ assert.equal(touches(flames,{cell:'1_11',at:2600},{cell:'1_11',at:1700}),false);
+});
+test('a match only carries the four clothing slots',()=>{
+ const {clothes}=require('../bomber_server.cjs').internals;
+ assert.deepEqual(clothes({head:'explorer',neck:null,eyes:'x'.repeat(5000),body:{a:1},extra:'y'}),{head:'explorer'});
+ assert.deepEqual(clothes(null),{});
 });

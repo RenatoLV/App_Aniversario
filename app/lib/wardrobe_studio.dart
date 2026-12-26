@@ -141,7 +141,8 @@ class WardrobeStudio extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _FittingRoomPanel(
- decor: _care.decor(HouseRoom.wardrobe), overlay: overlay,
+            decor: _care.decor(HouseRoom.wardrobe),
+            overlay: overlay,
             stageKey: stageKey,
             cat: cat,
             catName: _catName,
@@ -203,11 +204,7 @@ class WardrobeStudio extends StatelessWidget {
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [
-              Color(0xfffaf3eb),
-              Color(0xfff7eef5),
-              Color(0xfff4eef8),
-            ],
+            colors: [Color(0xfffaf3eb), Color(0xfff7eef5), Color(0xfff4eef8)],
           ),
         ),
         child: Stack(
@@ -228,11 +225,7 @@ class WardrobeStudio extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            Color(0xfffaf3eb),
-            Color(0xfff7eef5),
-            Color(0xfff4eef8),
-          ],
+          colors: [Color(0xfffaf3eb), Color(0xfff7eef5), Color(0xfff4eef8)],
         ),
       ),
       child: Stack(
@@ -269,7 +262,8 @@ class WardrobeStudio extends StatelessWidget {
                                   children: [
                                     Expanded(
                                       child: _FittingRoomPanel(
- decor: _care.decor(HouseRoom.wardrobe), overlay: overlay,
+                                        decor: _care.decor(HouseRoom.wardrobe),
+                                        overlay: overlay,
                                         stageKey: stageKey,
                                         cat: cat,
                                         catName: _catName,
@@ -297,9 +291,9 @@ class WardrobeStudio extends StatelessWidget {
                                           _isPreviewing(selectedItem!),
                                       isEquipped:
                                           selectedItem != null &&
-                                          _care.outfit(cat).at(
-                                                selectedItem!.slot,
-                                              ) ==
+                                          _care
+                                                  .outfit(cat)
+                                                  .at(selectedItem!.slot) ==
                                               selectedItem!.id,
                                       statusMessage: statusMessage,
                                       reduced: reduced,
@@ -681,10 +675,7 @@ class _FittingRoomPanel extends StatelessWidget {
                 ),
               ],
             ),
-            if (compact)
-              const SizedBox(height: 8)
-            else
-              const Spacer(flex: 1),
+            if (compact) const SizedBox(height: 8) else const Spacer(flex: 1),
             LayoutBuilder(
               builder: (context, bounds) {
                 final catSize = compact
@@ -743,8 +734,10 @@ class _FittingRoomPanel extends StatelessWidget {
                                 GestureDetector(
                                   key: const ValueKey('care-pelaje'),
                                   onHorizontalDragUpdate: (d) => onTurnChanged(
-                                    (turn + d.delta.dx / (catSize * .52))
-                                        .clamp(-1.0, 1.0),
+                                    (turn + d.delta.dx / (catSize * .52)).clamp(
+                                      -1.0,
+                                      1.0,
+                                    ),
                                   ),
                                   child: Stack(
                                     alignment: Alignment.center,
@@ -752,9 +745,7 @@ class _FittingRoomPanel extends StatelessWidget {
                                       AnimatedSwitcher(
                                         duration: reduced
                                             ? Duration.zero
-                                            : const Duration(
-                                                milliseconds: 260,
-                                              ),
+                                            : const Duration(milliseconds: 260),
                                         transitionBuilder: (child, anim) =>
                                             FadeTransition(
                                               opacity: anim,
@@ -853,14 +844,8 @@ class _FittingRoomPanel extends StatelessWidget {
                 );
               },
             ),
-            if (compact)
-              const SizedBox(height: 8)
-            else
-              const Spacer(flex: 1),
-            _OrientationControlBar(
-              turn: turn,
-              onChanged: onTurnChanged,
-            ),
+            if (compact) const SizedBox(height: 8) else const Spacer(flex: 1),
+            _OrientationControlBar(turn: turn, onChanged: onTurnChanged),
           ],
         ),
       );
@@ -893,12 +878,14 @@ class _CatSwitcherPill extends StatelessWidget {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         for (final kind in CatKind.values)
-          InkWell(
+          _Choice(
             key: ValueKey('wardrobe-cat-${kind.name}'),
-            borderRadius: BorderRadius.circular(20),
+            radius: 20,
+            selected: cat == kind,
             onTap: () => onSelectCat(kind),
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
+              duration: _calm(context, 200),
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
                 color: cat == kind
@@ -911,14 +898,18 @@ class _CatSwitcherPill extends StatelessWidget {
                       : Colors.transparent,
                 ),
               ),
-              child: Text(
-                kind == CatKind.lady ? 'Lady' : 'Maru',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: cat == kind ? FontWeight.w900 : FontWeight.w700,
-                  color: cat == kind
-                      ? const Color(0xff195a4f)
-                      : const Color(0xff6b5d7b),
+              child: Align(
+                widthFactor: 1,
+                heightFactor: 1,
+                child: Text(
+                  kind == CatKind.lady ? 'Lady' : 'Maru',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: cat == kind ? FontWeight.w900 : FontWeight.w700,
+                    color: cat == kind
+                        ? const Color(0xff195a4f)
+                        : const Color(0xff6b5d7b),
+                  ),
                 ),
               ),
             ),
@@ -942,6 +933,39 @@ class _CatSwitcherPill extends StatelessWidget {
           ),
         ),
       ],
+    ),
+  );
+}
+
+Duration _calm(BuildContext context, int milliseconds) =>
+    MediaQuery.disableAnimationsOf(context)
+    ? Duration.zero
+    : Duration(milliseconds: milliseconds);
+
+/// One option of a group: says which one is chosen, not only by its color.
+class _Choice extends StatelessWidget {
+  const _Choice({
+    super.key,
+    required this.selected,
+    required this.radius,
+    required this.onTap,
+    required this.child,
+  });
+  final bool selected;
+  final double radius;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    child: Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(radius),
+        onTap: onTap,
+        child: child,
+      ),
     ),
   );
 }
@@ -977,7 +1001,7 @@ class _FittingStatusBadge extends StatelessWidget {
             Icons.check_circle_outline_rounded,
           );
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 220),
+      duration: _calm(context, 220),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
         color: bg,
@@ -1056,13 +1080,14 @@ class _OrientationControlBar extends StatelessWidget {
       required IconData icon,
       required double target,
       required bool selected,
-    }) => InkWell(
+    }) => _Choice(
       key: key,
-      borderRadius: BorderRadius.circular(18),
+      radius: 18,
+      selected: selected,
       onTap: () => onChanged(target),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        constraints: const BoxConstraints(minHeight: 40),
+        duration: _calm(context, 180),
+        constraints: const BoxConstraints(minHeight: 48),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
           color: selected ? const Color(0xffdcf5ef) : Colors.transparent,
@@ -1463,9 +1488,7 @@ class _SelectedItemCard extends StatelessWidget {
               if (isPreviewing)
                 TextButton.icon(
                   key: const ValueKey('wardrobe-clear-try'),
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size(0, 40),
-                  ),
+                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
                   onPressed: onClearTrial,
                   icon: const Icon(Icons.close_rounded, size: 16),
                   label: const Text('Quitar prueba'),
@@ -1476,7 +1499,7 @@ class _SelectedItemCard extends StatelessWidget {
                   style: FilledButton.styleFrom(
                     backgroundColor: const Color(0xff3ca694),
                     foregroundColor: Colors.white,
-                    minimumSize: const Size(0, 44),
+                    minimumSize: const Size(48, 48),
                   ),
                   onPressed: affordable ? () => onBuyItem(garment) : null,
                   child: const Text('Comprar'),
@@ -1571,15 +1594,16 @@ class _ClosetInventoryPanel extends StatelessWidget {
               runSpacing: 6,
               children: [
                 for (final tab in WardrobeCategory.values)
-                  InkWell(
+                  _Choice(
                     key: ValueKey('wardrobe-tab-${tab.name}'),
-                    borderRadius: BorderRadius.circular(16),
+                    radius: 16,
+                    selected: category == tab,
                     onTap: () => onCategoryChanged(tab),
                     child: AnimatedContainer(
                       duration: reduced
                           ? Duration.zero
                           : const Duration(milliseconds: 180),
-                      constraints: const BoxConstraints(minHeight: 44),
+                      constraints: const BoxConstraints(minHeight: 48),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,
                         vertical: 8,
@@ -1655,18 +1679,20 @@ class _ClosetInventoryPanel extends StatelessWidget {
                     FilterChip(
                       selected: onlyOwned,
                       label: const Text('Solo tuyas'),
-                      visualDensity: VisualDensity.compact,
                       selectedColor: const Color(0xffdcf6ef),
                       onSelected: onOnlyOwnedChanged,
                     ),
                     TextButton.icon(
                       key: const ValueKey('care-undress'),
                       style: TextButton.styleFrom(
-                        minimumSize: const Size(0, 40),
+                        minimumSize: const Size(48, 48),
                         padding: const EdgeInsets.symmetric(horizontal: 8),
                       ),
                       onPressed: onUndress,
-                      icon: const Icon(Icons.cleaning_services_rounded, size: 15),
+                      icon: const Icon(
+                        Icons.cleaning_services_rounded,
+                        size: 15,
+                      ),
                       label: const Text('Quitar todo'),
                     ),
                   ],
@@ -1732,11 +1758,8 @@ class _ClosetInventoryPanel extends StatelessWidget {
       if (shrinkWrap) {
         const gap = 10.0;
         const padH = 26.0; // left 12 + right 14
-        final tileWidth =
-            ((bounds.maxWidth - padH - gap * (cols - 1)) / cols).clamp(
-              80.0,
-              400.0,
-            );
+        final tileWidth = ((bounds.maxWidth - padH - gap * (cols - 1)) / cols)
+            .clamp(80.0, 400.0);
         return TweenAnimationBuilder<double>(
           key: ValueKey('${category.name}-$onlyOwned-$cols-wrap'),
           tween: Tween(begin: reduced ? 1.0 : 0.0, end: 1.0),
@@ -1830,7 +1853,15 @@ class _GarmentTile extends StatelessWidget {
       button: true,
       selected: equipped || previewing,
       label:
-          '${item.name}, ${equipped ? 'equipada' : previewing ? 'probando en vivo' : owned ? 'disponible' : item.casinoExclusive ? 'exclusiva de Lucky Palace' : '${item.price} monedas'}',
+          '${item.name}, ${equipped
+              ? 'equipada'
+              : previewing
+              ? 'probando en vivo'
+              : owned
+              ? 'disponible'
+              : item.casinoExclusive
+              ? 'exclusiva de Lucky Palace'
+              : '${item.price} monedas'}',
       child: Material(
         color: bg,
         borderRadius: BorderRadius.circular(20),

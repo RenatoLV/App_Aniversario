@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -233,7 +234,7 @@ class _SweetScreenState extends State<SweetScreen>
           GameAudio.instance.play(
             frame.phase == SweetPhase.enchant ? GameSfx.reveal : GameSfx.clear,
           );
-          HapticFeedback.lightImpact();
+          unawaited(HapticFeedback.lightImpact());
           signalledClear = true;
         }
       }
@@ -245,7 +246,7 @@ class _SweetScreenState extends State<SweetScreen>
         if (_hasSweetEffect(frame.phase)) _effectVariant++;
       });
       _effects.duration = duration;
-      _effects.forward(from: 0);
+      unawaited(_effects.forward(from: 0));
       await Future<void>.delayed(duration);
     }
     if (!mounted) return;
@@ -267,7 +268,7 @@ class _SweetScreenState extends State<SweetScreen>
             : caption ?? 'Desliza una ficha hacia su vecina para combinar 3.',
       );
     });
-    if (_game.won || _game.lost) _showResult();
+    if (_game.won || _game.lost) unawaited(_showResult());
   }
 
   Future<void> _showResult() async {
@@ -1285,7 +1286,7 @@ class _SweetExits extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_SweetExits old) => old.exits.length != exits.length;
+  bool shouldRepaint(_SweetExits old) => !setEquals(old.exits, exits);
 }
 
 const _sweetNames = [
@@ -1302,7 +1303,20 @@ const _sweetNames = [
 /// Original vector tokens: recognizable by silhouette as well as color.
 class _SweetPainter extends CustomPainter {
   final SweetCell cell;
-  _SweetPainter(this.cell);
+  _SweetPainter(this.cell) {
+    _look;
+  }
+
+  /// The cell changes in place, so compare what it looked like when painted.
+  late final _look = (
+    cell.color,
+    cell.jelly,
+    cell.frosting,
+    cell.special,
+    cell.hole,
+    cell.chocolate,
+    cell.locked,
+  );
   @override
   void paint(Canvas canvas, Size size) {
     if (cell.hole) return;
@@ -1534,7 +1548,7 @@ class _SweetPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _SweetPainter oldDelegate) => true;
+  bool shouldRepaint(_SweetPainter old) => old._look != _look;
 }
 
 void _paintPaw(Canvas canvas, Offset center, double scale, Color color) {

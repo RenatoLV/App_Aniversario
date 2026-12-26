@@ -168,6 +168,8 @@ class BomberNetwork {
           ? ms
           : (latency.value * .8 + ms * .2).round();
     } catch (_) {
+      // Say it again at once: a refused stop would leave the rival seeing a run.
+      lastVelocity = null;
       // Two writes that arrive together can look like a jump, and the next one
       // fixes it. Only a run of refusals means the server disagrees.
       if (++rejected >= 5) await _recover();

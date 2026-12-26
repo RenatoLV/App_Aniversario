@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../cat_character.dart';
+import '../../text_cache.dart';
 import '../lucky_palace_theme.dart';
 
 import '../engine/lucky_symbol.dart';
@@ -35,24 +36,24 @@ abstract final class LuckyDrawing {
     Color? outline,
     double width = 3,
   }) {
-    TextPainter painter(TextStyle style) => TextPainter(
-      text: TextSpan(text: text, style: style),
-      textDirection: TextDirection.ltr,
-      textAlign: TextAlign.center,
-    )..layout();
+    void draw(Object key, TextStyle Function() style) {
+      final p = textCache.get(key, () => TextSpan(text: text, style: style()));
+      p.paint(c, center - Offset(p.width / 2, p.height / 2));
+    }
+
     if (outline != null) {
-      final p = painter(
-        LuckyPalette.text(
+      draw(
+        ('lucky', text, size, outline, width),
+        () => LuckyPalette.text(
           size,
           title: true,
         ).copyWith(foreground: stroke(outline, width), color: null),
       );
-      p.paint(c, center - Offset(p.width / 2, p.height / 2));
-      p.dispose();
     }
-    final p = painter(LuckyPalette.text(size, title: true, color: color));
-    p.paint(c, center - Offset(p.width / 2, p.height / 2));
-    p.dispose();
+    draw(
+      ('lucky', text, size, color),
+      () => LuckyPalette.text(size, title: true, color: color),
+    );
   }
 
   static void star(Canvas c, Offset center, double radius, Color color) {

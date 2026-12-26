@@ -57,12 +57,14 @@ class _CardTradeScreenState extends State<CardTradeScreen> {
   String search = '';
   final _requestLimit = {true: 25, false: 25};
   bool busy = false;
-  Future<void> act(Future<void> Function() task, String success) async {
+
+  /// [task] returns what to announce, or null if the person backed out.
+  Future<void> act(Future<String?> Function() task) async {
     if (busy) return;
     setState(() => busy = true);
     try {
-      await task();
-      if (mounted) {
+      final success = await task();
+      if (mounted && success != null) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text(success)));
@@ -82,7 +84,7 @@ class _CardTradeScreenState extends State<CardTradeScreen> {
 
   Future<void> view(String uid) => act(() async {
     final data = await CardTrades.call({'action': 'view', 'target': uid});
-    if (!mounted) return;
+    if (!mounted) return null;
     final variants = Map<String, dynamic>.from(data['variants'] ?? {})
       ..removeWhere((_, copies) => (copies as int) <= 0);
     final wanted = await showDialog<String>(
@@ -92,9 +94,9 @@ class _CardTradeScreenState extends State<CardTradeScreen> {
         variants: variants,
       ),
     );
-    if (wanted == null || !mounted) return;
+    if (wanted == null || !mounted) return null;
     await widget.store.cloud.flushForTrade();
-    if (!mounted) return;
+    if (!mounted) return null;
     final own = Map<String, dynamic>.from(widget.store.cardVariants)
       ..removeWhere((key, copies) => copies <= 0 || key == wanted);
     if (own.isEmpty) {
@@ -105,14 +107,14 @@ class _CardTradeScreenState extends State<CardTradeScreen> {
       builder: (context) =>
           _PickTradeCard(title: '¿Qué carta ofreces?', variants: own),
     );
-    if (offer == null || !mounted) return;
+    if (offer == null || !mounted) return null;
     final confirmed = await confirm(
       offer,
       wanted,
       'Enviar propuesta',
       'Ofreces una copia de tu carta por una de su colección. La otra persona debe aceptar.',
     );
-    if (!confirmed) return;
+    if (!confirmed) return null;
     final prefs = widget.store.prefs;
     final key = 'trade.proposal.${Backend.uid}.$uid.$offer.$wanted';
     final id = prefs.getString(key) ?? CardTrades.newId();
@@ -127,7 +129,8 @@ class _CardTradeScreenState extends State<CardTradeScreen> {
       'id': id,
     });
     await prefs.remove(key);
-  }, 'Colección revisada');
+    return 'Propuesta enviada';
+  });
 
   Future<bool> confirm(
     String give,
@@ -188,23 +191,35 @@ class _CardTradeScreenState extends State<CardTradeScreen> {
         'Aceptar intercambio',
         'Se intercambia una copia de cada carta, con la variante que ves aquí.',
       )) {
-        return;
+        return null;
       }
       await widget.store.cloud.flushForTrade();
     }
     await CardTrades.call({'action': 'respond', 'id': id, 'choice': choice});
     await widget.store.cloud.flushForTrade();
-  }, choice == 'accept' ? '¡Intercambio completado!' : 'Solicitud actualizada');
+    return choice == 'accept'
+        ? '¡Intercambio completado!'
+        : 'Solicitud actualizada';
+  });
+
+  late final _requests = {
+    for (final incoming in [true, false]) incoming: _watch(incoming),
+  };
+
+  /// Kept outside build: a new query there would read everything again on
+  /// every redraw.
+  Stream<QuerySnapshot<Map<String, dynamic>>> _watch(bool incoming) => Backend
+      .db
+      .collection('card_trades')
+      .where(incoming ? 'toUid' : 'fromUid', isEqualTo: Backend.uid)
+      .orderBy('updatedAt', descending: true)
+      .limit(_requestLimit[incoming]!)
+      .snapshots();
 
   Widget requests(
     bool incoming,
   ) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-    stream: Backend.db
-        .collection('card_trades')
-        .where(incoming ? 'toUid' : 'fromUid', isEqualTo: Backend.uid)
-        .orderBy('updatedAt', descending: true)
-        .limit(_requestLimit[incoming]!)
-        .snapshots(),
+    stream: _requests[incoming],
     builder: (context, snapshot) {
       if (snapshot.hasError) {
         return const Center(
@@ -302,7 +317,10 @@ class _CardTradeScreenState extends State<CardTradeScreen> {
           if (docs.length == _requestLimit[incoming])
             TextButton(
               onPressed: () =>
-                  setState(() => _requestLimit[incoming] = docs.length + 25),
+                  setState(() {
+                    _requestLimit[incoming] = docs.length + 25;
+                    _requests[incoming] = _watch(incoming);
+                  }),
               child: const Text('Ver más propuestas'),
             ),
         ],
@@ -353,8 +371,8 @@ class _CardTradeScreenState extends State<CardTradeScreen> {
                                         await CardTrades.call({
                                           'action': 'publish',
                                         });
+                                        return 'Tu colección está disponible para intercambios';
                                       },
-                                      'Tu colección está disponible para intercambios',
                                     ),
                               icon: const Icon(Icons.style),
                               label: const Text('Compartir mi colección'),
@@ -367,8 +385,8 @@ class _CardTradeScreenState extends State<CardTradeScreen> {
                                         await CardTrades.call({
                                           'action': 'unpublish',
                                         });
+                                        return 'Colección retirada de los intercambios';
                                       },
-                                      'Colección retirada de los intercambios',
                                     ),
                               child: const Text('Dejar de compartir'),
                             ),

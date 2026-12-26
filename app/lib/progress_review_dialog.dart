@@ -363,7 +363,10 @@ class _SaveCard extends StatelessWidget {
               'Candy · nivel ${summary.candyLevel}\n'
               'Zombies · niveles completados ${summary.zombieLevels}\n'
               'Wordlady · victorias ${summary.wordladyWins}\n'
-              'Block Blaster · récord ${summary.blockRecord}',
+              'Block Blaster · récord ${summary.blockRecord}\n'
+              'Miau Invaders · récord ${summary.spaceRecord}\n'
+              'Bomber Miau · victorias ${summary.bomberWins}\n'
+              'Monedas · ${summary.coins}',
               style: const TextStyle(color: ink, height: 1.5),
             ),
           ],

@@ -15,13 +15,17 @@ import java.util.zip.GZIPInputStream
 object UpdatePatch {
     private const val MAGIC = "AVMPATCH1"
     private const val MAX_DATA = 1 shl 20
+    private const val MAX_TOTAL = 1_500_000_000L
 
     /** [onProgress] recibe los bytes escritos y devuelve `false` para cancelar. */
-    fun apply(oldApk: File, patch: InputStream, out: OutputStream, onProgress: (Long, Long) -> Boolean): Boolean {
-        val input = DataInputStream(GZIPInputStream(patch, 64 * 1024))
+    fun apply(oldApk: File, patch: InputStream, out: OutputStream, onProgress: (Long, Long) -> Boolean): Boolean =
+        DataInputStream(GZIPInputStream(patch, 64 * 1024)).use { build(oldApk, it, out, onProgress) }
+
+    private fun build(oldApk: File, input: DataInputStream, out: OutputStream, onProgress: (Long, Long) -> Boolean): Boolean {
         val magic = ByteArray(MAGIC.length).also(input::readFully)
         if (String(magic, Charsets.US_ASCII) != MAGIC) throw IOException("Parche inválido")
         val total = input.readLong()
+        if (total !in 1L..MAX_TOTAL) throw IOException("Parche inválido")
         var written = 0L
         val buffer = ByteArray(256 * 1024)
         RandomAccessFile(oldApk, "r").use { old ->

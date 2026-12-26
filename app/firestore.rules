@@ -16,17 +16,44 @@ service cloud.firestore {
           && request.resource.data.score is int && request.resource.data.score >= 0;
       }
       allow read: if signedIn();
-      allow create: if signedIn() && validScore();
+      allow create: if signedIn() && validScore() && request.resource.data.updated_at == request.time;
       allow update: if signedIn() && resource.data.user_id == request.auth.uid
-        && validScore() && request.resource.data.score >= resource.data.score;
+        && validScore() && request.resource.data.score >= resource.data.score
+        // A new nickname touches the record without beating it.
+        && (request.resource.data.updated_at == request.time
+          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nickname']));
     }
     match /players/{uid} {
-      allow read, write: if signedIn() && request.auth.uid == uid;
-      match /progress/{id} {
-        allow read: if signedIn() && request.auth.uid == uid;
-        allow create: if signedIn() && request.auth.uid == uid && request.resource.data.revision == 1 && request.resource.data.payload is string && request.resource.data.payload.size() < 850000;
-        allow update: if signedIn() && request.auth.uid == uid && request.resource.data.revision == resource.data.revision + 1 && request.resource.data.payload is string && request.resource.data.payload.size() < 850000;
-        match /recovery/{backup} { allow read, create: if signedIn() && request.auth.uid == uid; }
+      function own() { return signedIn() && request.auth.uid == uid; }
+      function validPlayer(changed) {
+        let next = request.resource.data;
+        return changed.hasOnly(['spaceId','nickname','email','createdAt'])
+          && (!('spaceId' in changed) || next.spaceId is string && next.spaceId.matches('[A-Za-z0-9]{20}'))
+          && (!('nickname' in changed) || next.nickname is string && next.nickname.size() <= 200)
+          && (!('email' in changed) || next.email == null || next.email is string && next.email.size() <= 320)
+          && (!('createdAt' in changed) || next.createdAt == request.time);
+      }
+      function validSave() {
+        let next = request.resource.data;
+        return next.keys().hasOnly(['payload','revision','updatedAt'])
+          && next.payload is string && next.payload.size() < 850000
+          && next.updatedAt == request.time;
+      }
+      allow get, delete: if own();
+      allow create: if own() && validPlayer(request.resource.data.keys().toSet());
+      allow update: if own() && validPlayer(request.resource.data.diff(resource.data).affectedKeys());
+      match /progress/current {
+        allow get: if own();
+        allow create: if own() && validSave() && request.resource.data.revision == 1;
+        allow update: if own() && validSave() && request.resource.data.revision == resource.data.revision + 1;
+        match /recovery/{backup} {
+          allow read, delete: if own();
+          allow create: if own()
+            && request.resource.data.keys().hasOnly(['payload','conflictId','createdAt'])
+            && (request.resource.data.payload == null || request.resource.data.payload is string && request.resource.data.payload.size() < 850000)
+            && request.resource.data.conflictId is string && request.resource.data.conflictId.size() <= 200
+            && request.resource.data.createdAt == request.time;
+        }
       }
     }
     match /card_collections/{uid} {
@@ -68,22 +95,37 @@ service cloud.firestore {
     match /spaces/{space} {
       // Knowing the 20-character random room ID is the invitation capability.
       allow get: if signedIn();
-      allow create: if signedIn() && space.size() == 20 && request.resource.data.owner == request.auth.uid;
+      allow create: if signedIn() && space.matches('[A-Za-z0-9]{20}')
+        && request.resource.data.keys().hasOnly(['owner','createdAt']) && request.resource.data.owner == request.auth.uid;
       match /members/{uid} {
+        function validMember() {
+          return request.resource.data.keys().hasOnly(['nickname'])
+            && request.resource.data.nickname is string && request.resource.data.nickname.size() <= 200;
+        }
         allow read: if member(space);
-        allow create: if signedIn() && request.auth.uid == uid && existsAfter(/databases/$(database)/documents/spaces/$(space));
-        allow update: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['nickname']);
+        allow create: if signedIn() && request.auth.uid == uid && existsAfter(/databases/$(database)/documents/spaces/$(space)) && validMember();
+        allow update: if signedIn() && request.auth.uid == uid && validMember();
       }
       match /notes/{id} {
+        // Compared piece by piece: the id comes from the client and would act
+        // as a pattern inside matches().
+        function ownMedia(path) {
+          return path is string && path.split('/').size() == 5
+            && path.split('/')[0] == 'spaces' && path.split('/')[1] == space
+            && path.split('/')[2] == 'notes' && path.split('/')[3] == id
+            && path.split('/')[4] != '';
+        }
         allow read: if member(space);
         allow create, update: if member(space)
           && request.resource.data.keys().hasOnly(['body','x','y','scale','mediaKind','mediaPath','editor','updatedAt','deleted'])
           && request.resource.data.editor == request.auth.uid
+          && request.resource.data.updatedAt == request.time
+          && (request.resource.data.get('mediaKind', null) == null || request.resource.data.mediaKind is string && request.resource.data.mediaKind.size() <= 40)
           && request.resource.data.body is string && request.resource.data.body.size() <= 20000
           && (!('deleted' in request.resource.data) || request.resource.data.deleted is bool)
           && request.resource.data.x is number && request.resource.data.y is number
           && request.resource.data.scale is number && request.resource.data.scale > 0 && request.resource.data.scale <= 5
-          && (request.resource.data.mediaPath == null || request.resource.data.mediaPath.matches('spaces/' + space + '/notes/' + id + '/[^/]+'));
+          && (request.resource.data.mediaPath == null || ownMedia(request.resource.data.mediaPath));
       }
       match /scores/{id} {
         function validScore() {

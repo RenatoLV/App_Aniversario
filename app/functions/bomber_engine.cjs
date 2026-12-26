@@ -1,5 +1,5 @@
 'use strict';
-const config = {columns:11,rows:13,speed:2.6,fuse:2800,fire:650,match:180000,grace:10000,resultGrace:650,tieWindow:250,
+const config = {columns:11,rows:13,speed:2.6,fuse:2800,fire:650,match:180000,grace:10000,resultGrace:650,tieWindow:250,heartbeat:1500,
   maxRange:5,maxBombs:3,maxSpeed:1.5,drop:30};
 const key=(x,y)=>`${x}_${y}`;
 function hash(seed,x,y) { return ((seed ^ Math.imul(x+17,73856093) ^ Math.imul(y+31,19349663)) >>> 0); }
@@ -33,6 +33,7 @@ function drop(seed,x,y,now) {
   return {type,x,y,availableAt:now+200};
 }
 function active(s,now) { return s.status==='playing' && now>=s.startsAt; }
+function still(m) { return m.vx===0 && m.vy===0; }
 function motionOf(m) { return {x:Number(m?.x)||1.5,y:Number(m?.y)||1.5}; }
 function hit(s,motions,cells,now) {
   for(const [uid,p] of Object.entries(s.players)) {
@@ -65,7 +66,7 @@ function advance(s,motions={},now=Date.now()) {
   }
   if(!active(s,now)) return s;
   const due=Object.keys(s.bombs).filter(id=>s.bombs[id].explodeAt<=now).map(id=>({id,at:s.bombs[id].explodeAt}));
-  const processed=new Set();
+  const processed=new Set(),lit=[];
   while(due.length) {
     due.sort((a,b)=>a.at-b.at);
     const {id,at}=due.shift(); if(processed.has(id) || !s.bombs[id]) continue;
@@ -77,11 +78,15 @@ function advance(s,motions={},now=Date.now()) {
       for(const [other,v] of Object.entries(s.bombs)) if(other!==id && key(v.x,v.y)===k) due.push({id:other,at:Math.min(at,v.explodeAt)});
     }
     delete s.bombs[id];
-    s.events[id]={cells,at,until:at+config.fire,owner:b.owner};
+    s.events[id]={cells,at,until:at+config.fire,owner:b.owner};lit.push(s.events[id]);
   }
+  // A late server can find the flame already over: a report made inside it counts.
+  for(const e of lit) for(const [uid,m] of Object.entries(motions))
+    if(m.at>=e.at && m.at<e.until) hit(s,{[uid]:m},new Set(e.cells),m.at);
   const flames=new Set(Object.values(s.events).filter(e=>e.until>now).flatMap(e=>e.cells));
   // Old motion can describe a tile the cat has already left during a network stall.
-  const fresh=Object.fromEntries(Object.entries(motions).filter(([,m])=>!Number.isFinite(m.at)||now-m.at<=250));
+  // A cat standing still only reports once per second, and it is still there.
+  const fresh=Object.fromEntries(Object.entries(motions).filter(([,m])=>!Number.isFinite(m.at)||now-m.at<=(still(m)?config.heartbeat:250)));
   hit(s,fresh,flames,now); finish(s,now);
   for(const [id,e] of Object.entries(s.events)) if(e.until<now-30000) delete s.events[id];
   return s;
@@ -117,12 +122,16 @@ function pickup(s,uid,k,motions,now=Date.now()) {
   }
   delete s.powers[k];return s;
 }
-function contact(s,uid,motion,now=Date.now(),finalize=true) {
+/** [before] is the previous report: a cat seen on the same tile before the end
+ * of a flame and after it was standing in it. */
+function contact(s,uid,motion,now=Date.now(),finalize=true,before=null) {
   if (!['playing','settling'].includes(s.status) || !motion || !s.players[uid]?.alive) return s;
   if(!Number.isFinite(motion.at) || motion.at<s.startsAt || (s.resultPending && motion.at>s.resultPending.cutoffAt)) return s;
   const at=motion.at, flames=new Set(Object.values(s.events||{})
     .filter(e=>at>=e.at && at<e.until).flatMap(e=>e.cells));
   hit(s,{[uid]:motion},flames,at);
+  if(before && before.cell===motion.cell) for(const e of Object.values(s.events||{}))
+    if(before.at<e.until && at>=e.until && e.at>=s.startsAt) hit(s,{[uid]:motion},new Set(e.cells),Math.max(e.at,before.at));
   if(finalize) finish(s,now,at);return s;
 }
 module.exports={config,key,hash,board,player,create,blast,advance,place,pickup,drop,contact};

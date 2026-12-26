@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'backend.dart';
 import 'highscore_outbox.dart';
+import 'local_vault.dart';
 import 'trade_merge.dart';
 
 enum ProgressDecision { keep, restore, upload, conflict }
@@ -24,6 +25,9 @@ class ProgressSummary {
     required this.zombieLevels,
     required this.wordladyWins,
     required this.blockRecord,
+    this.coins = 0,
+    this.bomberWins = 0,
+    this.spaceRecord = 0,
   });
 
   factory ProgressSummary.fromPayload(String payload) {
@@ -51,10 +55,16 @@ class ProgressSummary {
       zombieLevels: positiveEntries(object(save['marusZombies.v1'])['stars']),
       wordladyWins: count(object(save['wordle.v1'])['wins']),
       blockRecord: count(core['best']),
+      coins: count(core['coins']),
+      bomberWins: count(
+        core['bomberClaim'] is Map ? core['bomberClaim']['wins'] : null,
+      ),
+      spaceRecord: count(save['space.best']),
     );
   }
 
   final int cards, candyLevel, zombieLevels, wordladyWins, blockRecord;
+  final int coins, bomberWins, spaceRecord;
 
   bool advancesBeyond(ProgressSummary other) {
     final differences = [
@@ -63,6 +73,9 @@ class ProgressSummary {
       zombieLevels - other.zombieLevels,
       wordladyWins - other.wordladyWins,
       blockRecord - other.blockRecord,
+      // Coins are left out: spending them is not losing progress.
+      bomberWins - other.bomberWins,
+      spaceRecord - other.spaceRecord,
     ];
     return differences.every((difference) => difference >= 0) &&
         differences.any((difference) => difference > 0);
@@ -87,7 +100,13 @@ class ProgressReview {
 /// Local preferences remain the durable offline save. A revision check prevents
 /// two devices from silently replacing each other's progress.
 class ProgressSync extends ChangeNotifier {
-  ProgressSync(this.prefs, this.onRestore, {this.beforeRestore});
+  ProgressSync(
+    this.prefs,
+    this.onRestore, {
+    this.beforeRestore,
+    LocalVault? vault,
+  }) : vault = vault ?? PrefsVault(prefs);
+  final LocalVault vault;
   final SharedPreferences prefs;
   final VoidCallback onRestore;
   final Future<void> Function()? beforeRestore;
@@ -107,6 +126,9 @@ class ProgressSync extends ChangeNotifier {
     'space.unlocked',
     'space.cat',
   ];
+
+  /// What the server accepts for one save.
+  static const _maxPayload = 850000;
   Timer? _timer;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _subscription;
   String? _user;
@@ -194,6 +216,7 @@ class ProgressSync extends ChangeNotifier {
     _user = uid;
     _stopping = false;
     _remoteChanged = true;
+    _settled = null;
     _seenRevision = null;
     _lastUpload = null;
     _scoresRetryAt = null;
@@ -212,7 +235,21 @@ class ProgressSync extends ChangeNotifier {
     unawaited(sync());
   }
 
+  /// What the last clean check covered. Preferences return the same object until
+  /// something is written, so comparing costs nothing.
+  List<Object?>? _settled;
+  List<Object?> get _raw => [for (final key in keys) prefs.get(key)];
+
   void _tick() {
+    final settled = _settled;
+    if (!_remoteChanged && settled != null) {
+      final now = _raw;
+      var same = true;
+      for (var i = 0; same && i < now.length; i++) {
+        same = identical(now[i], settled[i]) || now[i] == settled[i];
+      }
+      if (same) return;
+    }
     final last = _lastUpload;
     if (!_remoteChanged &&
         last != null &&
@@ -230,6 +267,8 @@ class ProgressSync extends ChangeNotifier {
     _idle = Completer<void>();
     final user = _user!;
     bool scoresPending = false;
+    final raw = _raw;
+    _settled = null;
     try {
       final local = snapshot();
       final base = prefs.getString('firebase.base.$user');
@@ -303,6 +342,8 @@ class ProgressSync extends ChangeNotifier {
     } finally {
       if (scoresPending && _review == null) {
         status = 'Guardado local · récords pendientes de sincronizar';
+      } else if (status == 'Progreso sincronizado') {
+        _settled = raw;
       }
       _busy = false;
       _idle?.complete();
@@ -339,7 +380,7 @@ class ProgressSync extends ChangeNotifier {
       throw StateError('La sesión cambió');
     }
     final ref = _ref;
-    if (utf8.encode(payload).length >= 850000) {
+    if (utf8.encode(payload).length >= _maxPayload) {
       throw StateError('Guardado demasiado grande');
     }
     // El eco puede llegar antes de que termine la transacción.
@@ -433,12 +474,7 @@ class ProgressSync extends ChangeNotifier {
     final previous = {
       for (final key in [...keys, baseKey]) key: prefs.get(key),
     };
-    await _confirmed(
-      prefs.setString(
-        'firebase.recovery.${DateTime.now().millisecondsSinceEpoch}',
-        snapshot(),
-      ),
-    );
+    await _keepRecoveryCopy(snapshot());
     if (!_currentAccount(user) ||
         (expectedLocal != null && snapshot() != expectedLocal)) {
       throw StateError('El progreso cambió durante la recuperación');
@@ -461,6 +497,17 @@ class ProgressSync extends ChangeNotifier {
       rethrow;
     }
     onRestore();
+  }
+
+  /// Only the two latest copies: they are whole saves and filled the device.
+  Future<void> _keepRecoveryCopy(String save) async {
+    const prefix = 'firebase.recovery.';
+    await vault.write('$prefix${DateTime.now().millisecondsSinceEpoch}', save);
+    final copies = vault.keys.where((key) => key.startsWith(prefix)).toList()
+      ..sort();
+    for (final old in copies.reversed.skip(2)) {
+      await vault.remove(old);
+    }
   }
 
   Future<bool> resolve(
@@ -499,7 +546,13 @@ class ProgressSync extends ChangeNotifier {
       final archive = Backend.db.batch();
       final pair = _ref.collection('recovery').doc().id;
       final serverPayload = expected.remotePayload;
-      for (final copy in [('local', local), ('remote', serverPayload)]) {
+      for (final copy in [
+        // A local save too big for the cloud must not block recovering from it:
+        // [_restore] keeps that copy on this device.
+        if (keepLocal || utf8.encode(local).length < _maxPayload)
+          ('local', local),
+        ('remote', serverPayload),
+      ]) {
         archive.set(_ref.collection('recovery').doc('$pair-${copy.$1}'), {
           'payload': copy.$2,
           'conflictId': pair,
@@ -534,6 +587,10 @@ class ProgressSync extends ChangeNotifier {
   }
 
   Future<void> stop() async {
+    // A start still running would undo this right after.
+    try {
+      await _starting;
+    } catch (_) {}
     _stopping = true;
     _timer?.cancel();
     await _subscription?.cancel();

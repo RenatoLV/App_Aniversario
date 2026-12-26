@@ -191,13 +191,13 @@ void main() {
       audio.updateCombatLaser(false);
       await drain();
       audio.stopCombat();
-      // The supplied Patio OST loops, resumes after pause and keeps its source
+      // The Patio music rotates between songs, resumes after pause and keeps its source
       // when the music slider changes. SFX and card players remain separate.
       audio.enter('marus-zombies-patio');
       audio.configure(music: true);
       await audio.musicSettled;
       final source = calls.lastWhere((c) => c.method == 'setSourceUrl');
-      expect(source.arguments['url'], contains('zombies-on-your-lawn.mp3'));
+      expect(source.arguments['url'], contains('/audio/music/'));
       final musicId = source.arguments['playerId'];
       expect(
         calls
@@ -208,7 +208,7 @@ void main() {
             )
             .last
             .arguments['releaseMode'],
-        'ReleaseMode.loop',
+        'ReleaseMode.stop',
       );
       final sourceCount = calls.where((c) => c.method == 'setSourceUrl').length;
       audio.configure(musicGain: .15);

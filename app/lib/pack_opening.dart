@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'cat_character.dart';
+import 'pack_props.dart';
 import 'pack_styles.dart';
 
 List<Color> packColors(int volume, {bool celestial = false}) => celestial
@@ -641,10 +642,13 @@ class _PackFrontPainter extends CustomPainter {
     _seal(canvas);
     if (t <= 0) return;
     if (style == PackStyle.claw) _slashes(canvas);
+    paintPackProp(canvas, style, pose, t, colors, front: false);
     _cat(canvas);
+    paintPackProp(canvas, style, pose, t, colors, front: true);
     final burst = switch (style) {
       PackStyle.peel => .56,
       PackStyle.bite => .56,
+      PackStyle.rope || PackStyle.dig || PackStyle.ribbon => .56,
       _ => .51,
     };
     _foil(
@@ -658,8 +662,13 @@ class _PackFrontPainter extends CustomPainter {
     // Small effort marks while the cat pulls or shakes.
     if (t > .3 &&
         t < .5 &&
-        style != PackStyle.claw &&
-        style != PackStyle.pounce) {
+        const {
+          PackStyle.peel,
+          PackStyle.bite,
+          PackStyle.shake,
+          PackStyle.rope,
+          PackStyle.dig,
+        }.contains(style)) {
       final ink = Paint()
         ..color = const Color(0xffd9a441)
         ..strokeWidth = 2.4
@@ -715,7 +724,9 @@ class _MultiPackPainter extends CustomPainter {
     canvas.save();
     canvas.translate(p.at.dx, p.at.dy);
     canvas.rotate(p.angle);
-    canvas.scale(p.scale);
+    // Once empty, the wrapper drops away.
+    canvas.translate(0, 26 * p.gather);
+    canvas.scale(p.scale * (1 - p.gather));
     final rect = Rect.fromCenter(
       center: Offset.zero,
       width: _size.width,
@@ -723,6 +734,8 @@ class _MultiPackPainter extends CustomPainter {
     );
     if (p.open > 0) {
       _beam(canvas, rect.topCenter, 46, 34, p.open);
+    }
+    if (p.open > 0 && p.gather == 0) {
       _hiddenCard(
         canvas,
         Rect.fromLTWH(-21, rect.top + 6 - 30 * p.open, 42, 60),
@@ -763,6 +776,25 @@ class _MultiPackPainter extends CustomPainter {
     canvas.restore();
   }
 
+  /// The card on its way from the wrapper to the deck.
+  void _flying(Canvas canvas, MiniPack p, int i) {
+    if (p.gather <= 0) return;
+    final from =
+        p.at + Offset(math.sin(p.angle), -math.cos(p.angle)) * 33 * p.scale;
+    final at = hopTo(
+      from,
+      MiniPack.deck + Offset((i - 4.5) * .8, (4.5 - i) * 1.4),
+      p.gather,
+      24,
+    );
+    canvas.save();
+    canvas.translate(at.dx, at.dy);
+    canvas.rotate(mix(p.angle, (i % 3 - 1) * .05, p.gather));
+    canvas.scale(mix(p.scale, 2, p.gather));
+    _hiddenCard(canvas, const Rect.fromLTWH(-21, -30, 42, 60), colors);
+    canvas.restore();
+  }
+
   void _giftBox(Canvas canvas, {required bool lid}) {
     final shake =
         math.sin(part(t, .12, .35) * math.pi * 12) *
@@ -789,7 +821,7 @@ class _MultiPackPainter extends CustomPainter {
       );
     } else {
       final fly = part(t, .36, .7);
-      canvas.translate(-60 * fly, -96 - 190 * easeOut(fly) + 130 * fly * fly);
+      canvas.translate(-230 * fly, -96 - 150 * easeOut(fly) + 190 * fly * fly);
       canvas.rotate(-2.2 * fly);
       final fade = 1 - part(fly, .7, 1);
       canvas.drawRRect(
@@ -892,13 +924,13 @@ class _MultiPackPainter extends CustomPainter {
           opener.arm(
             canvas,
             left,
-            Offset(132, 296 + math.sin(t * 40) * 2),
+            Offset(142, 276 + math.sin(t * 40) * 2),
             left: false,
           );
           friend.arm(
             canvas,
             right,
-            Offset(208, 296 - math.sin(t * 40) * 2),
+            Offset(198, 276 - math.sin(t * 40) * 2),
             left: true,
           );
         }
@@ -944,7 +976,12 @@ class _MultiPackPainter extends CustomPainter {
         }
       case MultiPackStyle.wheel:
         final spin = part(t, .1, .78);
-        final at = Offset(108, 122 - math.sin(spin * math.pi * 5).abs() * 10);
+        // Sits down when the deck needs the middle.
+        final at = Offset(
+          108,
+          mix(122, 236, smooth(part(t, .82, .92))) -
+              math.sin(spin * math.pi * 5).abs() * 10,
+        );
         final look = math.sin(t * 2 + easeIn(spin) * 11);
         opener.body(
           canvas,
@@ -976,7 +1013,7 @@ class _MultiPackPainter extends CustomPainter {
         }
       case MultiPackStyle.box:
         final pop = backOut(part(t, .36, .5));
-        final at = Offset(108, mix(272, 176, pop));
+        final at = Offset(108, mix(272, 200, pop));
         final come = easeOut(part(t, .04, .18));
         friend.body(
           canvas,
@@ -1029,25 +1066,25 @@ class _MultiPackPainter extends CustomPainter {
         seed: i,
       );
     }
-    final light = part(t, .88, 1);
-    if (light > 0) {
-      canvas.drawCircle(
-        const Offset(170, 176),
-        36 + 90 * light,
-        Paint()
-          ..shader =
-              RadialGradient(
-                colors: [
-                  const Color(0xfffff3c9).withValues(alpha: .95 * light),
-                  const Color(0x00fff3c9),
-                ],
-              ).createShader(
-                Rect.fromCircle(
-                  center: const Offset(170, 176),
-                  radius: 36 + 90 * light,
-                ),
-              ),
-      );
+    final light = part(t, .86, 1);
+    if (light <= 0) return;
+    final halo = Rect.fromCircle(
+      center: MiniPack.deck,
+      radius: 60 + 90 * light,
+    );
+    canvas.drawCircle(
+      halo.center,
+      halo.width / 2,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            const Color(0xffffe9a3).withValues(alpha: .9 * light),
+            const Color(0x00ffe9a3),
+          ],
+        ).createShader(halo),
+    );
+    for (var i = 0; i < 10; i++) {
+      _flying(canvas, packs[i], i);
     }
   }
 

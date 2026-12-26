@@ -6,7 +6,11 @@ La animación solo presenta el resultado: no cambia precios ni probabilidades (e
 
 | Archivo | Contenido |
 | --- | --- |
-| `lib/pack_styles.dart` | Movimientos, momentos de sonido y elección sin repetir (`OpeningBag`) |
+| `lib/pack_styles.dart` | Movimientos y momentos de sonido |
+| `lib/card_reveal_art.dart` | Carta obtenida: luz por rareza, cinta, marco metálico y fila de diez |
+| `lib/card_foil.dart` | Relieve de los foils, en la carta obtenida y en la colección |
+| `lib/pack_props.dart` | Objetos que usa el gato: lana, cuerda, varita, lazo, sombrilla |
+| `lib/opening_bag.dart` | Elección sin repetir, compartida con la música |
 | `lib/pack_opening.dart` | Dibujo del sobre, las cintas, el gato y los diez sobres |
 | `lib/ten_pack_table.dart` | Las diez cartas boca abajo y el aviso de una celestial |
 | `lib/celestial_scenes.dart` | Las cinco escenas celestiales |
@@ -24,16 +28,25 @@ Con las animaciones reducidas se salta todo y la carta aparece de inmediato.
 
 ## Variantes
 
-- **Un sobre** (`PackStyle`): tirón de la cinta, mordida, zarpazo, salto encima y sacudida.
+- **Un sobre** (`PackStyle`), los dos gatos: tirón de la cinta, mordida, zarpazo, salto encima y sacudida.
+- **Solo Maru:** cabezazo, bola de lana, cuerda, escarbar y estornudo.
+- **Solo Lady:** varita mágica, beso, baile con cinta, lazo y sombrilla.
 - **Lote** (`MultiPackStyle`): lluvia, abanico, torre, rueda y caja de regalo.
 - **Celestial** (`CelestialScene`): eclipse, cometa, gato de estrellas, portal y puertas del cielo.
 
-Todas salen una vez antes de repetirse, y nunca dos veces seguidas. Ese orden no se guarda al cerrar la app.
+Cada gato tiene su propia ronda de diez. Todas salen una vez antes de repetirse, y nunca dos veces seguidas. `OpeningBag` guarda la ronda en el teléfono (`packs.styles.*`), así que sigue al reabrir la app; las celestiales la reinician.
 
 ## Agregar una
 
-- **Un sobre:** suma el valor a `PackStyle` con sus sonidos en orden y su caso en `PackPose.at`. El gato no puede avanzar más de 26 unidades por cuadro; lo revisa `test/pack_styles_test.dart`.
+- **Un sobre:** suma el valor a `PackStyle` con sus sonidos en orden (y `cat` si es de uno solo), su caso en `PackPose.at` y, si usa un objeto, su dibujo en `paintPackProp`. El gato no puede avanzar más de 26 unidades por cuadro; lo revisa `test/pack_styles_test.dart`.
 - **Lote:** suma el valor a `MultiPackStyle`, la posición en `MiniPack.pose` y los gatos en `_MultiPackPainter`.
 - **Celestial:** suma el valor a `CelestialScene`, su dibujo en `CelestialScenePainter` y la llegada de la carta en `_arrival`.
 
 Las patas se dibujan aparte con `paintCatForeleg`, sobre el punto que sostienen. Cerca del cuerpo se ve solo la pata.
+
+## Carta obtenida
+
+- Cada rareza suma algo a la escena: halo y patitas, rayos desde poco común, doble corona desde épica, confeti desde legendaria. La mítica tiene marco arcoíris.
+- La foil plateada refleja facetas de hielo; la dorada lleva patitas en relieve. Ambas se suavizan al centro para no tapar la imagen. La colección muestra la mejor foil que tengas de cada carta.
+- De a diez, los sobres terminan en un mazo (`MiniPack.deck`) y la mesa reparte desde ahí. Al tocar Siguiente, la carta vista sale volando y entra la próxima (`_CardPass`).
+- Nunito es una fuente variable: `FontWeight` solo no la engruesa. Esta pantalla usa `cardRevealWeight`.

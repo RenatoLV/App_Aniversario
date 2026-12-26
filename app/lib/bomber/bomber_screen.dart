@@ -627,13 +627,17 @@ class _PreviewState extends State<_Preview>
         _time = 2200;
         _sim = _create(++_round);
       });
-      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        BomberBoardPainter.release(old);
+        old.dispose();
+      });
     }
   }
 
   @override
   void dispose() {
     _ticker.dispose();
+    BomberBoardPainter.release(_sim);
     _sim.dispose();
     super.dispose();
   }

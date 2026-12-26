@@ -75,6 +75,9 @@ class _TenPackTableState extends State<TenPackTable>
 
   @override
   void dispose() {
+    if (!_closed || _deal.value < 1) {
+      GameAudio.instance.stopEffect(GameSfx.packOmen);
+    }
     _deal.dispose();
     super.dispose();
   }
@@ -261,7 +264,17 @@ class _TablePainter extends CustomPainter {
     ];
     void draw(int i) {
       final dealt = backOut(part(time, i * .07, i * .07 + .42));
-      if (dealt <= 0) return;
+      if (dealt <= 0) {
+        _card(
+          canvas,
+          middle + Offset((i - 4.5) * .8, (i - 4.5) * 1.4),
+          width * 1.15,
+          (i % 3 - 1) * .05,
+          _gold,
+          0,
+        );
+        return;
+      }
       // The light runs through the table once every card is down.
       final lit = smooth(part(time, 1.0 + i * .05, 1.25 + i * .05));
       final rank = rarities[i].rank;
@@ -269,12 +282,8 @@ class _TablePainter extends CustomPainter {
       final shake = rank >= 4 && !(celestial && omen > 0)
           ? math.sin(time * 46 + i) * .035 * lit
           : 0.0;
-      var at = Offset.lerp(
-        Offset(middle.dx, size.height + 120),
-        home(i),
-        dealt,
-      )!;
-      var scale = 1.0;
+      var at = Offset.lerp(middle, home(i), dealt)!;
+      var scale = mix(1.15, 1, math.min(dealt, 1));
       if (celestial) {
         final rise = smooth(part(time, 2.0, 3.0));
         final spread =
@@ -336,7 +345,7 @@ class _TablePainter extends CustomPainter {
         canvas,
         at,
         width * scale,
-        (1 - dealt) * 1.4 +
+        math.sin(math.min(dealt, 1) * math.pi) * (i.isEven ? .5 : -.5) +
             (i % 3 - 1) * .035 * (celestial ? 1 - omen : 1) +
             shake,
         celestial ? _mint : colorOf(rarities[i]),
@@ -344,9 +353,12 @@ class _TablePainter extends CustomPainter {
       );
     }
 
-    for (var i = 0; i < rarities.length; i++) {
-      if (rarities[i] != CardRarity.celestial) draw(i);
-    }
+    // The deck still waiting goes under the cards already dealt.
+    final ordinary = [
+      for (var i = rarities.length - 1; i >= 0; i--)
+        if (rarities[i] != CardRarity.celestial) i,
+    ];
+    ordinary.forEach(draw);
     if (special.isNotEmpty && omen > 0) {
       canvas.drawRect(
         Offset.zero & size,

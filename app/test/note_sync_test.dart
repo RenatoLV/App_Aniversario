@@ -8,6 +8,7 @@ import 'package:nuestro_rincon/note_cloud.dart';
 import 'package:nuestro_rincon/store.dart';
 
 class FakeNotes implements NoteCloud {
+  // ignore: close_sinks
   final rows = StreamController<List<Map<String, dynamic>>>.broadcast();
   String? account;
   final sent = <String, Map<String, dynamic>>{};

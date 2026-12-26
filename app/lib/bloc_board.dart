@@ -323,19 +323,19 @@ class BlocBoardState extends State<BlocBoard> {
             icon: const Icon(Icons.open_with),
             onPressed: () => setState(() => moving = !moving),
           ),
-          if (selected != null)
+          if (selected case final PocketNote note)
             PopupMenuButton<VoidCallback>(
               tooltip: 'Opciones del elemento',
               onSelected: (action) => action(),
               icon: const Icon(Icons.more_horiz),
               itemBuilder: (_) => [
                 PopupMenuItem(
-                  value: () => widget.onEdit(selected!),
+                  value: () => widget.onEdit(note),
                   child: const Text('Editar'),
                 ),
-                if (selected!.imageBytes != null)
+                if (note.imageBytes != null)
                   PopupMenuItem(
-                    value: () => _open(selected!),
+                    value: () => _open(note),
                     child: const Text('Ver en grande'),
                   ),
                 PopupMenuItem(
@@ -452,7 +452,7 @@ class BlocBoardState extends State<BlocBoard> {
             ),
           ),
           board,
-          if (selected != null && !selected!.deleted)
+          if (selected case final note? when !note.deleted)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: Wrap(
@@ -460,15 +460,15 @@ class BlocBoardState extends State<BlocBoard> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   TextButton.icon(
-                    onPressed: () => widget.onEdit(selected!),
+                    onPressed: () => widget.onEdit(note),
                     icon: const Icon(Icons.edit_outlined, size: 18),
                     label: const Text('Editar'),
                   ),
-                  if (selected!.imageBytes != null)
+                  if (note.imageBytes != null)
                     IconButton(
                       key: const ValueKey('bloc-open-photo'),
                       tooltip: 'Ver en grande',
-                      onPressed: () => _open(selected!),
+                      onPressed: () => _open(note),
                       icon: const Icon(Icons.fullscreen_rounded),
                     ),
                   IconButton(

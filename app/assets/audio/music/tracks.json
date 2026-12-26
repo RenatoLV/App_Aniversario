@@ -34,10 +34,14 @@
     "leap/00-Happy Wednesday.mp3"
   ],
   "marus-zombies": [
-    "marus/garden-patrol.wav"
+    "marus/garden-patrol.mp3",
+    "leap/01-melon bread.mp3",
+    "blocks/01-Head Empty.mp3"
   ],
   "marus-zombies-patio": [
-    "marus/zombies-on-your-lawn.mp3"
+    "marus/zombies-on-your-lawn.mp3",
+    "marus/garden-patrol.mp3",
+    "sweet/03-Waiting.mp3"
   ],
   "casino": [
     "casino/milky.mp3",

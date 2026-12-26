@@ -31,8 +31,7 @@ dependencies:
   flutter:
     sdk: flutter
 
-  # The following adds the Cupertino Icons font to your application.
-  # Use with the CupertinoIcons class for iOS style icons.
+  # Flutter dibuja con esta fuente algunos controles en iPhone, aunque lib/ no la use.
   cupertino_icons: ^1.0.8
   shared_preferences: ^2.5.5
   image_picker: ^1.2.0
@@ -90,8 +89,7 @@ flutter:
     - assets/lucky_palace/scratch/shared/
     - assets/cuadro.jpg
     - assets/gato_cohete.png
-    - assets/anivermaru_logo.png
-    - assets/moneda.gif
+    - assets/moneda.webp
     - assets/memes/
     - assets/celestials/
     - assets/wordle_es.dic

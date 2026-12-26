@@ -6,6 +6,7 @@ import 'package:nuestro_rincon/leap_screen.dart';
 import 'package:nuestro_rincon/cat_character.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   test('Hazards render in every landscape at several animation times', () {
     for (final height in LeapWorldZone.values.map(
       (zone) => const [

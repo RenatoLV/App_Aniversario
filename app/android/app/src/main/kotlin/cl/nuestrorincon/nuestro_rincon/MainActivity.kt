@@ -5,8 +5,6 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import android.content.Intent
 import android.net.Uri
-import android.media.AudioManager
-import android.media.ToneGenerator
 import java.io.File
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -47,7 +45,6 @@ class MainActivity : FlutterActivity() {
         super.onResume()
         if (tiltSink != null) startTilt()
     }
-    private var tones: ToneGenerator? = null
     private val updater by lazy { AppUpdater(applicationContext) }
     private var pendingAr: MethodChannel.Result? = null
     private var textureFile: File? = null
@@ -56,6 +53,11 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        updater.cleanUp()
+        // Left behind when the system closed the app in the middle of an AR session.
+        val yesterday = System.currentTimeMillis() - 86_400_000L
+        cacheDir.listFiles { file -> file.name.startsWith("ar-") && file.lastModified() < yesterday }
+            ?.forEach { it.delete() }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "anivermaru/uncanny_golf")
             .setMethodCallHandler { call, result ->
                 if (call.method != "launch") {
@@ -154,17 +156,6 @@ class MainActivity : FlutterActivity() {
                     tiltSink = null
                 }
             })
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "anivermaru/sfx")
-            .setMethodCallHandler { call, result ->
-                if (call.method != "play") { result.notImplemented(); return@setMethodCallHandler }
-                try {
-                    val player = tones ?: ToneGenerator(AudioManager.STREAM_MUSIC, 55).also { tones = it }
-                    val clear = call.argument<Boolean>("clear") == true
-                    player.startTone(if (clear) ToneGenerator.TONE_PROP_ACK else ToneGenerator.TONE_PROP_BEEP,
-                        if (clear) 220 else 65)
-                    result.success(null)
-                } catch (_: Exception) { result.success(null) }
-            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "rincon/card_ar")
             .setMethodCallHandler { call, result ->
                 if (call.method == "privacy") {
@@ -239,8 +230,6 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         updater.dispose()
-        tones?.release()
-        tones = null
         super.onDestroy()
     }
 }

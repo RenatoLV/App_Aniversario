@@ -10,6 +10,10 @@ Cómo conecta Bomber a dos jugadores hoy, y qué conviene repetir en los próxim
 4. **No esperar la respuesta para enviar lo siguiente.** Un giro sale en 40 ms o menos y la marcha cada 100 ms, con seis envíos pendientes como máximo.
 5. **Preguntar solo cuando algo se atrasa.** Firebase avisa los cambios; `sync` va cada 8 s, o cada 1 s si falta algo o el rival se desconectó.
 6. **Una sola conexión HTTP** para todas las llamadas.
+7. **Quieto también cuenta.** Un gato detenido envía su posición cada segundo. El servidor la da por buena hasta 1,5 s, así que no se salva de una bomba por no moverse.
+8. **Las reglas limitan cada paso** a la casilla vecina, a la velocidad del jugador y sin atravesar muros. El margen por retraso (0,2 casillas) se gana en 100 ms: escribir más seguido no da más velocidad. Correr con un cliente alterado queda limitado a unas 5,2 casillas por segundo, el doble de lo normal.
+9. **Transacciones pequeñas.** `settle` modifica solo `state`; `members`, `motion` y `presence` se leen aparte.
+10. **Las salas se limpian solas.** `bomberCleanup` corre cada día a las 05:00 y borra salas de más de una hora e invitaciones vencidas.
 
 ## Probar
 

@@ -66,6 +66,8 @@ void _caption(Canvas c, String label, Rect box, Color fill, double opacity) {
   final pos = box.center - Offset(text.width / 2, text.height / 2);
   stroke.paint(c, pos);
   text.paint(c, pos);
+  stroke.dispose();
+  text.dispose();
 }
 
 /// Ground FX painted before entities; all cues refer to actual invader arrivals.
@@ -291,6 +293,7 @@ void mzPaintThreatHeader(
       textDirection: TextDirection.ltr,
     )..layout();
     text.paint(c, Offset(rect.center.dx - text.width / 2, track.bottom + 1));
+    text.dispose();
   }
   c.restore();
 }

@@ -1,17 +1,26 @@
 # Compila la version actual y la abre en el navegador, sin Firebase ni progreso real.
 $ErrorActionPreference = 'Stop'
 $appDirectory = Join-Path $PSScriptRoot 'app'
-$flutterCommand = 'C:\src\flutter\bin\flutter.bat'
-$pythonCommand = 'C:\Python314\python.exe'
+# El PATH manda; las rutas fijas quedan como respaldo de este computador.
+function Find-Tool([string[]]$names, [string[]]$paths) {
+    foreach ($path in $paths) { if ($path -and (Test-Path -LiteralPath $path)) { return $path } }
+    # El python de WindowsApps solo abre la tienda.
+    Get-Command $names -CommandType Application -ErrorAction SilentlyContinue |
+        Where-Object { $_.Source -notlike '*\WindowsApps\*' } | Select-Object -First 1 -ExpandProperty Source
+}
+$sdk = if ($env:FLUTTER_ROOT) { Join-Path $env:FLUTTER_ROOT 'bin\flutter.bat' }
+$flutterCommand = Find-Tool 'flutter.bat' @($sdk)
+if (!$flutterCommand) { $flutterCommand = Find-Tool 'flutter.bat' @('C:\src\flutter\bin\flutter.bat') }
+$pythonCommand = Find-Tool 'python.exe' @()
+if (!$pythonCommand) { $pythonCommand = Find-Tool 'python.exe' @('C:\Python314\python.exe') }
 $port = 7361
 $url = "http://127.0.0.1:$port/telefono.html"
 $serverScript = Join-Path $appDirectory 'tool\web_preview\serve.py'
 $webDirectory = Join-Path $appDirectory 'build\web-prueba'
 
 try {
-    if (!(Test-Path -LiteralPath $flutterCommand) -or !(Test-Path -LiteralPath $pythonCommand)) {
-        throw 'No se encontro Flutter o Python en las rutas configuradas.'
-    }
+    if (!$flutterCommand) { throw 'No se encontro Flutter. Instalalo o define FLUTTER_ROOT.' }
+    if (!$pythonCommand) { throw 'No se encontro Python. Instalalo y agregalo al PATH.' }
     Set-Location -LiteralPath $appDirectory
     Write-Host 'Compilando la version de prueba (cerca de 1 minuto)...' -ForegroundColor Cyan
     & $flutterCommand build web --release --no-wasm-dry-run --output $webDirectory --dart-define=ANIVERMARU_LOCAL_PREVIEW=true

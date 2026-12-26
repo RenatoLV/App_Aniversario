@@ -12,6 +12,7 @@ const _png =
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 class _Cloud implements NoteCloud {
+  // ignore: close_sinks
   final rows = StreamController<NoteRows>.broadcast();
   int watches = 0;
   bool Function(String path)? hasImage;

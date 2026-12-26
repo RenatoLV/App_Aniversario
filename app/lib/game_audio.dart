@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'opening_bag.dart';
 enum GameSfx {
   kitten('kitten.mp3', .62, 1500),
   paper('paper.wav', .55, 300),
@@ -193,7 +194,9 @@ class GameAudio with WidgetsBindingObserver {
   bool _laserActive = false;
   final Map<GameSfx, int> _lastEffect = {};
   final Map<String, List<String>> _tracks = {};
-  final Map<String, int> _trackIndex = {};
+  final Map<String, OpeningBag<String>> _songs = {};
+  final Map<String, String> _song = {};
+  String? _lastSong;
   final Set<AudioPlayer> _musicPlayers = {};
   final Stopwatch _clock = Stopwatch()..start();
   AudioPlayer? _music;
@@ -242,16 +245,38 @@ class GameAudio with WidgetsBindingObserver {
           _tracks[entry.key] = [
             for (final value in values) 'audio/music/$value',
           ];
-          _trackIndex[entry.key] = math.Random().nextInt(values.length);
+          _songs[entry.key] = OpeningBag(
+            _tracks[entry.key]!,
+            prefs: prefs,
+            key: 'audio.songs.${entry.key}',
+          );
         }
       }
     } catch (_) {
       // Music is optional until the user supplies their tracks.
     }
+    _nextSong();
   }
 
+  /// The song chosen for the current scene; null when it has no music.
+  @visibleForTesting
+  String? get song => _song[_scene];
+
+  /// Another song for this scene, also different from the last one heard.
+  void _nextSong() {
+    final bag = _songs[_scene];
+    if (bag != null) _lastSong = _song[_scene] = bag.next(avoid: _lastSong);
+  }
+
+  /// A browser may refuse the first touch; the next one tries again.
+  bool _musicRefused = false;
+
   void unlock() {
-    if (_prefs == null || _unlocked) return;
+    if (_prefs == null) return;
+    if (_unlocked) {
+      if (_musicRefused) _queueMusic();
+      return;
+    }
     _unlocked = true;
     play(GameSfx.place);
     _queueMusic();
@@ -276,7 +301,7 @@ class GameAudio with WidgetsBindingObserver {
       final revision = ++v.revision;
       v.gain = r.gain;
       v.queue = v.queue.then(
-        (_) => _safe(() async {
+        (_) => _voice(() async {
           if (revision != v.revision || !combatAudible) return;
           await v.player.stop();
           await v.player.setReleaseMode(ReleaseMode.stop);
@@ -297,7 +322,7 @@ class GameAudio with WidgetsBindingObserver {
     _combatLimiter.reset();
     for (final v in _combatVoices.values) {
       v.revision++;
-      v.queue = v.queue.then((_) => _safe(v.player.stop));
+      v.queue = v.queue.then((_) => _voice(v.player.stop));
     }
   }
 
@@ -312,7 +337,7 @@ class GameAudio with WidgetsBindingObserver {
     final revision = ++voice.revision;
     voice.gain = GameSfx.marusLaserBeam.gain;
     voice.queue = voice.queue.then(
-      (_) => _safe(() async {
+      (_) => _voice(() async {
         if (revision != voice.revision) return;
         await voice.player.stop();
         if (!active || !combatAudible) return;
@@ -350,7 +375,9 @@ class GameAudio with WidgetsBindingObserver {
     _lastEffect[effect] = now;
     unawaited(
       _safe(() async {
-        final player = _effects.putIfAbsent(effect, AudioPlayer.new);
+        final player = _effects.remove(effect) ?? AudioPlayer();
+        _effects[effect] = player;
+        _dropIdleEffects(now);
         await player.play(
           AssetSource(
             'audio/${effect == GameSfx.kitten ? meows.next() : effect.file}',
@@ -360,6 +387,18 @@ class GameAudio with WidgetsBindingObserver {
         );
       }),
     );
+  }
+
+  static const maxEffectPlayers = 16;
+
+  /// Phones and browsers allow a limited number of players: release the ones
+  /// used longest ago, never one that may still be sounding.
+  void _dropIdleEffects(int now) {
+    for (final effect in _effects.keys.toList()) {
+      if (_effects.length <= maxEffectPlayers) return;
+      if (now - (_lastEffect[effect] ?? 0) < 6000) return;
+      unawaited(_safe(_effects.remove(effect)!.dispose));
+    }
   }
 
   void stopEffect(GameSfx effect) {
@@ -375,6 +414,7 @@ class GameAudio with WidgetsBindingObserver {
     for (final player in _effects.values) {
       unawaited(_safe(player.stop));
     }
+    _nextSong();
     _queueMusic();
   }
 
@@ -382,7 +422,7 @@ class GameAudio with WidgetsBindingObserver {
   void skipMusic() {
     final list = _tracks[_scene];
     if (list == null || list.length < 2) return;
-    _trackIndex[_scene] = ((_trackIndex[_scene] ?? 0) + 1) % list.length;
+    _nextSong();
     _musicAsset = null;
     _queueMusic();
   }
@@ -456,15 +496,18 @@ class GameAudio with WidgetsBindingObserver {
   void _queueMusic() {
     final revision = ++_revision;
     if (_prefs == null || !_unlocked) return;
-    final list = _tracks[_scene];
-    final asset = musicEnabled && !_background && !_paused && list != null
-        ? list[_trackIndex[_scene] ?? 0]
+    final asset = musicEnabled && !_background && !_paused
+        ? _song[_scene]
         : null;
     // Serial transitions plus revision checks prevent an old screen from
     // starting its music after a faster navigation has already selected another.
-    _musicQueue = _musicQueue.then(
-      (_) => _safe(() => _crossfade(asset, revision)),
-    );
+    _musicRefused = false;
+    _musicQueue = _musicQueue.then((_) async {
+      final done = await _safe(
+        () => _crossfade(asset, revision).timeout(const Duration(seconds: 12)),
+      );
+      if (!done && revision == _revision) _musicRefused = asset != null;
+    });
   }
 
   Future<void> _crossfade(String? asset, int revision) async {
@@ -504,7 +547,7 @@ class GameAudio with WidgetsBindingObserver {
           if (_music != player) return;
           final list = _tracks[_scene];
           if (list == null || list.length < 2) return;
-          _trackIndex[_scene] = ((_trackIndex[_scene] ?? 0) + 1) % list.length;
+          _nextSong();
           _musicAsset = null;
           _queueMusic();
         });
@@ -532,11 +575,17 @@ class GameAudio with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _safe(Future<void> Function() action) async {
+  /// One stuck native call must not silence the voice for the whole match.
+  Future<void> _voice(Future<void> Function() action) =>
+      _safe(() => action().timeout(const Duration(seconds: 4)));
+
+  Future<bool> _safe(Future<void> Function() action) async {
     try {
       await action();
+      return true;
     } catch (error) {
       debugPrint('Audio unavailable: $error');
+      return false;
     }
   }
 }

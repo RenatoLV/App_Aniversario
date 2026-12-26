@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="es-CL">
 <head>
   <!--
     If you are serving your web app in a path other than the root, change the
@@ -17,7 +17,9 @@
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
-  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#73a0f6">
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
   <meta name="description" content="Un pequeño mundo de juegos y recuerdos para dos.">
 
   <!-- iOS meta tags & icons -->
@@ -31,8 +33,30 @@
 
   <title>Anivermaru</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    /* Se ve al instante, mientras bajan el juego y su motor de dibujo. */
+    html, body { height: 100%; margin: 0; background: #fff5ed; }
+    #portada {
+      position: fixed; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 16px; padding: 24px;
+      text-align: center; background: #fff5ed; color: #3c2f4f;
+      font: 600 1.05rem system-ui, sans-serif; transition: opacity .3s;
+    }
+    #portada img { width: 112px; height: 112px; border-radius: 28px; animation: latido 1.6s ease-in-out infinite; }
+    #portada button {
+      min-height: 48px; padding: 0 22px; border: 0; border-radius: 24px;
+      background: #4b3a86; color: #fff; font: inherit;
+    }
+    @keyframes latido { 50% { transform: scale(1.06); } }
+    @media (prefers-reduced-motion: reduce) { #portada, #portada img { animation: none; transition: none; } }
+  </style>
 </head>
 <body>
+  <div id="portada" role="status">
+    <img src="icons/Icon-192.png?v=anivermaru-2" alt="">
+    <span id="portada-texto">Abriendo Anivermaru…</span>
+    <button id="portada-boton" type="button" hidden>Reintentar</button>
+  </div>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader
@@ -42,8 +66,22 @@
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
   <script>
+    const portada = document.getElementById('portada');
+    const avisar = (texto) => {
+      if (!portada.isConnected) return;
+      document.getElementById('portada-texto').textContent = texto;
+      document.getElementById('portada-boton').hidden = false;
+    };
+    document.getElementById('portada-boton').onclick = () => location.reload();
+    const lento = setTimeout(() => avisar('Está tardando más de lo normal. Revisa tu conexión.'), 45000);
+    addEventListener('flutter-first-frame', () => {
+      clearTimeout(lento);
+      portada.style.opacity = 0;
+      setTimeout(() => portada.remove(), 300);
+    }, {once: true});
     const bootstrap = document.createElement('script');
     bootstrap.src = 'flutter_bootstrap.js?v=' + encodeURIComponent({{flutter_service_worker_version}});
+    bootstrap.onerror = () => avisar('No se pudo descargar la app. Revisa tu conexión.');
     document.body.appendChild(bootstrap);
   </script>
 </body>

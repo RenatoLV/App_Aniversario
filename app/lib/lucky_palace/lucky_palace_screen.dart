@@ -965,7 +965,7 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
     if (!mounted) return;
     setState(() {});
     if (resume && !userPaused && !backgrounded) {
-      clock.forward();
+      unawaited(clock.forward());
       _resumeMachineAudio();
     }
   }

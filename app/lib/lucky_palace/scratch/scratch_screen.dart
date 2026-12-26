@@ -253,7 +253,7 @@ class _ScratchScreenState extends State<ScratchScreen>
           );
           _react();
           if (!MediaQuery.disableAnimationsOf(context)) {
-            HapticFeedback.lightImpact();
+            unawaited(HapticFeedback.lightImpact());
           }
         }
       }

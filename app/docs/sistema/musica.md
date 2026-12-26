@@ -1,0 +1,9 @@
+# Música
+
+`assets/audio/music/tracks.json` lista las canciones de cada escena y `GameAudio` elige.
+
+- Cambia al abrir la app, al entrar a un juego, al volver al menú y al terminar cada canción. Pausar o ir a otra app no la cambia.
+- Cada escena tiene su ronda (`OpeningBag`): suenan todas antes de repetir. La ronda se guarda en el teléfono (`audio.songs.<escena>`).
+- Dos escenas pueden compartir canciones; `avoid` impide que la misma suene al pasar de una a otra.
+
+Para agregar una, copia el MP3 en `assets/audio/music/` y súmalo a `tracks.json`. Cada escena necesita al menos dos.

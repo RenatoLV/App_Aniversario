@@ -51,6 +51,9 @@ class _BomberGameScreenState extends State<BomberGameScreen>
   late int localTime;
   int hudAt = 0, _paidCoins = 0, _messageAt = 0;
   int? _finishedAt;
+
+  /// Two reasons to rest: the app is behind, or the options are open.
+  bool _away = false, _choosing = false;
   bool paused = false, readySent = false, _paidWin = false;
   bool _leaving = false, _exitCompleted = false, _showResult = false;
   String message = '';
@@ -153,7 +156,9 @@ class _BomberGameScreenState extends State<BomberGameScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _release();
-    paused = state != AppLifecycleState.resumed && !sim.online;
+    if (sim.online) return;
+    _away = state != AppLifecycleState.resumed;
+    ticker.muted = paused = _away || _choosing;
   }
 
   Future<void> _exit([BomberNext? next]) async {
@@ -162,6 +167,7 @@ class _BomberGameScreenState extends State<BomberGameScreen>
     _say('Cerrando la partida…');
     _release();
     ticker.stop();
+    _pay(); // Coins from the last moment, before leaving.
     if (network != null) {
       try {
         // Release the server assignment before the menu can start another match.
@@ -170,7 +176,10 @@ class _BomberGameScreenState extends State<BomberGameScreen>
         if (!mounted) return;
         setState(() => _leaving = false);
         _say('No se pudo cerrar la sala. Intenta salir de nuevo.');
-        if (!_showResult) ticker.start();
+        if (!_showResult) {
+          last = Duration.zero; // The ticker counts from zero again.
+          unawaited(ticker.start());
+        }
         return;
       }
       await network!.close();
@@ -198,13 +207,14 @@ class _BomberGameScreenState extends State<BomberGameScreen>
         );
       }
     }
+    BomberBoardPainter.release(sim);
     sim.dispose();
     super.dispose();
   }
 
   Future<void> bomb() async {
     if (paused || !sim.canBomb(sim.localId) || sim.finished) return;
-    HapticFeedback.lightImpact();
+    unawaited(HapticFeedback.lightImpact());
     if (network == null) {
       sim.place(sim.localId);
       return;
@@ -239,7 +249,8 @@ class _BomberGameScreenState extends State<BomberGameScreen>
 
   Future<void> _options() async {
     _release();
-    if (!sim.online) paused = true;
+    _choosing = !sim.online;
+    if (_choosing) ticker.muted = paused = true;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -247,8 +258,9 @@ class _BomberGameScreenState extends State<BomberGameScreen>
       showDragHandle: true,
       builder: (_) => BomberOptionsSheet(settings: settings, paused: paused),
     );
-    paused = false;
     if (!mounted) return;
+    _choosing = false;
+    ticker.muted = paused = _away;
     setState(() {});
     focus.requestFocus();
   }
@@ -460,10 +472,12 @@ class _BomberGameScreenState extends State<BomberGameScreen>
           children: [
             Semantics(
               label: 'Arena ${arena.name}',
-              child: CustomPaint(
-                painter: BomberBoardPainter(
-                  sim,
-                  reducedMotion: MediaQuery.disableAnimationsOf(context),
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  painter: BomberBoardPainter(
+                    sim,
+                    reducedMotion: MediaQuery.disableAnimationsOf(context),
+                  ),
                 ),
               ),
             ),

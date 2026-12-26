@@ -167,6 +167,7 @@ class _BlocPeopleSheetState extends State<BlocPeopleSheet> {
     for (final incoming in [true, false])
       incoming: BlocPeople.history(incoming: incoming, limit: _pageSize + 1),
   };
+  final _profiles = <String, Stream<DocumentSnapshot<Map<String, dynamic>>>>{};
   void _loadOlder(bool incoming) {
     setState(() {
       final limit = _limits[incoming]! + _pageSize;
@@ -351,9 +352,12 @@ class _BlocPeopleSheetState extends State<BlocPeopleSheet> {
                           Text('${data['name']} quiere unirse a tu bloc')
                         else
                           StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-                            stream: BlocPeople.directory
-                                .doc(data['toUid'] as String)
-                                .snapshots(),
+                            stream: _profiles.putIfAbsent(
+                              data['toUid'] as String,
+                              () => BlocPeople.directory
+                                  .doc(data['toUid'] as String)
+                                  .snapshots(),
+                            ),
                             builder: (context, profile) => Text(
                               'Solicitud a ${profile.data?.data()?['name'] ?? 'otro usuario'}',
                             ),

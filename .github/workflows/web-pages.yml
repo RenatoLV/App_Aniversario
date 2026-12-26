@@ -15,22 +15,25 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.35.6'
           cache: true
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
       - name: Verify and build Flutter web
         working-directory: app
         run: |
           flutter pub get
           flutter analyze --no-pub
+          flutter test --no-pub --concurrency=2
           flutter build web --release --no-wasm-dry-run --base-href "/App_Aniversario/"
           touch build/web/.nojekyll
+          # El motor de dibujo se baja de gstatic.com: esta copia (25 MB) no se usa.
+          rm -rf build/web/canvaskit
           cp build/web/index.html build/web/404.html
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: app/build/web
   deploy:
@@ -42,4 +45,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

@@ -101,6 +101,8 @@ class _CelestialRevealDialogState extends State<CelestialRevealDialog>
   @override
   void dispose() {
     GameAudio.instance.stopEffect(GameSfx.celestialRise);
+    // Left halfway; when it ends by itself the last notes ring over the card.
+    if (_reveal.value < 1) GameAudio.instance.stopEffect(_scene.sound);
     _reveal.dispose();
     super.dispose();
   }

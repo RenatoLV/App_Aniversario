@@ -9,9 +9,13 @@ fs.mkdirSync(dir, {recursive: true});
 const code = Number(process.env.ANDROID_BUILD_NUMBER || version[2]);
 if (!Number.isSafeInteger(code) || code < 1) throw Error('Invalid Android version code');
 const name = `Anivermaru-${version[1]}-${code}-arm64.apk`;
-const apk = fs.readFileSync(path.join(app, 'build/app/outputs/flutter-apk/app-release.apk'));
-fs.writeFileSync(path.join(dir, name), apk);
-const sha256 = crypto.createHash('sha256').update(apk).digest('hex');
+const target = path.join(dir, name);
+fs.copyFileSync(path.join(app, 'build/app/outputs/flutter-apk/app-release.apk'), target);
+// Por partes: el APK pesa cientos de MB.
+const hash = crypto.createHash('sha256'), file = fs.openSync(target, 'r'), chunk = Buffer.alloc(1 << 22);
+for (let read; (read = fs.readSync(file, chunk)) > 0;) hash.update(chunk.subarray(0, read));
+fs.closeSync(file);
+const sha256 = hash.digest('hex');
 fs.writeFileSync(path.join(dir, 'update.json'), JSON.stringify({versionName: version[1], versionCode: code, apk: name, sha256}, null, 2));
 fs.writeFileSync(path.join(dir, 'SHA256SUMS.txt'), `${sha256}  ${name}\n`);
 console.log(`Prepared v${version[1]} (${version[2]}) in ${dir}`);

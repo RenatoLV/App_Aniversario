@@ -12,7 +12,7 @@ Storage: `gs://cumplemes.firebasestorage.app`.
 - `spaces/{id}/members`, `notes`: mural privado mediante listeners. `scores` se conserva por compatibilidad con versiones anteriores.
 - `game_scores/{uid}_{game}`: rankings globales de ocho juegos para usuarios autenticados; no requieren compartir mural.
 - Storage `spaces/{id}/notes/{note}/{version}`: fotos y dibujos. Firestore contiene referencias; no almacena imágenes base64.
-- Realtime Database `spaces/{id}/presence/{uid}/{connection}`: presencia por conexión, retirada automática con `onDisconnect`.
+- Realtime Database `blocPresenceV2/{space}/presence/{uid}/{connection}`: presencia por conexión, retirada automática con `onDisconnect`.
 
 ## Uso
 
@@ -70,7 +70,7 @@ Las pruebas de reglas y funciones (`run_all.cjs` / `rules.test.cjs`) usan un pro
 Despliegue de reglas:
 
 ```powershell
-firebase deploy --only firestore:rules,storage,database --project cumplemes
+firebase deploy --only "firestore:rules,storage,database,functions" --project cumplemes
 ```
 
 ## Límites actuales

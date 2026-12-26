@@ -5,6 +5,8 @@ const {getDatabaseWithUrl} = require('firebase-admin/database');
 const {initializeApp} = require('firebase-admin/app');
 const {getAuth} = require('firebase-admin/auth');
 const {getFirestore, FieldValue} = require('firebase-admin/firestore');
+const logger = require('firebase-functions/logger');
+const reply = require('./http_error.cjs');
 const {unpack, owns, transfer, variant} = require('./inventory.cjs');
 initializeApp();
 Object.assign(exports, require('./bomber_server.cjs'));
@@ -20,11 +22,19 @@ function blocRoom(space) {
 
 exports.blocPresence = onRequest({region: 'us-central1', cors: true, maxInstances: 3}, async (req, res) => {
   if (req.method !== 'POST') return res.sendStatus(405);
+  try {
+    return await grantPresence(req, res);
+  } catch (error) {
+    const answer = reply(error, e => logger.error('blocPresence', e));
+    return res.status(answer.status).json(answer.body);
+  }
+});
+async function grantPresence(req, res) {
   const token = (req.get('Authorization') || '').match(/^Bearer (.+)$/)?.[1];
   if (!token) return res.sendStatus(401);
   let uid;
   try {
-    ({uid} = await getAuth().verifyIdToken(token));
+    ({uid} = await getAuth().verifyIdToken(token, true));
   } catch (_) {
     return res.sendStatus(401);
   }
@@ -40,9 +50,15 @@ exports.blocPresence = onRequest({region: 'us-central1', cors: true, maxInstance
     return res.sendStatus(403);
   }
   return res.json({ok: true});
-});
+}
 exports.blocMemberRemoved = onDocumentDeleted({document: 'spaces/{space}/members/{uid}', retry: true}, async event => {
   const {space, uid} = event.params;
+  // Retries help a short outage, not an error that would repeat for days.
+  if (Date.now() - Date.parse(event.time) > 3600000) {
+    logger.error('blocMemberRemoved: sin quitar tras una hora', {space});
+    return;
+  }
+  if (!/^[A-Za-z0-9]{20}$/.test(space) || !/^[\w-]{1,128}$/.test(uid)) return;
   if ((await db.doc(`spaces/${space}/members/${uid}`).get()).exists) return;
   await blocRoom(space).update({[`members/${uid}`]: null, [`presence/${uid}`]: null});
 });
@@ -53,7 +69,8 @@ exports.cardTrades = onRequest({region: 'us-central1', cors: true,
   try {
     const token = (req.get('Authorization') || '').match(/^Bearer (.+)$/)?.[1];
     if (!token) return res.status(401).json({error: 'Inicia sesión con Google.'});
-    const {uid} = await getAuth().verifyIdToken(token);
+    // Cards change hands here: a closed session must not count.
+    const {uid} = await getAuth().verifyIdToken(token, true);
     const input = req.body || {};
     if (input.action === 'publish') {
       const [saved, profile] = await Promise.all([progress(uid).get(), db.doc(`players/${uid}`).get()]);
@@ -129,7 +146,7 @@ exports.cardTrades = onRequest({region: 'us-central1', cors: true,
     }
     throw Error('Acción inválida.');
   } catch (error) {
-    const authError = String(error.code || '').startsWith('auth/');
-    res.status(authError ? 401 : 400).json({error: authError ? 'Vuelve a iniciar sesión.' : error.message});
+    const answer = reply(error, e => logger.error('cardTrades', e));
+    res.status(answer.status).json(answer.body);
   }
 });

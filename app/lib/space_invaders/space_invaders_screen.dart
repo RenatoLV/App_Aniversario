@@ -8,6 +8,7 @@ import '../cat_character.dart';
 import '../game_audio.dart';
 import '../store.dart';
 import 'art/space_ship_art.dart';
+import 'space_defeat_overlay.dart';
 import 'space_invaders_game.dart';
 import 'space_hud.dart';
 import 'space_invaders_painter.dart';
@@ -42,6 +43,10 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
   int _lastPaidWave = 1;
   int _paidFieldCoins = 0;
   int _paidScoreBonus = 0;
+
+  /// Everything this run paid, and the record it had to beat.
+  int _runCoins = 0;
+  int _bestBefore = 0;
 
   /// Prize of this run's ending; null until the last boss falls.
   int? _victoryReward;
@@ -82,6 +87,8 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
     _lastPaidWave = _game.wave;
     _paidFieldCoins = 0;
     _paidScoreBonus = 0;
+    _runCoins = 0;
+    _bestBefore = _best;
     _victoryReward = null;
     _firstVictory = false;
     _endSaved = false;
@@ -128,8 +135,11 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
     }
     final prev = _lastTick;
     _lastTick = elapsed;
-    if (prev == null) return;
-    final dt = (elapsed - prev).inMicroseconds / 1e6;
+    // The clock keeps counting while muted, so the first frame after a pause
+    // has no valid reference and lasts a normal frame.
+    final dt = prev == null
+        ? 1 / 60
+        : (elapsed - prev).inMicroseconds / 1e6;
     if (dt <= 0) return;
 
     final moveInput = (_rightHeld ? 1.0 : 0.0) - (_leftHeld ? 1.0 : 0.0);
@@ -146,13 +156,18 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
     if (now != _shown) setState(() => _shown = now);
   }
 
+  void _pay(int coins) {
+    _runCoins += coins;
+    unawaited(widget.store.collectLeapCoins(coins));
+  }
+
   void _syncRewards() {
     if (_game.coinsCollected > _paidFieldCoins) {
       final delta = _game.coinsCollected - _paidFieldCoins;
       _paidFieldCoins = _game.coinsCollected;
       // Runs are never restored, so these counters already prevent paying twice
       // and no receipt has to live in the save forever.
-      unawaited(widget.store.collectLeapCoins(delta));
+      _pay(delta);
     }
     if (_game.level > _unlockedLevel && _game.level <= spaceLevels.length) {
       _unlockedLevel = _game.level;
@@ -162,7 +177,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
       final clearedWave = _lastPaidWave;
       _lastPaidWave = _game.wave;
       final isBossClear = clearedWave % 3 == 0;
-      unawaited(widget.store.collectLeapCoins(isBossClear ? 60 : 25));
+      _pay(isBossClear ? 60 : 25);
     }
     if (_game.campaignCompleted && _victoryReward == null) _payVictory();
   }
@@ -173,10 +188,11 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
     _firstVictory = !widget.store.achievementUnlocked(id);
     if (_firstVictory) {
       _victoryReward = GameStore.achievementRewards[id]!.$2;
+      _runCoins += _victoryReward!;
       unawaited(widget.store.unlockAchievement(id));
     } else {
       _victoryReward = GameStore.spaceRepeatVictoryCoins;
-      unawaited(widget.store.collectLeapCoins(_victoryReward!));
+      _pay(_victoryReward!);
     }
     HapticFeedback.heavyImpact();
   }
@@ -261,7 +277,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
       final missing = bonus - _paidScoreBonus;
       if (missing > 0) {
         _paidScoreBonus = bonus;
-        unawaited(widget.store.collectLeapCoins(missing));
+        _pay(missing);
       }
     }
   }
@@ -271,6 +287,15 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
       _game.leadCat = cat;
       unawaited(widget.store.prefs.setString('space.cat', cat.name));
     });
+  }
+
+  /// Back to the level that was lost, already unlocked, instead of the one the
+  /// run started from. The endless stretch goes back to the last one.
+  int get _retryLevel => math.min(_game.level, _unlockedLevel);
+
+  void _retry() {
+    _selectedLevel = _retryLevel;
+    _startOrRestart();
   }
 
   void _selectLevel(int level) {
@@ -288,6 +313,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
       _initRun(cat ?? _game.leadCat, _selectedLevel);
       _started = true;
       _paused = false;
+      _lastTick = null;
       _leftHeld = false;
       _rightHeld = false;
       _fireHeld = false;
@@ -339,12 +365,13 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
         content: const SingleChildScrollView(
           child: Text(
             'Supera los 5 niveles espaciales y derrota al jefe de cada sector. Al vencer al último ganas un premio y puedes seguir sin fin.\n\n'
-            'Los refugios son tuyos: tus disparos los atraviesan y solo los rompe el enemigo.\n\n'
+            'Los refugios son tuyos: tus disparos los atraviesan y solo los rompe el enemigo. Se reparan un poco al pasar de nivel, no entre oleadas.\n\n'
+            'Si la formación llega abajo, la misión termina aunque te queden corazones.\n\n'
             'Monedas y controles:\n'
             '• Desliza el dedo por el espacio o usa las flechas.\n'
             '• Atrapa monedas doradas en pleno vuelo para sumarlas directo a tu monedero.\n\n'
             'Zarpazo cósmico:\n'
-            '• Se carga al derribar enemigos y golpear jefes; con rachas carga más rápido.\n'
+            '• Se carga con 15 disparos que den en un enemigo. Los que fallan no suman.\n'
             '• Cuando esté listo, toca el botón de la huella: golpea a todos y borra los disparos enemigos.\n\n'
             'Latas de poder:\n'
             '• Huellas: Maru y Lady vuelan juntos.\n'
@@ -353,7 +380,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
             '• Garras: disparo rápido.\n'
             '• Corazón: recupera una vida o activa el escudo.\n'
             '• Repite la misma arma y se vuelve más fuerte.\n\n'
-            'Los jefes se enojan a mitad de vida y usan un ataque especial. Siempre deja un espacio para escapar.',
+            'Al llegar un jefe cae un corazón. A mitad de vida se enoja, suelta un arma y usa un ataque especial que siempre deja un espacio para escapar.',
           ),
         ),
         actions: [
@@ -409,6 +436,8 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
 
   @override
   Widget build(BuildContext context) {
+    // Nothing to compute in the menu, paused or finished.
+    _ticker.muted = !_started || _paused || _ended;
     final maruOutfit = widget.store.catCare.outfit(CatKind.maru);
     final ladyOutfit = widget.store.catCare.outfit(CatKind.lady);
     final playing = _started && !_paused && !_ended;
@@ -500,12 +529,15 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
                           onExit: () => Navigator.pop(context),
                         ),
                       if (_game.over)
-                        _GameOverOverlay(
-                          score: _game.score,
-                          level: _game.level,
-                          coins: _game.coinsCollected,
-                          best: math.max(_best, _game.score),
-                          onAgain: () => _startOrRestart(),
+                        SpaceDefeatOverlay(
+                          game: _game,
+                          coins: _runCoins,
+                          previousBest: _bestBefore,
+                          retryLevel: _retryLevel,
+                          outfit: _game.leadCat == SpaceCat.maru
+                              ? maruOutfit
+                              : ladyOutfit,
+                          onAgain: _retry,
                           onChangeLevel: _chooseLevel,
                           onHome: () => Navigator.pop(context),
                         ),
@@ -899,100 +931,6 @@ class _PauseOverlay extends StatelessWidget {
                     ),
                     onPressed: onExit,
                     child: const Text('Salir'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-class _GameOverOverlay extends StatelessWidget {
-  const _GameOverOverlay({
-    required this.score,
-    required this.level,
-    required this.coins,
-    required this.best,
-    required this.onAgain,
-    required this.onChangeLevel,
-    required this.onHome,
-  });
-
-  final int score, level, coins, best;
-  final VoidCallback onAgain, onChangeLevel, onHome;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    color: const Color(0xd90d1533),
-    alignment: Alignment.center,
-    padding: const EdgeInsets.all(14),
-    child: SingleChildScrollView(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 340),
-        child: Card(
-          color: const Color(0xff1c2859),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-            side: const BorderSide(color: Color(0xffa9f4ff), width: 1.5),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  '¡Fin de la misión!',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 19,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '$score puntos · Nivel $level\n$coins monedas recogidas · Récord: $best',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Color(0xffd7e6ff)),
-                ),
-                const SizedBox(height: 14),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                      backgroundColor: const Color(0xffa9f4ff),
-                      foregroundColor: const Color(0xff141c38),
-                    ),
-                    onPressed: onAgain,
-                    child: const Text('Jugar otra vez'),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                      foregroundColor: Colors.white,
-                    ),
-                    onPressed: onChangeLevel,
-                    child: const Text('Elegir nivel'),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: TextButton(
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                      foregroundColor: const Color(0xffd7e6ff),
-                    ),
-                    onPressed: onHome,
-                    child: const Text('Volver'),
                   ),
                 ),
               ],

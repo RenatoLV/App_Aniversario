@@ -10,7 +10,7 @@ notes = [64, 67, 69, 67, 64, 62, 60, 62, 64, 67, 72, 69, 67, 64, 62, 60,
          65, 69, 72, 69, 65, 64, 62, 64, 67, 71, 74, 71, 67, 65, 64, 62]
 chords = [(48, 52, 55), (45, 48, 52), (41, 45, 48), (43, 47, 50)]
 length = len(notes) * beat * 2
-target = Path(__file__).resolve().parents[1] / 'assets/audio/music/marus/garden-patrol.wav'
+target = Path(__file__).resolve().parents[1] / 'build/garden-patrol.wav'
 target.parent.mkdir(parents=True, exist_ok=True)
 data = bytearray()
 for i in range(round(length * rate)):

@@ -12,12 +12,12 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function main(){
   const a=await user(),b=await user(),c=await user();
   for(const [i,u] of [a,b,c].entries()){await seed('players/'+u.id,{nickname:'Test '+i});await seed('user_directory/'+u.id,{name:'Test '+i,nameKey:'test'+i});}
-  await seed(`players/${a.id}/progress/current`,{payload:JSON.stringify({'rincon.v1':JSON.stringify({catCare:{maru:{outfit:{hat:'explorer'}}}})})});
+  await seed(`players/${a.id}/progress/current`,{payload:JSON.stringify({'rincon.v1':JSON.stringify({catCare:{maru:{outfit:{head:'explorer'}}}})})});
   await api(null,'find',{},false);await api(a,'find',{mapId:99},false);
   const first=await api(a,'find',{mapId:1,cat:'maru'}),second=await api(b,'find',{mapId:1,cat:'nube'});
   assert.equal(first.room,second.room,'matching same arena should join the waiting room');
   const root=`bomberRooms/${first.room}`;
-  let room=await rt(a,root);assert.equal(room.state.status,'ready');assert.equal(room.members[a.id].outfit.hat,'explorer');assert.equal(room.members[b.id].cat,'nube');
+  let room=await rt(a,root);assert.equal(room.state.status,'ready');assert.equal(room.members[a.id].outfit.head,'explorer');assert.equal(room.members[b.id].cat,'nube');
   await rt(c,root,'GET',undefined,false);await rt(null,root,'GET',undefined,false);
   await rt(a,root+'/state/players/'+a.id+'/range','PUT',99,false);
   await rt(a,root+'/state/bombs/forged','PUT',{range:999},false);
@@ -33,6 +33,19 @@ async function main(){
   await sleep(120);await rt(a,root+'/motion/'+a.id,'PUT',m);
   await rt(a,root+'/motion/'+a.id,'PUT',{...m,x:9.5,y:1.5,gx:9,gy:1,cell:'9_1'},false);
   await rt(a,root+'/motion/'+a.id,'PUT',{...m,x:2.5,y:10.5,gx:2,gy:10,cell:'2_10'},false);
+  // Waiting a full second must not buy a jump over a wall, a crate or 3 tiles.
+  const spot=(x,y)=>({x,y,gx:Math.floor(x),gy:Math.floor(y),cell:`${Math.floor(x)}_${Math.floor(y)}`,vx:0,vy:0,at:{'.sv':'timestamp'}});
+  const mine=root+'/motion/'+a.id,arena=(await rt(a,root)).state.board;
+  await rt('admin',root+'/state/board/crates','PUT',{'2_11':true,'9_9':true});
+  await sleep(1050);
+  await rt(a,mine,'PUT',spot(3.2,11.5),false); // the crate at 2_11 is between
+  await rt(a,mine,'PUT',spot(1.5,8.4),false); // three tiles
+  await rt('admin',root+'/state/players/'+a.id+'/stunUntil','PUT',Date.now()+60000);
+  await rt(a,mine,'PUT',spot(1.5,10.4),false); // stunned
+  await rt('admin',root+'/state/players/'+a.id+'/stunUntil','PUT',0);
+  await rt(a,mine,'PUT',spot(1.5,9.4)); // two free tiles after a stall
+  await sleep(1050);await rt(a,mine,'PUT',spot(1.5,11.4));
+  await rt('admin',root+'/state/board/crates','PUT',arena.crates);
   await api(a,'bomb',{room:first.room,id:'f'.repeat(32)});
   room=await rt(a,root);assert.equal(room.state.bombs['f'.repeat(32)].range,2);
   const plannedExplosion=room.state.bombs['f'.repeat(32)].explodeAt;
@@ -89,6 +102,34 @@ async function main(){
   const declined=await api(a,'invite',{target:c.id,mapId:2,cat:'lady'});
   await api(c,'decline',{room:declined.room});assert.equal(await rt(c,'bomberInvites/'+c.id+'/'+declined.room),null);
   await api(a,'leave',{room:declined.room});
+  // The daily cleaning removes old matches and their leftovers, nothing else.
+  const fresh=await api(a,'find',{mapId:0}),stale='stale-room-000000',ago=Date.now()-7200000;
+  await rt('admin','bomberRooms/'+stale,'PUT',{state:{status:'finished',createdAt:ago}});
+  await rt('admin','bomberUsers/'+c.id+'/room','PUT',stale);
+  await rt('admin',`bomberInvites/${c.id}/${stale}`,'PUT',{until:ago});
+  process.env.GCLOUD_PROJECT=project;
+  const admin=require('../../functions/node_modules/firebase-admin/lib/app');
+  const app=admin.initializeApp({projectId:project});
+  await require('../../functions/bomber_server.cjs').internals.clean();await admin.deleteApp(app);
+  assert.equal(await rt('admin','bomberRooms/'+stale),null);assert.equal(await rt('admin','bomberUsers/'+c.id),null);
+  assert.equal(await rt('admin','bomberInvites/'+c.id),null);assert((await rt(a,'bomberRooms/'+fresh.room)).state);
+  await api(a,'leave',{room:fresh.room});
+  // Writing more often must not buy speed: the margin grows with the time passed.
+  // In its own room and last, so these writes do not delay the bomb's trigger.
+  const runA=await api(a,'find',{mapId:0}),runB=await api(b,'find',{mapId:0});assert.equal(runA.room,runB.room);
+  await api(a,'ready',{room:runA.room});await api(b,'ready',{room:runA.room});
+  const runRoot='bomberRooms/'+runA.room,track=runRoot+'/motion/'+a.id;
+  await rt('admin',runRoot+'/state/startsAt','PUT',Date.now()-1000);
+  await rt('admin',runRoot+'/state/board/crates','PUT',{'9_9':true});
+  const from=await rt(a,track),way=from.y>6?-1:1;let y=from.y;
+  const step=(d,allowed)=>fetch(`http://${dbHost}/${track}.json?ns=${project}-default-rtdb&auth=${a.token}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(spot(from.x,y+way*d))}).then(r=>{if(r.ok)y+=way*d;else assert(!allowed,'an honest run was refused');});
+  await step(.01);const start=await rt(a,track);
+  for(let n=0;n<12;n++) await step(.18);
+  const burst=await rt(a,track),moved=Math.abs(burst.y-start.y),limit=5.2*(burst.at-start.at)/1000+.001;
+  assert(moved<=limit,`burst moved ${moved.toFixed(2)} tiles, limit ${limit.toFixed(2)}`);
+  // An honest run, one report every 100 ms, is never refused.
+  for(let n=0,last=Date.now();n<12;n++) {await sleep(100);const t=Date.now();await step(2.6*(t-last)/1000,true);last=t;}
+  await api(a,'leave',{room:runA.room});
   console.log('Bomber emulator checks passed: matching, invitations, outfits, countdown, own motion, denied teleports/deletions/forged stats and authoritative bombs/results.');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

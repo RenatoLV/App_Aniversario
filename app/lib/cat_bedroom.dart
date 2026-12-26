@@ -117,7 +117,9 @@ class CatBedroomScene extends StatelessWidget {
                     child: IgnorePointer(
                       child: AnimatedContainer(
                         key: const ValueKey('bedroom-darkness'),
-                        duration: const Duration(milliseconds: 650),
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 650),
                         color: room.lamp
                             ? Colors.transparent
                             : const Color(0x990f142b),

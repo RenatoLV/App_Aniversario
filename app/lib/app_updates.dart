@@ -11,6 +11,14 @@ import 'christmas_decor.dart';
 const releasePrefix =
     'https://github.com/RenatoLV/App_Aniversario/releases/download/';
 
+/// Only files of this repository. Letters, digits and `. _ + -` after the
+/// first character leave no room for `..`, `%2e` or a query.
+bool isReleaseUrl(String url, String extension) =>
+    url.startsWith(releasePrefix) &&
+    RegExp(
+      '^[A-Za-z0-9][\\w.+-]*/[A-Za-z0-9][\\w.+-]*${RegExp.escape(extension)}\$',
+    ).hasMatch(url.substring(releasePrefix.length));
+
 class AvailableUpdate {
   final String version, url, notes;
   final int code;
@@ -48,22 +56,20 @@ class AvailableUpdate {
     final url = apk['browser_download_url'] as String;
     final code = metadata['versionCode'] as int;
     final rawSha = metadata['sha256'] as String?;
-    if (rawSha != null &&
-        rawSha.isNotEmpty &&
+    if (rawSha == null ||
         !RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(rawSha)) {
       throw const FormatException('SHA-256 inválido');
     }
-    if (!url.startsWith(releasePrefix) || code < 1 || !url.endsWith('.apk')) {
+    if (code < 1 || !isReleaseUrl(url, '.apk')) {
       throw const FormatException('Descarga no válida');
     }
-    final hasSha = rawSha != null && rawSha.isNotEmpty;
-    final patch = hasSha ? _patchFor(assets, metadata, installedCode) : null;
+    final patch = _patchFor(assets, metadata, installedCode);
     return AvailableUpdate(
       metadata['versionName'] as String,
       code,
       url,
       release['body'] as String? ?? '',
-      sha256: hasSha ? rawSha.toLowerCase() : null,
+      sha256: rawSha.toLowerCase(),
       size: metadata['size'] as int?,
       patchUrl: patch?.$1,
       patchSize: patch?.$2,
@@ -87,8 +93,7 @@ class AvailableUpdate {
             : null;
         if (size is int &&
             url is String &&
-            url.startsWith(releasePrefix) &&
-            url.endsWith('.patch')) {
+            isReleaseUrl(url, '.patch')) {
           return (url, size);
         }
       }
@@ -173,7 +178,7 @@ class _AppUpdateButtonState extends State<AppUpdateButton> {
           .cast<Map<String, dynamic>>()
           .firstWhere((a) => a['name'] == 'update.json');
       final metadataUrl = asset['browser_download_url'] as String;
-      if (!metadataUrl.startsWith(releasePrefix)) throw const FormatException();
+      if (!isReleaseUrl(metadataUrl, '.json')) throw const FormatException();
       final metadata = await client
           .get(Uri.parse(metadataUrl))
           .timeout(const Duration(seconds: 12));
@@ -210,7 +215,10 @@ class _AppUpdateButtonState extends State<AppUpdateButton> {
         update: update,
         channel: _channel,
         progressStream: _progressStream,
-        onRefresh: _check,
+        onRefresh: () async {
+          await _check();
+          return (status, update);
+        },
       ),
     );
   }
@@ -258,7 +266,7 @@ class _AppUpdateDialog extends StatefulWidget {
   final AvailableUpdate? update;
   final MethodChannel channel;
   final Stream<dynamic> progressStream;
-  final Future<void> Function() onRefresh;
+  final Future<(String, AvailableUpdate?)> Function() onRefresh;
 
   @override
   State<_AppUpdateDialog> createState() => _AppUpdateDialogState();
@@ -275,7 +283,30 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog>
   bool _checkingPermission = false;
   bool _patchFailed = false;
 
-  bool get _usePatch => widget.update?.patchUrl != null && !_patchFailed;
+  late AvailableUpdate? _update = widget.update;
+  late String _status = widget.status;
+  bool _refreshing = false;
+
+  bool get _downloading => switch (_stage) {
+    _UpdateStage.connecting ||
+    _UpdateStage.downloading ||
+    _UpdateStage.building ||
+    _UpdateStage.verifying => true,
+    _ => false,
+  };
+
+  Future<void> _refresh() async {
+    setState(() => _refreshing = true);
+    final (status, update) = await widget.onRefresh();
+    if (!mounted) return;
+    setState(() {
+      _refreshing = false;
+      _status = status;
+      _update = update;
+    });
+  }
+
+  bool get _usePatch => _update?.patchUrl != null && !_patchFailed;
   StreamSubscription<dynamic>? _sub;
 
   late final AnimationController _catsMotion = AnimationController(
@@ -302,6 +333,14 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog>
 
   @override
   void dispose() {
+    // Nobody would see it finish, and it would keep using mobile data.
+    if (_downloading) {
+      unawaited(
+        widget.channel
+            .invokeMethod<void>('cancelDownload')
+            .catchError((Object _) {}),
+      );
+    }
     _sub?.cancel();
     _catsMotion.dispose();
     super.dispose();
@@ -362,7 +401,7 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog>
   }
 
   Future<void> _startDownload() async {
-    final target = widget.update;
+    final target = _update;
     if (target == null) return;
     setState(() {
       _stage = _UpdateStage.connecting;
@@ -451,7 +490,7 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog>
   }
 
   Future<void> _openFallbackBrowser() async {
-    final target = widget.update;
+    final target = _update;
     if (target == null) return;
     try {
       await widget.channel.invokeMethod<void>('openDownload', {
@@ -484,7 +523,7 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog>
   }
 
   String get _catDialogue {
-    final target = widget.update;
+    final target = _update;
     return switch (_stage) {
       _UpdateStage.connecting => 'Maru y Lady están conectando con GitHub...',
       _UpdateStage.downloading =>
@@ -504,23 +543,21 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog>
       _UpdateStage.idle =>
         target != null
             ? '¡Llegó la v${target.version}! ${_downloadHint(target)}'
-            : widget.status,
+            : _refreshing
+            ? 'Buscando una versión nueva…'
+            : _status,
     };
   }
 
   @override
   Widget build(BuildContext context) {
-    final target = widget.update;
+    final target = _update;
     final care = CatCareScope.maybeOf(context);
     final maruOutfit = care?.outfit(CatKind.maru) ?? const CatOutfit();
     final ladyOutfit = care?.outfit(CatKind.lady) ?? const CatOutfit();
-    final downloading =
-        _stage == _UpdateStage.connecting ||
-        _stage == _UpdateStage.downloading ||
-        _stage == _UpdateStage.building ||
-        _stage == _UpdateStage.verifying;
+    final downloading = _downloading;
 
-    return AlertDialog(
+    final dialog = AlertDialog(
       key: const ValueKey('update-dialog'),
       contentPadding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
@@ -695,7 +732,7 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog>
         if (target == null)
           FilledButton.tonalIcon(
             style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
-            onPressed: widget.onRefresh,
+            onPressed: _refreshing ? null : _refresh,
             icon: const Icon(Icons.refresh_rounded, size: 18),
             label: const Text('Buscar'),
           )
@@ -758,6 +795,8 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog>
           ),
       ],
     );
+    // A touch outside must not drop a download of several minutes.
+    return PopScope(canPop: !downloading, child: dialog);
   }
 }
 

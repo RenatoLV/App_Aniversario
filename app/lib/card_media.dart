@@ -61,3 +61,26 @@ class CardMedia extends StatelessWidget {
     );
   }
 }
+
+/// A tiny decode of the card stretched to fill: it looks blurred without
+/// paying for a blur filter on every frame.
+class CardMediaBackdrop extends StatelessWidget {
+  const CardMediaBackdrop({super.key, required this.cardId});
+  final int cardId;
+  @override
+  Widget build(BuildContext context) {
+    final asset = cardAsset(cardId);
+    if (asset == null) return const SizedBox.expand();
+    return ExcludeSemantics(
+      child: Image(
+        image: ResizeImage(AssetImage(asset), width: 14),
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        filterQuality: FilterQuality.high,
+        color: const Color(0x55140a2a),
+        colorBlendMode: BlendMode.srcATop,
+        errorBuilder: (_, _, _) => const SizedBox.expand(),
+      ),
+    );
+  }
+}

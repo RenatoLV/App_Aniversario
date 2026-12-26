@@ -101,16 +101,15 @@ def optimize_celestial(file: Path):
     valid = True
     reason = ''
     with Image.open(tmp) as check:
-        if check.n_frames != n_frames:
+        # Pillow merges identical consecutive frames, so fewer frames are fine
+        # as long as the animation lasts the same.
+        total = 0
+        for f in ImageSequence.Iterator(check):
+            f.load()
+            total += int(f.info.get('duration') or 0)
+        if check.n_frames < 2 or total != sum(durations):
             valid = False
-            reason = f'frame count {check.n_frames} != {n_frames}'
-        else:
-            for f in ImageSequence.Iterator(check):
-                f.load()
-                if int(f.info.get('duration') or 0) <= 0:
-                    valid = False
-                    reason = 'zero frame duration'
-                    break
+            reason = f'{check.n_frames} frames, {total} ms != {sum(durations)} ms'
     if not valid:
         safe_unlink(tmp)
         print(f'Kept original {file.name} ({reason})', flush=True)
@@ -198,6 +197,18 @@ def main():
             for card in catalog:
                 if card['asset'] == old_rel:
                     card['asset'] = new_rel
+    # WebP merges identical frames in a row, and celestial_test checks the count.
+    for card in catalog:
+        if card['asset'].endswith('.webp'):
+            with Image.open(ROOT / card['asset']) as image:
+                frames = image.n_frames
+            if card.get('frames') not in (None, frames):
+                card['frames'] = frames
+                dart_text = re.sub(
+                    r"('" + re.escape(card['asset']) + r"',\s*)\d+",
+                    lambda m: m[1] + str(frames),
+                    dart_text,
+                )
     dart_path.write_text(dart_text, encoding='utf-8')
     catalog_path.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 

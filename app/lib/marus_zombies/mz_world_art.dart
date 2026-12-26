@@ -154,6 +154,7 @@ void _sign(Canvas c, String text, Rect r, Color color, {double font = 13}) {
     textDirection: TextDirection.ltr,
   )..layout(maxWidth: r.width - 6);
   p.paint(c, Offset(r.center.dx - p.width / 2, r.center.dy - p.height / 2));
+  p.dispose();
 }
 
 void _barrel(Canvas c, double x, double y, {Color color = _wood}) {

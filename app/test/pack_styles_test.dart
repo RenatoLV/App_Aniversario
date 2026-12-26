@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nuestro_rincon/cat_character.dart';
 import 'package:nuestro_rincon/celestial_reveal.dart';
@@ -13,6 +16,21 @@ import 'package:nuestro_rincon/pack_styles.dart';
 import 'package:nuestro_rincon/store.dart';
 import 'package:nuestro_rincon/ten_pack_table.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+const _shots = String.fromEnvironment('PACK_SHOTS');
+
+Future<void> _capture(WidgetTester t, Enum style, int step) async {
+  if (_shots.isEmpty || step.isOdd) return;
+  final layer = t.binding.renderViews.first.debugLayer! as OffsetLayer;
+  final box = t.getRect(find.byKey(const ValueKey('pack-stage')));
+  await t.runAsync(() async {
+    final image = await layer.toImage(box, pixelRatio: .6);
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    final name = '${style.name}-${step.toString().padLeft(2, '0')}';
+    File('$_shots/$name.png').writeAsBytesSync(data!.buffer.asUint8List());
+    image.dispose();
+  });
+}
 
 void _phone(WidgetTester t, Size size, double text) {
   t.view.physicalSize = size;
@@ -35,7 +53,7 @@ void main() {
     'Each opening is seen once before any repeats, never twice in a row',
     () {
       for (var seed = 0; seed < 40; seed++) {
-        final bag = OpeningBag(PackStyle.values, random: Random(seed));
+        final bag = OpeningBag([1, 2, 3, 4, 5], random: Random(seed));
         final seen = [for (var i = 0; i < 20; i++) bag.next()];
         for (var round = 0; round < 4; round++) {
           expect(seen.skip(round * 5).take(5).toSet().length, 5);
@@ -46,6 +64,29 @@ void main() {
       }
     },
   );
+
+  test('Each cat has five openings of its own besides the shared ones', () {
+    for (final cat in CatKind.values) {
+      final styles = PackStyle.of(cat);
+      expect(styles.where((s) => s.cat == null).length, 5);
+      expect(styles.where((s) => s.cat == cat).length, 5);
+      expect(styles.length, 10);
+    }
+  });
+
+  test('The round of openings goes on after closing the app', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    OpeningBag<PackStyle> open() =>
+        OpeningBag(PackStyle.of(CatKind.maru), prefs: prefs, key: 'k');
+    // One opening per session: ten sessions show the ten.
+    final seen = [for (var i = 0; i < 10; i++) open().next()];
+    expect(seen.toSet().length, 10);
+    expect(open().next(), isNot(seen.last));
+    // A saved name that no longer exists is ignored.
+    await prefs.setStringList('k', ['gone', 'gone too']);
+    expect(PackStyle.of(CatKind.maru), contains(open().next()));
+  });
 
   test('The cat never jumps: its movement is continuous in every opening', () {
     for (final style in PackStyle.values) {
@@ -88,22 +129,30 @@ void main() {
   testWidgets('Every single and multiple opening paints from start to end', (
     t,
   ) async {
-    for (var i = 0; i < 5; i++) {
-      for (final multi in [null, MultiPackStyle.values[i]]) {
+    _phone(t, const Size(390, 844), 1);
+    for (var i = 0; i < PackStyle.values.length; i++) {
+      final style = PackStyle.values[i];
+      for (final multi in [
+        null,
+        if (i < MultiPackStyle.values.length) MultiPackStyle.values[i],
+      ]) {
         for (var step = 0; step <= 20; step++) {
           await t.pumpWidget(
             MaterialApp(
+              builder: (context, child) =>
+                  ColoredBox(color: const Color(0xfffff6e8), child: child),
               home: PackOpeningStage(
                 animation: AlwaysStoppedAnimation(step / 20),
                 volume: i % 2,
                 opening: true,
-                style: PackStyle.values[i],
+                style: style,
                 multi: multi,
-                cat: CatKind.values[i % 2],
+                cat: style.cat ?? CatKind.values[i % 2],
               ),
             ),
           );
           expect(t.takeException(), isNull, reason: '$i $multi $step');
+          await _capture(t, multi ?? style, step);
         }
         expect(
           find.byKey(const ValueKey('multi-pack-opening')),
@@ -188,16 +237,18 @@ void main() {
         await t.pumpWidget(
           MaterialApp(key: ValueKey(special), home: const Text('inicio')),
         );
-        showDialog<void>(
-          context: t.element(find.text('inicio')),
-          useSafeArea: false,
-          builder: (_) => TenPackTable(
-            volume: 0,
-            colorOf: rarityColor,
-            rarities: [
-              for (var i = 0; i < 10; i++)
-                i < special ? CardRarity.celestial : CardRarity.values[i % 6],
-            ],
+        unawaited(
+          showDialog<void>(
+            context: t.element(find.text('inicio')),
+            useSafeArea: false,
+            builder: (_) => TenPackTable(
+              volume: 0,
+              colorOf: rarityColor,
+              rarities: [
+                for (var i = 0; i < 10; i++)
+                  i < special ? CardRarity.celestial : CardRarity.values[i % 6],
+              ],
+            ),
           ),
         );
         await t.pump();

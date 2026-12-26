@@ -6,7 +6,7 @@ import 'package:nuestro_rincon/store.dart';
 import 'package:nuestro_rincon/game.dart';
 
 void main() {
-  testWidgets('Dragging places the first block in the cell under the finger', (
+  testWidgets('The dragged piece floats over the finger and lands where it is seen', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 900);
@@ -19,9 +19,14 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: BlockScreen(store: store)));
     await tester.pump();
     final source = find.byType(Draggable<int>).first;
-    final target = find.byType(DragTarget<int>).at(35);
-    final destination = tester.getCenter(target);
+    final target = find.byKey(const ValueKey('tile-35'));
+    // Two blocks wide: its center is half a cell to the right of tile 35, and
+    // it floats half its height plus 48 above the finger.
+    final step = tester.getSize(target).width;
+    final destination =
+        tester.getCenter(target) + Offset(step / 2, step / 2 + 48);
     final gesture = await tester.startGesture(tester.getCenter(source));
+    await tester.pump();
     await gesture.moveBy(const Offset(0, -25));
     await tester.pump();
     await gesture.moveTo(destination);

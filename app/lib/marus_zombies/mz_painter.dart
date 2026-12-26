@@ -2,6 +2,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
+import '../text_cache.dart';
 import 'mz_catalog.dart';
 import 'mz_simulation.dart';
 import 'mz_scenery.dart';
@@ -63,8 +64,9 @@ void mzText(
   Color color, {
   FontWeight weight = FontWeight.w800,
 }) {
-  final painter = TextPainter(
-    text: TextSpan(
+  final painter = textCache.get(
+    ('mz', text, size, weight, color),
+    () => TextSpan(
       text: text,
       style: TextStyle(
         fontFamily: 'Nunito',
@@ -73,8 +75,7 @@ void mzText(
         color: color,
       ),
     ),
-    textDirection: TextDirection.ltr,
-  )..layout();
+  );
   painter.paint(c, p - Offset(painter.width / 2, painter.height / 2));
 }
 
@@ -212,6 +213,7 @@ class MzBoardPainter extends CustomPainter {
     this.secondStagePowers = true,
     this.finalDefenderPowers = true,
     this.refinedBoss = true,
+    super.repaint,
   });
   final MzSimulation sim;
   final MzCat? selected;
@@ -700,8 +702,9 @@ class MzBoardPainter extends CustomPainter {
           MzPower.spray => Icons.water_drop_outlined,
         };
         c.drawCircle(pos, g.cw * .23, Paint()..color = const Color(0xffa5e7ed));
-        final glyph = TextPainter(
-          text: TextSpan(
+        final glyph = textCache.get(
+          ('mz-icon', icon, g.cw),
+          () => TextSpan(
             text: String.fromCharCode(icon.codePoint),
             style: TextStyle(
               fontFamily: icon.fontFamily,
@@ -709,8 +712,7 @@ class MzBoardPainter extends CustomPainter {
               color: mzInk,
             ),
           ),
-          textDirection: TextDirection.ltr,
-        )..layout();
+        );
         glyph.paint(c, pos - Offset(glyph.width / 2, glyph.height / 2));
       } else if (p.tuna) {
         mzBox(

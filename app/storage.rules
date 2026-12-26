@@ -5,7 +5,7 @@ service firebase.storage {
       function member() {
         return request.auth != null && firestore.exists(/databases/(default)/documents/spaces/$(space)/members/$(request.auth.uid));
       }
-      allow read: if member();
+      allow get: if member(); // The path is in the note; nobody needs a listing.
       allow create: if member() && request.resource.size < 6 * 1024 * 1024 && request.resource.contentType.matches('image/(png|jpeg|webp)');
     }
   }

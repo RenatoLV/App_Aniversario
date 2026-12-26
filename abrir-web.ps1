@@ -1,14 +1,23 @@
 $ErrorActionPreference = 'Stop'
 $appDirectory = Join-Path $PSScriptRoot 'app'
-$flutterCommand = 'C:\src\flutter\bin\flutter.bat'
-$pythonCommand = 'C:\Python314\python.exe'
+# El PATH manda; las rutas fijas quedan como respaldo de este computador.
+function Find-Tool([string[]]$names, [string[]]$paths) {
+    foreach ($path in $paths) { if ($path -and (Test-Path -LiteralPath $path)) { return $path } }
+    # El python de WindowsApps solo abre la tienda.
+    Get-Command $names -CommandType Application -ErrorAction SilentlyContinue |
+        Where-Object { $_.Source -notlike '*\WindowsApps\*' } | Select-Object -First 1 -ExpandProperty Source
+}
+$sdk = if ($env:FLUTTER_ROOT) { Join-Path $env:FLUTTER_ROOT 'bin\flutter.bat' }
+$flutterCommand = Find-Tool 'flutter.bat' @($sdk)
+if (!$flutterCommand) { $flutterCommand = Find-Tool 'flutter.bat' @('C:\src\flutter\bin\flutter.bat') }
+$pythonCommand = Find-Tool 'python.exe' @()
+if (!$pythonCommand) { $pythonCommand = Find-Tool 'python.exe' @('C:\Python314\python.exe') }
 $webPort = 7360
 $webUrl = "http://127.0.0.1:$webPort/"
 
 try {
-    if (!(Test-Path -LiteralPath $flutterCommand) -or !(Test-Path -LiteralPath $pythonCommand)) {
-        throw 'No se encontro Flutter o Python en las rutas configuradas.'
-    }
+    if (!$flutterCommand) { throw 'No se encontro Flutter. Instalalo o define FLUTTER_ROOT.' }
+    if (!$pythonCommand) { throw 'No se encontro Python. Instalalo y agregalo al PATH.' }
     Set-Location -LiteralPath $appDirectory
     Write-Host 'Compilando Anivermaru para web...' -ForegroundColor Cyan
     & $flutterCommand build web --release

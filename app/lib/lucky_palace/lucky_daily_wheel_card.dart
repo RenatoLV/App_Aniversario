@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -105,7 +106,7 @@ class _LuckyDailyWheelCardState extends State<LuckyDailyWheelCard>
         if (!mounted) return;
       }
       GameAudio.instance.play(GameSfx.casinoPayout);
-      HapticFeedback.mediumImpact();
+      unawaited(HapticFeedback.mediumImpact());
       widget.onSettled();
       setState(() {});
       if (clock.value < 1) await clock.forward();

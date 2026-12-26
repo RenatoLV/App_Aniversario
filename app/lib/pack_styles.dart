@@ -1,7 +1,10 @@
 import 'dart:math' as math;
 import 'dart:ui' show Offset;
 
+import 'cat_care.dart' show CatKind;
 import 'game_audio.dart';
+
+export 'opening_bag.dart';
 
 typedef PackCue = (double at, GameSfx sound);
 
@@ -24,10 +27,83 @@ enum PackStyle {
   ]),
 
   /// Hugs the wrapper and shakes it until it bursts.
-  shake([(.24, GameSfx.packShake), (.52, GameSfx.packPop)]);
+  shake([(.24, GameSfx.packShake), (.52, GameSfx.packPop)]),
+
+  /// Maru rams the wrapper twice with his head.
+  headbutt([
+    (.3, GameSfx.packWhoosh),
+    (.36, GameSfx.packCrinkle),
+    (.44, GameSfx.packWhoosh),
+    (.5, GameSfx.packPop),
+  ], cat: CatKind.maru),
+
+  /// Maru bats a ball of yarn that bounces off the seal.
+  yarn([
+    (.3, GameSfx.packWhoosh),
+    (.4, GameSfx.packCrinkle),
+    (.5, GameSfx.packPop),
+  ], cat: CatKind.maru),
+
+  /// Maru ties a rope to the strip and pulls backwards.
+  rope([
+    (.26, GameSfx.packCrinkle),
+    (.46, GameSfx.packTear),
+  ], cat: CatKind.maru),
+
+  /// Maru digs along the seal with both paws.
+  dig([
+    (.24, GameSfx.packCrinkle),
+    (.36, GameSfx.packClaw),
+    (.48, GameSfx.packTear),
+  ], cat: CatKind.maru),
+
+  /// Maru sniffs the wrapper and sneezes the seal away.
+  sneeze([
+    (.24, GameSfx.packCrinkle),
+    (.44, GameSfx.packWhoosh),
+    (.48, GameSfx.packPop),
+  ], cat: CatKind.maru),
+
+  /// Lady lifts the wrapper with a magic wand.
+  wand([
+    (.2, GameSfx.packWhoosh),
+    (.42, GameSfx.reveal),
+    (.5, GameSfx.packPop),
+  ], cat: CatKind.lady),
+
+  /// Lady blows a kiss that melts the seal.
+  kiss([(.34, GameSfx.reveal), (.5, GameSfx.packPop)], cat: CatKind.lady),
+
+  /// Lady dances across with a ribbon tied to the strip.
+  ribbon([
+    (.3, GameSfx.packWhoosh),
+    (.48, GameSfx.packTear),
+  ], cat: CatKind.lady),
+
+  /// Lady pulls the loose end of a big bow.
+  bow([
+    (.28, GameSfx.packCrinkle),
+    (.42, GameSfx.packWhoosh),
+    (.5, GameSfx.packPop),
+  ], cat: CatKind.lady),
+
+  /// Lady floats down with a parasol and throws it at the seal.
+  parasol([
+    (.08, GameSfx.packWhoosh),
+    (.4, GameSfx.packWhoosh),
+    (.5, GameSfx.packPop),
+  ], cat: CatKind.lady);
 
   final List<PackCue> cues;
-  const PackStyle(this.cues);
+
+  /// The only one who opens it this way; null when both do.
+  final CatKind? cat;
+  const PackStyle(this.cues, {this.cat});
+
+  static List<PackStyle> of(CatKind cat) => [
+    for (final style in values)
+      if (style.cat == null || style.cat == cat) style,
+  ];
 }
 
 /// How ten wrappers are opened together.
@@ -65,27 +141,6 @@ enum MultiPackStyle {
 
   final List<PackCue> cues;
   const MultiPackStyle(this.cues);
-}
-
-/// Every option comes out once before any repeats, never twice in a row.
-class OpeningBag<T> {
-  OpeningBag(this.values, {math.Random? random})
-    : _random = random ?? math.Random();
-  final List<T> values;
-  final math.Random _random;
-  final _left = <T>[];
-  T? _last;
-
-  T next() {
-    if (_left.isEmpty) {
-      _left.addAll(values);
-      _left.shuffle(_random);
-      if (_left.length > 1 && _left.last == _last) {
-        _left.insert(0, _left.removeLast());
-      }
-    }
-    return _last = _left.removeLast();
-  }
 }
 
 /// Progress of [t] between [from] and [to], from 0 to 1.
@@ -376,19 +431,364 @@ class PackPose {
             mix(5, 58, grip),
           ),
         );
+      case PackStyle.headbutt:
+        final walk = easeOut(part(t, 0, .16));
+        double run(double from, double to) => smooth(part(t, from, to));
+        // Back, ram, back again, ram harder, and home.
+        var x = mix(-130, _floor.dx, walk);
+        x = mix(x, -52, run(.18, .3));
+        x = mix(x, 14, run(.3, .36));
+        x = mix(x, -60, run(.37, .44));
+        x = mix(x, 30, run(.44, .505));
+        x = mix(x, _floor.dx, run(.54, .7));
+        final first = math.sin(part(t, .35, .44) * math.pi);
+        final second = math.sin(part(t, .495, .66) * math.pi);
+        final charge = math.max(
+          math.sin(part(t, .29, .38) * math.pi),
+          math.sin(part(t, .43, .53) * math.pi),
+        );
+        return PackPose(
+          shift: Offset(first * 6 + second * 14, 0),
+          lean: first * .035 + second * .08,
+          pops: true,
+          tear: part(t, .5, .56),
+          thrown: part(t, .5, .82),
+          rise: rise,
+          cat: Offset(
+            x,
+            _floor.dy -
+                math.sin(walk * math.pi * 3).abs() * 9 * (walk < 1 ? 1 : 0),
+          ),
+          tilt: charge * .3 - .1 * math.sin(part(t, .18, .3) * math.pi),
+          gaze: .9,
+          turn: .25,
+          joy: joy,
+          front: true,
+          blink: (t > .345 && t < .4) || (t > .495 && t < .57),
+        );
+      case PackStyle.yarn:
+        final walk = easeOut(part(t, 0, .16));
+        final cat = Offset(
+          mix(-130, -24, walk),
+          _floor.dy - math.sin(walk * math.pi * 3).abs() * 9,
+        );
+        final ball = yarnAt(t);
+        final swing = part(t, .2, .36);
+        final hit = math.sin(part(t, .5, .62) * math.pi);
+        // The paw winds up behind and follows the ball for an instant.
+        final paw = t < .3
+            ? cat + Offset(mix(96, 74, smooth(part(t, .2, .28))), 78)
+            : Offset.lerp(
+                cat + const Offset(74, 78),
+                cat + const Offset(132, 34),
+                easeOut(part(t, .3, .34)),
+              )!;
+        return PackPose(
+          shift: Offset(-hit * 4, 0),
+          squash: 1 - hit * .05,
+          pops: true,
+          tear: part(t, .5, .56),
+          thrown: part(t, .5, .82),
+          rise: rise,
+          cat: cat,
+          tilt: math.sin(swing * math.pi) * .14,
+          gaze: ((ball.dx - cat.dx - 62) / 120).clamp(-1.0, 1.0),
+          turn: .25,
+          joy: joy,
+          front: true,
+          rightPaw: swing > 0 && swing < 1 ? paw : null,
+          leftPaw: swing > 0 && swing < 1 ? cat + const Offset(40, 112) : null,
+        );
+      case PackStyle.rope:
+        final walk = easeOut(part(t, 0, .18));
+        // Three pulls, each one a step back.
+        final tear =
+            .24 * smooth(part(t, .3, .38)) +
+            .3 * smooth(part(t, .42, .5)) +
+            .46 * smooth(part(t, .54, .65));
+        final pull = [
+          .3,
+          .42,
+          .54,
+        ].map((s) => math.sin(part(t, s, s + .1) * math.pi)).reduce(math.max);
+        final base = PackPose(
+          shift: Offset(-16 * walk + pull * 4, 0),
+          lean: pull * .02,
+          tear: tear,
+          fold: tear * .5,
+          cat: Offset.zero,
+        );
+        final cat = Offset(
+          mix(350, 214, walk) + tear * 14 + pull * 6,
+          _floor.dy - (walk < 1 ? math.sin(walk * math.pi * 3).abs() * 9 : 0),
+        );
+        final holding = t > .2 && t < .68;
+        return PackPose(
+          shift: base.shift,
+          lean: base.lean,
+          tear: tear,
+          fold: base.fold,
+          thrown: part(t, .68, .9),
+          rise: rise,
+          cat: cat,
+          tilt: pull * .24,
+          gaze: -1,
+          turn: -.25,
+          joy: joy,
+          front: true,
+          blink: pull > .6,
+          leftPaw: holding ? cat + Offset(22 + pull * 10, 74) : null,
+          rightPaw: holding ? cat + Offset(44 + pull * 10, 80) : null,
+        );
+      case PackStyle.dig:
+        final up = backOut(part(t, .02, .18));
+        final tear = smooth(part(t, .24, .64));
+        final digging = part(t, .2, .26) * (1 - part(t, .62, .68));
+        final beat = math.sin(t * math.pi * 44);
+        final settle = smooth(part(t, .66, .86));
+        final base = PackPose(
+          shift: Offset(beat * 1.6 * digging, 0),
+          tear: tear,
+          fold: tear * .5,
+          cat: Offset.zero,
+        );
+        final along = mix(18, 176, tear);
+        final x = mix(mix(34, 118, tear), 62, settle);
+        return PackPose(
+          shift: base.shift,
+          tear: tear,
+          fold: base.fold,
+          thrown: part(t, .68, .9),
+          rise: rise,
+          cat: Offset(x, mix(118, 26, up) + beat.abs() * 3 * digging),
+          tilt: beat * .04 * digging,
+          gaze: mix(0, 1, settle),
+          joy: joy,
+          leftPaw: base.onPack(
+            mix(mix(38, along - 16, digging), 38, settle),
+            5 + math.max(0, beat) * 24 * digging,
+          ),
+          rightPaw: base.onPack(
+            mix(mix(96, along + 18, digging), 76, settle),
+            5 + math.max(0, -beat) * 24 * digging,
+          ),
+        );
+      case PackStyle.sneeze:
+        final up = backOut(part(t, .02, .18));
+        // Sniff, sniff, a long breath in... and out.
+        final sniff = math.sin(part(t, .2, .32) * math.pi * 4).abs();
+        final breath = smooth(part(t, .32, .45)) * (1 - part(t, .455, .485));
+        final blow = math.sin(part(t, .465, .62) * math.pi);
+        final settle = smooth(part(t, .62, .84));
+        final base = PackPose(
+          shift: Offset(0, blow * 3),
+          squash: 1 - blow * .06,
+          cat: Offset.zero,
+        );
+        return PackPose(
+          shift: base.shift,
+          squash: base.squash,
+          pops: true,
+          tear: part(t, .48, .54),
+          thrown: part(t, .48, .8),
+          rise: rise,
+          cat: Offset(
+            mix(108, 62, settle),
+            mix(118, 24, up) + sniff * 5 - breath * 16 + blow * 20,
+          ),
+          tilt: -.16 * breath + .1 * blow,
+          gaze: settle,
+          joy: joy,
+          blink: breath > .4 || blow > .15,
+          leftPaw: base.onPack(mix(62, 38, settle), 5),
+          rightPaw: base.onPack(mix(138, 76, settle), 5),
+        );
+      case PackStyle.wand:
+        final walk = easeOut(part(t, 0, .16));
+        final cat = Offset(
+          mix(-130, _floor.dx - 14, walk),
+          _floor.dy - math.sin(walk * math.pi * 3).abs() * 9,
+        );
+        final lift = smooth(part(t, .22, .42)) * (1 - smooth(part(t, .54, .7)));
+        final spin = part(t, .2, .42) * math.pi * 4;
+        final point = smooth(part(t, .42, .48));
+        final holding = t > .14 && t < .72;
+        return PackPose(
+          shift: Offset(math.sin(t * math.pi * 9) * 3 * lift, -18 * lift),
+          lean: math.sin(t * math.pi * 7) * .035 * lift,
+          pops: true,
+          tear: part(t, .5, .56),
+          thrown: part(t, .5, .86),
+          rise: rise,
+          cat: cat,
+          tilt: -.06 * lift,
+          gaze: .7,
+          turn: .25,
+          joy: joy,
+          front: true,
+          leftPaw: holding ? cat + const Offset(42, 112) : null,
+          rightPaw: holding
+              ? cat +
+                    Offset(
+                      98 + math.cos(spin) * 8 * (1 - point) + 14 * point,
+                      50 + math.sin(spin) * 8 * (1 - point) - 10 * point,
+                    )
+              : null,
+        );
+      case PackStyle.kiss:
+        final walk = easeOut(part(t, 0, .18));
+        final lean = math.sin(part(t, .22, .42) * math.pi);
+        final melt = math.sin(part(t, .5, .66) * math.pi);
+        final cat = Offset(
+          mix(350, 222, walk) - lean * 8,
+          _floor.dy - math.sin(walk * math.pi * 3).abs() * 9,
+        );
+        return PackPose(
+          shift: Offset(-14 * walk, 0),
+          squash: 1 + melt * .05,
+          pops: true,
+          tear: part(t, .5, .56),
+          thrown: part(t, .5, .86),
+          rise: rise,
+          cat: cat,
+          tilt: -.16 * lean,
+          gaze: -.8,
+          turn: -.25,
+          joy: math.max(joy, .4 * lean),
+          front: true,
+          blink: lean > .45,
+          leftPaw: t > .22 && t < .44
+              ? cat + Offset(mix(56, 26, part(t, .3, .38)), 72)
+              : null,
+        );
+      case PackStyle.ribbon:
+        final walk = easeOut(part(t, 0, .18));
+        final dance = part(t, .28, .68);
+        final tear = smooth(part(t, .36, .64));
+        final base = PackPose(tear: tear, fold: tear * .5, cat: Offset.zero);
+        final cat = Offset(
+          mix(mix(-130, _floor.dx, walk), 222, smooth(dance)),
+          _floor.dy -
+              math.sin(walk * math.pi * 3).abs() * 9 -
+              math.sin(dance * math.pi * 3).abs() * 38,
+        );
+        final holding = t > .2 && t < .7;
+        return PackPose(
+          tear: tear,
+          fold: base.fold,
+          thrown: part(t, .68, .9),
+          rise: rise,
+          cat: cat,
+          tilt: math.sin(dance * math.pi * 3) * .12,
+          gaze: t > .66 ? -.9 : .8,
+          // Two full turns on her toes.
+          turn: dance > 0 && dance < 1
+              ? math.sin(dance * math.pi * 2).abs()
+              : t > .66
+              ? -.25
+              : .25,
+          joy: math.max(joy, .5 * math.sin(dance * math.pi)),
+          front: true,
+          leftPaw: holding ? cat + const Offset(26, 50) : null,
+          rightPaw: holding ? cat + const Offset(100, 40) : null,
+        );
+      case PackStyle.bow:
+        final up = backOut(part(t, .02, .2));
+        final tug = smooth(part(t, .26, .34)) * .35;
+        final pull = tug + smooth(part(t, .4, .5)) * .65;
+        final settle = smooth(part(t, .62, .84));
+        final strain = math.sin(part(t, .26, .52) * math.pi);
+        final base = PackPose(
+          shift: Offset(strain * 5, 0),
+          lean: strain * .025,
+          cat: Offset.zero,
+        );
+        return PackPose(
+          shift: base.shift,
+          lean: base.lean,
+          pops: true,
+          tear: part(t, .5, .56),
+          thrown: part(t, .5, .84),
+          rise: rise,
+          cat: Offset(mix(104, 62, settle), mix(118, 24, up)),
+          tilt: .12 * strain,
+          gaze: mix(.3, 1, settle),
+          joy: joy,
+          leftPaw: base.onPack(mix(60, 38, settle), 5),
+          rightPaw: Offset.lerp(
+            Offset.lerp(
+              base.onPack(118, 30),
+              base.onPack(196, -26),
+              pull * (1 - settle),
+            ),
+            base.onPack(76, 5),
+            settle,
+          ),
+        );
+      case PackStyle.parasol:
+        final fall = part(t, 0, .36);
+        final sway = math.sin(fall * math.pi * 3) * (1 - fall);
+        final throwing = math.sin(part(t, .36, .5) * math.pi);
+        final hit = math.sin(part(t, .5, .62) * math.pi);
+        final cat = Offset(
+          mix(120, _floor.dx, smooth(fall)) + sway * 34,
+          mix(-140, _floor.dy, easeOut(fall)),
+        );
+        return PackPose(
+          shift: Offset(hit * 5, 0),
+          lean: hit * .03,
+          pops: true,
+          tear: part(t, .5, .56),
+          thrown: part(t, .5, .82),
+          rise: rise,
+          cat: cat,
+          tilt: sway * .18 - throwing * .1,
+          gaze: fall < 1 ? 0 : .8,
+          turn: fall < 1 ? 0 : .25,
+          joy: math.max(joy, fall < 1 ? .3 : 0),
+          front: true,
+          leftPaw: t < .52 ? cat + const Offset(40, 100) : null,
+          rightPaw: t < .52
+              ? cat + Offset(94 + throwing * 16, 60 - throwing * 22)
+              : null,
+        );
     }
   }
+}
+
+/// The ball of yarn: waits by the paw, flies over the wrapper, falls on the
+/// seal and rolls away.
+Offset yarnAt(double t) {
+  const rest = Offset(112, 338),
+      high = Offset(292, 56),
+      seal = Offset(172, 104);
+  if (t < .3) {
+    return Offset(mix(-20, rest.dx, easeOut(part(t, 0, .18))), rest.dy);
+  }
+  if (t < .4) return Offset.lerp(rest, high, easeOut(part(t, .3, .4)))!;
+  if (t < .5) return Offset.lerp(high, seal, easeIn(part(t, .4, .5)))!;
+  final k = part(t, .5, .74);
+  return Offset(
+    mix(seal.dx, 312, k),
+    mix(seal.dy, 340, k * k) - 70 * math.sin(k * math.pi),
+  );
 }
 
 /// Where one of the ten wrappers is, and how open it is.
 class MiniPack {
   final Offset at;
   final double angle, scale, open;
-  const MiniPack(this.at, this.angle, this.scale, this.open);
+
+  /// How far its card has travelled to the deck, from 0 to 1.
+  final double gather;
+  const MiniPack(this.at, this.angle, this.scale, this.open, this.gather);
+
+  /// Where the ten cards end up, one over the other.
+  static const deck = Offset(170, 128);
 
   static double openAt(MultiPackStyle style, int i) => switch (style) {
     MultiPackStyle.rain => .47 + (i % 5) * .055 + (i ~/ 5) * .02,
-    MultiPackStyle.tower => .5 + (9 - i) * .026,
+    MultiPackStyle.tower => .56 + (9 - i) * .022,
     _ => .48 + i * .028,
   };
 
@@ -396,14 +796,14 @@ class MiniPack {
     final start = openAt(style, i);
     final open = easeOut(part(t, start, start + .09));
     final pop = math.sin(part(t, start, start + .12) * math.pi);
-    // In the end every card gathers in one light.
-    final gather = easeIn(part(t, .88, 1));
+    // In the end every card leaves its wrapper and joins the deck.
+    final gather = smooth(part(t, .85 + i * .005, .94 + i * .005));
     late Offset at;
     var angle = 0.0, scale = 1.0;
     switch (style) {
       case MultiPackStyle.rain:
         final fall = part(t, .02 + i * .018, .2 + i * .018);
-        final home = Offset(38 + (i % 5) * 66.0, 86 + (i ~/ 5) * 94.0);
+        final home = Offset(38 + (i % 5) * 66.0, 78 + (i ~/ 5) * 108.0);
         final bounce = fall < 1
             ? 0.0
             : math.sin(part(t, .2 + i * .018, .32 + i * .018) * math.pi) * 12;
@@ -412,22 +812,21 @@ class MiniPack {
       case MultiPackStyle.fan:
         final spread = backOut(part(t, .08, .34));
         angle =
-            mix(0, (i - 4.5) * .172, spread) +
+            mix(0, (i - 4.5) * .132, spread) +
             math.sin(t * math.pi * 4 + i * .5) * .02;
         at =
-            const Offset(170, 318) +
-            Offset(math.sin(angle), -math.cos(angle)) *
-                mix(60, 196 + (i.isEven ? 14 : 0), spread);
-        scale = .92;
+            const Offset(170, 322) +
+            Offset(math.sin(angle), -math.cos(angle)) * mix(60, 158, spread);
+        scale = 1.08;
       case MultiPackStyle.tower:
         final stack = easeOut(part(t, i * .018, .1 + i * .018));
         final sway = math.sin(t * math.pi * 7) * i * .9 * part(t, .16, .4);
         final fall = part(t, .4 + (9 - i) * .008, .64 + (9 - i) * .008);
         final base = Offset(136 + sway, mix(-60, 330 - i * 27, stack));
-        final home = Offset(100 + (i % 4) * 66.0, 82 + (i ~/ 4) * 98.0);
+        final home = Offset(38 + (i % 5) * 66.0, 78 + (i ~/ 5) * 108.0);
         at = hopTo(base, home, smooth(fall), 34);
         angle =
-            mix(math.pi / 2, (i % 3 - 1) * .1, smooth(fall)) +
+            mix(math.pi / 2, (i % 3 - 1) * .05, smooth(fall)) +
             math.sin(fall * math.pi) * 2;
         scale = mix(.86, 1, fall);
       case MultiPackStyle.wheel:
@@ -441,17 +840,12 @@ class MiniPack {
       case MultiPackStyle.box:
         final fly = part(t, .36 + i * .012, .56 + i * .012);
         final home = i < 5
-            ? Offset(38 + i * 66.0, 82)
-            : Offset(38 + (i - 5) * 66.0, 172);
+            ? Offset(38 + i * 66.0, 58)
+            : Offset(38 + (i - 5) * 66.0, 150);
         at = hopTo(const Offset(170, 292), home, easeOut(fly), 46);
         angle = (1 - fly) * (i - 4.5) * .8;
         scale = fly == 0 ? 0 : mix(.35, 1, fly);
     }
-    return MiniPack(
-      Offset.lerp(at, const Offset(170, 176), gather)!,
-      angle * (1 - gather),
-      scale * (1 + pop * .16) * (1 - gather * .8),
-      open,
-    );
+    return MiniPack(at, angle, scale * (1 + pop * .16), open, gather);
   }
 }
