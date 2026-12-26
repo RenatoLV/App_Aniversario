@@ -2,6 +2,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'app_theme.dart';
 import 'audio_settings_panel.dart';
+import 'cat_selector.dart';
+import 'coin_badge.dart';
 import 'care_space_art.dart';
 import 'cat_character.dart';
 import 'cat_clothing.dart';
@@ -903,43 +905,11 @@ class _CatSwitcherPill extends StatelessWidget {
       spacing: 4,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        for (final kind in CatKind.values)
-          _Choice(
-            key: ValueKey('wardrobe-cat-${kind.name}'),
-            radius: 20,
-            selected: cat == kind,
-            onTap: () => onSelectCat(kind),
-            child: AnimatedContainer(
-              duration: _calm(context, 200),
-              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: cat == kind
-                    ? const Color(0xffdcf6ef)
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: cat == kind
-                      ? const Color(0xff5fc1ae)
-                      : Colors.transparent,
-                ),
-              ),
-              child: Align(
-                widthFactor: 1,
-                heightFactor: 1,
-                child: Text(
-                  kind == CatKind.lady ? 'Lady' : 'Maru',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: cat == kind ? FontWeight.w900 : FontWeight.w700,
-                    color: cat == kind
-                        ? const Color(0xff195a4f)
-                        : const Color(0xff6b5d7b),
-                  ),
-                ),
-              ),
-            ),
-          ),
+        CatSelector(
+          selected: cat,
+          keyPrefix: 'wardrobe-cat-',
+          onSelected: onSelectCat,
+        ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6),
           child: Row(
@@ -2012,31 +1982,33 @@ class _GarmentTile extends StatelessWidget {
                         ),
                       )
                     else
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            affordable
-                                ? Icons.monetization_on_rounded
-                                : Icons.lock_outline_rounded,
-                            size: 12,
-                            color: affordable
-                                ? const Color(0xffc78e2d)
-                                : const Color(0xff8e7c96),
-                          ),
-                          const SizedBox(width: 3),
-                          Text(
-                            '${item.price}',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
-                              color: affordable
-                                  ? const Color(0xff7f5718)
-                                  : const Color(0xff7c6e8a),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (affordable)
+                              const CoinIcon(size: 13)
+                            else
+                              const Icon(
+                                Icons.lock_outline_rounded,
+                                size: 12,
+                                color: Color(0xff8e7c96),
+                              ),
+                            const SizedBox(width: 3),
+                            Text(
+                              chileanNumber(item.price),
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                color: affordable
+                                    ? const Color(0xff7f5718)
+                                    : const Color(0xff7c6e8a),
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                   ],
                 ),

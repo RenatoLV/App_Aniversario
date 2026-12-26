@@ -227,8 +227,8 @@ void main() {
       await t.pump();
       expect(p.resume()!.toJson(), checkpoint);
       expect(s.catnip, balance);
-      await t.ensureVisible(find.text('Continuar'));
-      await t.tap(find.text('Continuar'));
+      await t.ensureVisible(find.text('Reanudar'));
+      await t.tap(find.text('Reanudar'));
       await t.pump();
       expect(s.paused, false);
       await t.pumpWidget(const SizedBox());
@@ -346,8 +346,8 @@ void main() {
       await t.pump(const Duration(seconds: 2));
       expect(s.time, time);
       expect(p.resume(), isNotNull);
-      await t.ensureVisible(find.text('Continuar'));
-      await t.tap(find.text('Continuar'));
+      await t.ensureVisible(find.text('Reanudar'));
+      await t.tap(find.text('Reanudar'));
       await t.pump();
       expect(s.paused, false);
       t.view.physicalSize = Size(size.height, size.width);

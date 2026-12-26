@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nuestro_rincon/coin_badge.dart';
 import 'package:nuestro_rincon/cat_character.dart';
 import 'package:nuestro_rincon/leap.dart';
 import 'package:nuestro_rincon/leap_screen.dart';
@@ -231,7 +232,10 @@ void main() {
       await t.tap(shop);
       await t.pump(const Duration(milliseconds: 400));
       await t.pump(const Duration(milliseconds: 400));
-      expect(find.text('Tienes ${store.coins} 🪙'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('Tienes ${coinsText(store.coins)}'),
+        findsOneWidget,
+      );
       await waveShot(t, 'leap-shop-${size.width.toInt()}');
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox());

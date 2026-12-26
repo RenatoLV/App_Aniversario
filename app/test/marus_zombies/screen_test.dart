@@ -206,7 +206,7 @@ void main() {
       final before = s.time;
       await tester.pump(const Duration(seconds: 1));
       expect(s.time, before);
-      expect(find.text('Continuar'), findsOneWidget);
+      expect(find.text('Reanudar'), findsOneWidget);
       expect(p.resume(), isNotNull);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());

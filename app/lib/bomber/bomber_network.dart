@@ -143,10 +143,10 @@ class BomberNetwork {
 
   /// Sends a turn or stop at once and a steady run every 100 ms. Writes do not
   /// wait for each other: Firebase applies them in order.
-  Future<void> sendMotion() async {
+  Future<void> sendMotion({bool force = false}) async {
     if (closed ||
         !connected ||
-        inFlight >= 6 ||
+        (inFlight >= 6 && !force) ||
         (!sim.playing && sim.status != 'settling') ||
         !sim.alive(sim.localId)) {
       return;
@@ -156,7 +156,7 @@ class BomberNetwork {
         now = DateTime.now().millisecondsSinceEpoch;
     final turned =
         lastVelocity == null || (velocity - lastVelocity!).distance > .2;
-    if (!turned && now - lastWrite < (lastPosition == p ? 1000 : 100)) return;
+    if (!force && !turned && now - lastWrite < (lastPosition == p ? 1000 : 100)) return;
     lastPosition = p;
     lastVelocity = velocity;
     lastWrite = now;
@@ -203,24 +203,43 @@ class BomberNetwork {
     } catch (_) {}
   }
 
+  /// Just inside the .6 of the server, so an edge step is not refused.
+  static const pickupReach = .55;
+  int _powerRetryAt = 0;
+  void _returnPower(String cell) {
+    sim.returnPower(cell);
+    _powerRetryAt = DateTime.now().millisecondsSinceEpoch + 400;
+  }
+
+  @visibleForTesting
+  Future<Map<String, dynamic>> send(
+    String action, [
+    Map<String, dynamic> extra = const {},
+  ]) => request(action, room: id, extra: extra);
+
   Future<void> pump() async {
     if (closed || !connected || sim.finished) return;
     unawaited(sendMotion());
     unawaited(_sync());
     final k = cellKey(sim.local.dx.floor(), sim.local.dy.floor());
     final item = objectMap(sim.powers[k]);
+    final now = DateTime.now().millisecondsSinceEpoch;
     if (sim.playing &&
         item.isNotEmpty &&
         valueNum(item['availableAt']) <= sim.now &&
         (sim.local - Offset(valueNum(item['x']) + .5, valueNum(item['y']) + .5))
                 .distance <
-            .35 &&
+            pickupReach &&
+        now >= _powerRetryAt &&
         pendingPowers.add(k)) {
       sim.takePower(k);
       try {
-        await request('pickup', room: id, extra: {'cell': k});
+        // The server measures from the last step it knows: tell it first.
+        await sendMotion(force: true);
+        final answer = await send('pickup', {'cell': k});
+        if (answer['picked'] == false) _returnPower(k);
       } catch (_) {
-        sim.returnPower(k);
+        _returnPower(k);
       } finally {
         pendingPowers.remove(k);
       }

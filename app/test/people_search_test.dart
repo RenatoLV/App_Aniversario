@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nuestro_rincon/bloc_people.dart';
+import 'package:nuestro_rincon/backend.dart';
 import 'package:nuestro_rincon/game_leaderboard.dart';
 
 void main() {
@@ -53,7 +54,7 @@ void main() {
       t.view.physicalSize = size;
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.reset);
-      final scores = StreamController<List<Map<String, dynamic>>>.broadcast();
+      final scores = StreamController<HighscoreView>.broadcast();
       await t.pumpWidget(
         MaterialApp(
           builder: (context, child) => MediaQuery(
@@ -65,7 +66,6 @@ void main() {
           home: GameLeaderboardDialog(
             gameId: 'football',
             title: 'Fútbol de patitas',
-            spaceId: null,
             scoresStream: scores.stream,
           ),
         ),
@@ -83,7 +83,7 @@ void main() {
       expect(t.getSize(retry).height, greaterThanOrEqualTo(48));
       await t.tap(retry);
       await t.pump();
-      scores.add([
+      scores.add((cached: false, rows: [
         for (var i = 0; i < 12; i++)
           {
             'user_id': '$i',
@@ -91,7 +91,7 @@ void main() {
             'nickname': 'Jugador con nombre $i',
             'score': 40 - i,
           },
-      ]);
+      ]));
       await t.pump();
       await t.pump();
       expect(find.text('40 goles seguidos'), findsOneWidget);

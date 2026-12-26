@@ -1,6 +1,6 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {transfer, unpack} = require('../inventory.cjs');
+const {transfer, unpack, reshelve} = require('../inventory.cjs');
 function doc(variants, coins = 500) {
   return {payload: JSON.stringify({'rincon.v1': JSON.stringify({coins,
     cardVariants: variants, cards: {}, rarities: {}, cardOpeners: {}, cardCollections: {},
@@ -46,4 +46,11 @@ test('Receipts keep the newest 200 and an oversized save is refused', () => {
   assert(receipts.new && receipts.old229 && !receipts.old0);
   payload.extra='x'.repeat(850000); a.payload=JSON.stringify(payload);
   assert.throws(() => transfer(a,b,'1:rare:normal','2:epic:normal','new'), /lleno/);
+});
+test('The shared list moves one copy of each traded card', () => {
+  const shown={'1:rare:normal':2,'2:epic:normal':1};
+  assert.deepEqual(reshelve(shown,'1:rare:normal','3:rare:gold'),{'1:rare:normal':1,'2:epic:normal':1,'3:rare:gold':1});
+  assert.deepEqual(reshelve(shown,'2:epic:normal','1:rare:normal'),{'1:rare:normal':3});
+  assert.deepEqual(reshelve(undefined,'2:epic:normal','1:rare:normal'),{'1:rare:normal':1});
+  assert.deepEqual(shown,{'1:rare:normal':2,'2:epic:normal':1});
 });

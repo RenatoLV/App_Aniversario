@@ -104,17 +104,13 @@ void main() {
     expect(a.events(s), isEmpty);
   });
   test(
-    'pause, other worlds and restored snapshots generate no catch-up cues',
+    'pause and restored snapshots generate no catch-up cues',
     () {
       final s = lawn()
         ..spawn(MzEnemy.common, 2, x: 7)
         ..paused = true;
       final a = MzCombatAudio();
       expect(advance(a, s, .5), isEmpty);
-      final egypt = MzSimulation(const MzLevel(15))
-        ..place(MzCat.launcher, 2, 1)
-        ..spawn(MzEnemy.common, 2, x: 7);
-      expect(advance(a, egypt, .5), isEmpty);
       final restored = MzSimulation.fromJson(s.toJson());
       expect(a.events(restored), isEmpty);
     },

@@ -272,9 +272,15 @@ class ProgressSync extends ChangeNotifier {
     _idle = Completer<void>();
     final user = _user!;
     bool scoresPending = false;
-    final raw = _raw;
     _settled = null;
+    List<Object?>? raw;
     try {
+      // A record just made may still be on its way to the preferences.
+      try {
+        await beforeRestore?.call();
+      } catch (_) {} // The store already reports a save that failed.
+      if (!_currentAccount(user)) return false;
+      raw = _raw;
       final local = snapshot();
       final base = prefs.getString('firebase.base.$user');
       final retryAt = _scoresRetryAt;
@@ -360,10 +366,54 @@ class ProgressSync extends ChangeNotifier {
   bool _currentAccount(String user) =>
       !_stopping && _user == user && Backend.uid == user;
 
+  Future<void> _untilIdle() async {
+    while (_busy) {
+      await _idle?.future;
+    }
+  }
+
+  /// Sends the records now, without waiting out an earlier failure.
+  Future<bool> syncScoresNow() async {
+    await _untilIdle();
+    _scoresRetryAt = null;
+    return sync();
+  }
+
+  /// Brings the cards the server has just moved. Returns false when something
+  /// also changed here: the person then chooses in the usual review.
+  Future<bool> pullAfterTrade() async {
+    await _untilIdle();
+    _remoteChanged = true;
+    final confirmed = await sync();
+    await _untilIdle();
+    final found = _review, user = _user;
+    if (found == null) return confirmed;
+    if (user == null ||
+        !allowRestore ||
+        found.localPayload != prefs.getString('firebase.base.$user')) {
+      return false;
+    }
+    _busy = true;
+    _idle = Completer<void>();
+    try {
+      await _restore(found.remotePayload, expectedLocal: found.localPayload);
+      _review = null;
+      status = 'Progreso sincronizado';
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      _busy = false;
+      _idle?.complete();
+      _idle = null;
+      notifyListeners();
+    }
+  }
+
   Future<void> flushForTrade() async {
     if (Backend.uid == null) throw StateError('Inicia sesión con Google.');
     await start();
-    await _idle?.future;
+    await _untilIdle();
     _remoteChanged = true;
     final confirmed = await sync();
     if (!confirmed ||

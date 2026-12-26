@@ -20,10 +20,22 @@ import 'menu_test_profiles.dart';
 
 void main() {
   test('App palette and all game cards satisfy WCAG AA contrast ratios', () {
-    expect(wcagContrastRatio(AppColors.ink, AppColors.cream), greaterThanOrEqualTo(4.5));
-    expect(wcagContrastRatio(AppColors.inkMuted, AppColors.cream), greaterThanOrEqualTo(4.5));
-    expect(wcagContrastRatio(AppColors.inkMuted, AppColors.surface), greaterThanOrEqualTo(4.5));
-    expect(wcagContrastRatio(Colors.white, AppColors.green), greaterThanOrEqualTo(4.5));
+    expect(
+      wcagContrastRatio(AppColors.ink, AppColors.cream),
+      greaterThanOrEqualTo(4.5),
+    );
+    expect(
+      wcagContrastRatio(AppColors.inkMuted, AppColors.cream),
+      greaterThanOrEqualTo(4.5),
+    );
+    expect(
+      wcagContrastRatio(AppColors.inkMuted, AppColors.surface),
+      greaterThanOrEqualTo(4.5),
+    );
+    expect(
+      wcagContrastRatio(Colors.white, AppColors.green),
+      greaterThanOrEqualTo(4.5),
+    );
 
     for (final game in homeGameCatalog) {
       for (final stop in game.colors) {
@@ -52,87 +64,99 @@ void main() {
     }
   });
 
-  testWidgets('Coins text scales freely without FittedBox across 100% and 200%', (t) async {
-    Future<double> measureCoinsHeight(Size size, double scale) async {
-      final store = await prepareMenu(t, size, scale);
-      store.coins = 1234;
-      await t.pumpWidget(RinconApp(store: store));
+  testWidgets(
+    'Coins text scales freely without FittedBox across 100% and 200%',
+    (t) async {
+      Future<double> measureCoinsHeight(Size size, double scale) async {
+        final store = await prepareMenu(t, size, scale);
+        store.coins = 1234;
+        await t.pumpWidget(RinconApp(store: store));
+        await t.pump();
+        final badge = find.byKey(const ValueKey('home-coins-badge'));
+        expect(badge, findsOneWidget);
+        expect(
+          find.ancestor(of: badge, matching: find.byType(FittedBox)),
+          findsNothing,
+        );
+        final coinsText = find.descendant(
+          of: badge,
+          matching: find.text('1.234'),
+        );
+        final height = t.getSize(coinsText).height;
+        expect(t.takeException(), isNull);
+        await t.pumpWidget(const SizedBox());
+        store.dispose();
+        return height;
+      }
+
+      final normalHeight = await measureCoinsHeight(const Size(390, 844), 1.0);
+      final scaledHeight = await measureCoinsHeight(const Size(320, 640), 2.0);
+      expect(scaledHeight, greaterThan(normalHeight * 1.5));
+
+      // Large coin balance at 320x640 x2.0 must also render without overflow.
+      final richStore = await prepareMenu(t, const Size(320, 640), 2.0);
+      richStore.coins = 50000;
+      await t.pumpWidget(RinconApp(store: richStore));
       await t.pump();
-      final badge = find.byKey(const ValueKey('home-coins-badge'));
-      expect(badge, findsOneWidget);
-      expect(
-        find.ancestor(of: badge, matching: find.byType(FittedBox)),
-        findsNothing,
-      );
-      final coinsText = find.descendant(of: badge, matching: find.text('1234'));
-      final height = t.getSize(coinsText).height;
+      expect(find.text('50.000'), findsOneWidget);
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox());
-      store.dispose();
-      return height;
-    }
+      richStore.dispose();
+    },
+  );
 
-    final normalHeight = await measureCoinsHeight(const Size(390, 844), 1.0);
-    final scaledHeight = await measureCoinsHeight(const Size(320, 640), 2.0);
-    expect(scaledHeight, greaterThan(normalHeight * 1.5));
-
-    // Large coin balance at 320x640 x2.0 must also render without overflow.
-    final richStore = await prepareMenu(t, const Size(320, 640), 2.0);
-    richStore.coins = 50000;
-    await t.pumpWidget(RinconApp(store: richStore));
-    await t.pump();
-    expect(find.text('50000'), findsOneWidget);
-    expect(t.takeException(), isNull);
-    await t.pumpWidget(const SizedBox());
-    richStore.dispose();
-  });
-
-  testWidgets('CardMedia emoji thumbnail scales safely inside tight boxes at 200%', (t) async {
-    final store = await prepareMenu(t, const Size(320, 640), 2.0);
-    await t.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: Center(
-            child: SizedBox(
-              width: 90,
-              height: 90,
-              child: CardMedia(cardId: 0, thumbnail: true),
+  testWidgets(
+    'CardMedia emoji thumbnail scales safely inside tight boxes at 200%',
+    (t) async {
+      final store = await prepareMenu(t, const Size(320, 640), 2.0);
+      await t.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 90,
+                height: 90,
+                child: CardMedia(cardId: 0, thumbnail: true),
+              ),
             ),
           ),
         ),
-      ),
-    );
-    await t.pump();
-    expect(t.getSize(find.byType(CardMedia)).width, 90);
-    expect(t.takeException(), isNull);
-    await t.pumpWidget(const SizedBox());
-    store.dispose();
-  });
+      );
+      await t.pump();
+      expect(t.getSize(find.byType(CardMedia)).width, 90);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+      store.dispose();
+    },
+  );
 
-  testWidgets('HomeGameGrid drops to 1 column when textScale >= 1.35 on 390px phone', (t) async {
-    final store = await prepareMenu(t, const Size(390, 844), 1.4);
-    await t.pumpWidget(RinconApp(store: store));
-    await t.pump();
-    final blocksCard = find.byKey(const ValueKey('game-card-blocks-v1'));
-    final wordleCard = find.byKey(const ValueKey('game-card-wordlady'));
-    await t.scrollUntilVisible(
-      blocksCard,
-      160,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await t.scrollUntilVisible(
-      wordleCard,
-      160,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(
-      t.getTopLeft(wordleCard).dy,
-      greaterThan(t.getTopLeft(blocksCard).dy),
-    );
-    expect(t.takeException(), isNull);
-    await t.pumpWidget(const SizedBox());
-    store.dispose();
-  });
+  testWidgets(
+    'HomeGameGrid drops to 1 column when textScale >= 1.35 on 390px phone',
+    (t) async {
+      final store = await prepareMenu(t, const Size(390, 844), 1.4);
+      await t.pumpWidget(RinconApp(store: store));
+      await t.pump();
+      final blocksCard = find.byKey(const ValueKey('game-card-blocks-v1'));
+      final wordleCard = find.byKey(const ValueKey('game-card-wordlady'));
+      await t.scrollUntilVisible(
+        blocksCard,
+        160,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.scrollUntilVisible(
+        wordleCard,
+        160,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(
+        t.getTopLeft(wordleCard).dy,
+        greaterThan(t.getTopLeft(blocksCard).dy),
+      );
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+      store.dispose();
+    },
+  );
 
   for (final (size, scale) in menuProfiles) {
     testWidgets(
@@ -147,7 +171,11 @@ void main() {
         final navBar = t.widget<NavigationBar>(find.byType(NavigationBar));
         expect(navBar.destinations.length, 4);
         for (final dest in navBar.destinations.cast<NavigationDestination>()) {
-          expect(dest.selectedIcon, isNotNull, reason: 'Missing selectedIcon on ${dest.label}');
+          expect(
+            dest.selectedIcon,
+            isNotNull,
+            reason: 'Missing selectedIcon on ${dest.label}',
+          );
         }
 
         // AppBar icon targets meet 48x48 and have tooltips.
@@ -155,9 +183,11 @@ void main() {
           final button = find.byTooltip(tooltip);
           expect(button.hitTestable(), findsOneWidget);
           expect(
-            t.getSize(
-              find.ancestor(of: button, matching: find.byType(IconButton)),
-            ).shortestSide,
+            t
+                .getSize(
+                  find.ancestor(of: button, matching: find.byType(IconButton)),
+                )
+                .shortestSide,
             greaterThanOrEqualTo(48),
           );
         }
@@ -166,7 +196,11 @@ void main() {
         for (final text in t.widgetList<Text>(find.byType(Text))) {
           final fontSize = text.style?.fontSize;
           if (fontSize != null) {
-            expect(fontSize, greaterThanOrEqualTo(12), reason: 'Text "${text.data}" < 12px');
+            expect(
+              fontSize,
+              greaterThanOrEqualTo(12),
+              reason: 'Text "${text.data}" < 12px',
+            );
           }
         }
 
@@ -215,7 +249,11 @@ void main() {
           await t.tap(find.text(label).last);
           await t.pump();
           await t.pump(const Duration(milliseconds: 250));
-          expect(t.takeException(), isNull, reason: 'Tab $label threw at $size x$scale');
+          expect(
+            t.takeException(),
+            isNull,
+            reason: 'Tab $label threw at $size x$scale',
+          );
         }
 
         await t.pumpWidget(const SizedBox());
@@ -224,79 +262,146 @@ void main() {
     );
   }
 
-  testWidgets('Inicio recuerda el último juego y expone Marus vs Zombies y Fútbol', (t) async {
-    final store = await prepareMenu(t, const Size(390, 844), 1.0);
-    await t.pumpWidget(RinconApp(store: store));
-    await t.pump();
+  testWidgets(
+    'Inicio recuerda el último juego y expone Marus vs Zombies y Fútbol',
+    (t) async {
+      final store = await prepareMenu(t, const Size(390, 844), 1.0);
+      await t.pumpWidget(RinconApp(store: store));
+      await t.pump();
 
-    // Launch Wordlady from grid and return -> Seguir jugando updates.
-    final wordleCard = find.byKey(const ValueKey('game-card-wordlady'));
-    await t.scrollUntilVisible(
-      wordleCard,
-      180,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await Scrollable.ensureVisible(t.element(wordleCard), alignment: .5);
-    await t.pump();
-    await t.tap(wordleCard);
-    await t.pump();
-    await t.pump(const Duration(milliseconds: 350));
-    expect(find.byType(WordleScreen), findsOneWidget);
-    t.state<NavigatorState>(find.byType(Navigator).first).pop();
-    await t.pump();
-    await t.pump(const Duration(milliseconds: 350));
+      // Launch Wordlady from grid and return -> Seguir jugando updates.
+      final wordleCard = find.byKey(const ValueKey('game-card-wordlady'));
+      await t.scrollUntilVisible(
+        wordleCard,
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await Scrollable.ensureVisible(t.element(wordleCard), alignment: .5);
+      await t.pump();
+      await t.tap(wordleCard);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 350));
+      expect(find.byType(WordleScreen), findsOneWidget);
+      t.state<NavigatorState>(find.byType(Navigator).first).pop();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 350));
 
-    final continueCard = find.byKey(const ValueKey('home-continue-card'));
-    await t.scrollUntilVisible(
-      continueCard,
-      -200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(find.text('SEGUIR JUGANDO'), findsOneWidget);
-    expect(find.text('Última partida: Wordlady'), findsOneWidget);
+      final continueCard = find.byKey(const ValueKey('home-continue-card'));
+      await t.scrollUntilVisible(
+        continueCard,
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('SEGUIR JUGANDO'), findsOneWidget);
+      expect(find.text('Última partida: Wordlady'), findsOneWidget);
 
-    // Patio favorites are now directly discoverable on Inicio.
-    final footballCard = find.byKey(const ValueKey('game-card-football'));
-    final zombiesCard = find.byKey(const ValueKey('game-card-marus-zombies'));
-    await t.scrollUntilVisible(
-      footballCard,
-      180,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(footballCard, findsOneWidget);
-    expect(zombiesCard, findsOneWidget);
+      // Patio favorites are now directly discoverable on Inicio.
+      final footballCard = find.byKey(const ValueKey('game-card-football'));
+      final zombiesCard = find.byKey(const ValueKey('game-card-marus-zombies'));
+      await t.scrollUntilVisible(
+        footballCard,
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(footballCard, findsOneWidget);
+      expect(zombiesCard, findsOneWidget);
 
-    await t.scrollUntilVisible(
-      zombiesCard,
-      -120,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await Scrollable.ensureVisible(t.element(zombiesCard), alignment: .5);
-    await t.pump();
-    await t.tap(zombiesCard);
-    await t.pump();
-    await t.pump(const Duration(milliseconds: 350));
-    expect(find.byType(MarusZombiesScreen), findsOneWidget);
-    expect(t.takeException(), isNull);
+      await t.scrollUntilVisible(
+        zombiesCard,
+        -120,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await Scrollable.ensureVisible(t.element(zombiesCard), alignment: .5);
+      await t.pump();
+      await t.tap(zombiesCard);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 350));
+      expect(find.byType(MarusZombiesScreen), findsOneWidget);
+      expect(t.takeException(), isNull);
 
-    await t.pumpWidget(const SizedBox());
-    store.dispose();
-  });
+      await t.pumpWidget(const SizedBox());
+      store.dispose();
+    },
+  );
 
-  testWidgets('Ventana cambia de paisaje y refleja día/noche y climas sin errores', (t) async {
-    for (final (size, scale) in menuProfiles) {
-      final store = await prepareMenu(t, size, scale);
-      var code = 63; // lluvia
-      var hour = 12;
+  testWidgets(
+    'Ventana cambia de paisaje y refleja día/noche y climas sin errores',
+    (t) async {
+      for (final (size, scale) in menuProfiles) {
+        final store = await prepareMenu(t, size, scale);
+        var code = 63; // lluvia
+        var hour = 12;
+        final weather = PatioWeather(
+          store.prefs,
+          client: MockClient(
+            (_) async => http.Response(
+              jsonEncode({
+                'current': {
+                  'weather_code': code,
+                  'temperature_2m': 14,
+                  'wind_speed_10m': 16,
+                },
+              }),
+              200,
+            ),
+          ),
+        );
+        await weather.refresh(force: true);
+
+        var chosenScene = 0;
+        await t.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: CatRoom(
+                  weather: weather,
+                  clock: () => DateTime(2026, 10, 3, hour),
+                  onOpenPatio: () {},
+                  onWindowSceneChanged: (i) => chosenScene = i,
+                ),
+              ),
+            ),
+          ),
+        );
+        await t.pump();
+
+        final windowTap = find.byKey(const ValueKey('home-window-view'));
+        expect(windowTap, findsOneWidget);
+        for (var step = 1; step <= WindowScene.values.length; step++) {
+          await t.tap(windowTap);
+          await t.pump();
+          expect(chosenScene, step % WindowScene.values.length);
+        }
+
+        // Exercise fog, storm, snow and night scenes across both viewport profiles.
+        for (final nextCode in [45, 95, 73, 0]) {
+          code = nextCode;
+          hour = nextCode == 0 ? 23 : 18;
+          await weather.refresh(force: true);
+          await t.pump(const Duration(milliseconds: 500));
+          expect(t.takeException(), isNull);
+        }
+
+        await t.pumpWidget(const SizedBox());
+        weather.dispose();
+        store.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'Patio permite previsualizar día, atardecer, noche, nubes, lluvia y niebla',
+    (t) async {
+      final store = await prepareMenu(t, const Size(390, 844), 1.0);
       final weather = PatioWeather(
         store.prefs,
         client: MockClient(
           (_) async => http.Response(
             jsonEncode({
               'current': {
-                'weather_code': code,
-                'temperature_2m': 14,
-                'wind_speed_10m': 16,
+                'weather_code': 0,
+                'temperature_2m': 20,
+                'wind_speed_10m': 6,
               },
             }),
             200,
@@ -305,108 +410,50 @@ void main() {
       );
       await weather.refresh(force: true);
 
-      var chosenScene = 0;
       await t.pumpWidget(
         MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: CatRoom(
-                weather: weather,
-                clock: () => DateTime(2026, 10, 3, hour),
-                onOpenPatio: () {},
-                onWindowSceneChanged: (i) => chosenScene = i,
-              ),
-            ),
+          home: PatioScreen(
+            store: store,
+            weather: weather,
+            clock: () => DateTime(2026, 10, 3, 12),
           ),
         ),
       );
       await t.pump();
 
-      final windowTap = find.byKey(const ValueKey('home-window-view'));
-      expect(windowTap, findsOneWidget);
-      for (var step = 1; step <= WindowScene.values.length; step++) {
-        await t.tap(windowTap);
-        await t.pump();
-        expect(chosenScene, step % WindowScene.values.length);
-      }
+      PatioBackdrop backdrop() =>
+          t
+                  .widget<CustomPaint>(
+                    find.byWidgetPredicate(
+                      (w) => w is CustomPaint && w.painter is PatioBackdrop,
+                    ),
+                  )
+                  .painter
+              as PatioBackdrop;
 
-      // Exercise fog, storm, snow and night scenes across both viewport profiles.
-      for (final nextCode in [45, 95, 73, 0]) {
-        code = nextCode;
-        hour = nextCode == 0 ? 23 : 18;
-        await weather.refresh(force: true);
-        await t.pump(const Duration(milliseconds: 500));
+      for (final (label, expectedSky, expectedPeriod) in [
+        ('Lluvia', PatioSky.rain, HousePeriod.day),
+        ('Niebla', PatioSky.fog, HousePeriod.day),
+        ('Nublado', PatioSky.cloudy, HousePeriod.day),
+        ('Atardecer', PatioSky.clear, HousePeriod.dusk),
+        ('Noche estrellada', PatioSky.clear, HousePeriod.night),
+        ('Clima real', PatioSky.clear, HousePeriod.day),
+      ]) {
+        await t.tap(find.byKey(const ValueKey('patio-atmosphere-menu')));
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 300));
+        await t.tap(find.text(label).last);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 400));
+        final painter = backdrop();
+        expect(painter.conditions?.sky ?? PatioSky.clear, expectedSky);
+        expect(painter.light.period, expectedPeriod);
         expect(t.takeException(), isNull);
       }
 
       await t.pumpWidget(const SizedBox());
       weather.dispose();
       store.dispose();
-    }
-  });
-
-  testWidgets('Patio permite previsualizar día, atardecer, noche, nubes, lluvia y niebla', (t) async {
-    final store = await prepareMenu(t, const Size(390, 844), 1.0);
-    final weather = PatioWeather(
-      store.prefs,
-      client: MockClient(
-        (_) async => http.Response(
-          jsonEncode({
-            'current': {
-              'weather_code': 0,
-              'temperature_2m': 20,
-              'wind_speed_10m': 6,
-            },
-          }),
-          200,
-        ),
-      ),
-    );
-    await weather.refresh(force: true);
-
-    await t.pumpWidget(
-      MaterialApp(
-        home: PatioScreen(
-          store: store,
-          weather: weather,
-          clock: () => DateTime(2026, 10, 3, 12),
-        ),
-      ),
-    );
-    await t.pump();
-
-    PatioBackdrop backdrop() =>
-        t
-                .widget<CustomPaint>(
-                  find.byWidgetPredicate(
-                    (w) => w is CustomPaint && w.painter is PatioBackdrop,
-                  ),
-                )
-                .painter
-            as PatioBackdrop;
-
-    for (final (label, expectedSky, expectedPeriod) in [
-      ('Lluvia', PatioSky.rain, HousePeriod.day),
-      ('Niebla', PatioSky.fog, HousePeriod.day),
-      ('Nublado', PatioSky.cloudy, HousePeriod.day),
-      ('Atardecer', PatioSky.clear, HousePeriod.dusk),
-      ('Noche estrellada', PatioSky.clear, HousePeriod.night),
-      ('Clima real', PatioSky.clear, HousePeriod.day),
-    ]) {
-      await t.tap(find.byKey(const ValueKey('patio-atmosphere-menu')));
-      await t.pump();
-      await t.pump(const Duration(milliseconds: 300));
-      await t.tap(find.text(label).last);
-      await t.pump();
-      await t.pump(const Duration(milliseconds: 400));
-      final painter = backdrop();
-      expect(painter.conditions?.sky ?? PatioSky.clear, expectedSky);
-      expect(painter.light.period, expectedPeriod);
-      expect(t.takeException(), isNull);
-    }
-
-    await t.pumpWidget(const SizedBox());
-    weather.dispose();
-    store.dispose();
-  });
+    },
+  );
 }

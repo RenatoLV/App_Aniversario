@@ -7,7 +7,7 @@ const {getAuth} = require('firebase-admin/auth');
 const {getFirestore, FieldValue} = require('firebase-admin/firestore');
 const logger = require('firebase-functions/logger');
 const reply = require('./http_error.cjs');
-const {unpack, owns, transfer, variant} = require('./inventory.cjs');
+const {unpack, owns, transfer, variant, reshelve} = require('./inventory.cjs');
 initializeApp();
 Object.assign(exports, require('./bomber_server.cjs'));
 const db = getFirestore();
@@ -134,10 +134,14 @@ exports.cardTrades = onRequest({region: 'us-central1', cors: true,
         }
         if (input.choice === 'accept') {
           const fromRef = progress(trade.fromUid), toRef = progress(trade.toUid);
-          const [fromDoc, toDoc] = await Promise.all([tx.get(fromRef), tx.get(toRef)]);
+          const fromShelf = db.doc(`card_collections/${trade.fromUid}`), toShelf = db.doc(`card_collections/${trade.toUid}`);
+          const [fromDoc, toDoc, fromShown, toShown] = await Promise.all([fromRef, toRef, fromShelf, toShelf].map(ref => tx.get(ref)));
           const [fromPayload, toPayload] = transfer(fromDoc.data(), toDoc.data(), trade.give, trade.receive, input.id);
           tx.update(fromRef, {payload: fromPayload, revision: fromDoc.data().revision + 1, updatedAt: FieldValue.serverTimestamp()});
           tx.update(toRef, {payload: toPayload, revision: toDoc.data().revision + 1, updatedAt: FieldValue.serverTimestamp()});
+          // Whoever shares keeps an honest list; nobody starts sharing by trading.
+          if (fromShown.exists) tx.update(fromShelf, {variants: reshelve(fromShown.data().variants, trade.give, trade.receive)});
+          if (toShown.exists) tx.update(toShelf, {variants: reshelve(toShown.data().variants, trade.receive, trade.give)});
         }
         tx.update(request, {status: ({accept:'accepted',reject:'rejected',cancel:'cancelled'})[input.choice],
           updatedAt: FieldValue.serverTimestamp()});

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'cat_character.dart';
+import 'coin_badge.dart';
 import 'football_screen.dart';
 import 'house_day_cycle.dart';
 import 'patio_art.dart';
@@ -167,19 +168,20 @@ class _PatioScreenState extends State<PatioScreen>
               animation: widget.store,
               builder: (context, _) => Padding(
                 padding: const EdgeInsets.only(right: 16),
-                child: Center(
-                  child: Text(
-                    '● ${widget.store.coins}',
-                    style: const TextStyle(fontWeight: FontWeight.w800),
-                  ),
-                ),
+                child: Center(child: CoinBadge(widget.store.coins)),
               ),
             ),
           ],
         ),
         body: SafeArea(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+            // Wider than this, the garden would only look flattened.
+            padding: EdgeInsets.fromLTRB(
+              math.max(16, (MediaQuery.sizeOf(context).width - 760) / 2),
+              0,
+              math.max(16, (MediaQuery.sizeOf(context).width - 760) / 2),
+              24,
+            ),
             children: [
               PatioWeatherBar(weather: weather, light: light),
               AnimatedBuilder(
@@ -197,7 +199,10 @@ class _PatioScreenState extends State<PatioScreen>
                   final width = bounds.maxWidth,
                           // Larger text stacks the buttons: the cats keep their lawn.
                           height =
-                          (width * 1.04).clamp(330.0, 430.0) +
+                          math.max(
+                            (width * 1.04).clamp(330.0, 430.0),
+                            width * .72,
+                          ) +
                           (MediaQuery.textScalerOf(context).scale(1) - 1).clamp(
                                 0.0,
                                 1.0,

@@ -37,7 +37,7 @@ Además de la APK en Releases y los scripts locales de PC (`probar-en-pc.ps1` y 
    ```
 4. Si una versión cambia reglas (`firestore.rules`, `storage.rules`, `database.rules.json`) o `app/functions/`, desplegar **antes** de publicar la APK o la web (desde `app/`):
    ```powershell
-   firebase deploy --only "firestore:rules,storage,database,functions" --project cumplemes
+   firebase deploy --only "firestore,storage,database,functions" --project cumplemes
    ```
 
 En la versión web funcionan todos los juegos Flutter, La casita, Sobres, Colección, Nuestro bloc, rankings globales y Bomber Miau en línea. Uncanny Cat Golf, la cámara 3D, la vibración, la inclinación física y el actualizador de APK siguen siendo exclusivos de la APK Android.

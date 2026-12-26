@@ -26,8 +26,8 @@ class MzFieldGuide extends StatelessWidget {
         if (level.id == 0)
           'Empiezas con tres carriles y el Lanzador. Protege la casa a la izquierda.',
         'Toca una carta y una casilla libre, o arrástrala al jardín. En pantallas pequeñas, confirma la casilla.',
-        'Toca la hierba para recoger 25. El coste se paga al colocar; el contador de la carta indica su recarga. Desactiva las herramientas para recoger recursos.',
-        'Pala: retira un gato sin devolver su coste. Atún: recoge una lata y toca un gato para su poder; Gatitos bomba explota solo. En pantallas pequeñas, confirma antes de usarlo.',
+        'Toca la hierba para recoger 25. El costo se paga al colocar; el contador de la carta indica su recarga. Desactiva las herramientas para recoger recursos.',
+        'Pala: retira un gato sin devolver su costo. Atún: recoge una lata y toca un gato para su poder; Gatitos bomba explota solo. En pantallas pequeñas, confirma antes de usarlo.',
         'Los invasores pueden dejar atún y, muy raramente, Pellizco, Puntero o Spray. Recógelos y abre Poderes para gastar sus cargas gratis (máximo tres de cada uno). Se conservan al suspender esta partida.',
         'Cada invasor derrotado da 2 monedas para tus sobres. Primera victoria de una misión: 100 monedas; al repetirla: 40. Los avances se abonan con el guardado y al terminar, sin duplicar recompensas al reabrir.',
         'Conos y baldes absorben daño. Cada Roomba despeja su carril una vez. Pierdes si llega un invasor por un carril que ya gastó su Roomba; vence a toda la horda para ganar.',

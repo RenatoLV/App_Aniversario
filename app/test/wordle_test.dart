@@ -111,7 +111,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await openWordlady(tester, store);
       await tester.pump(const Duration(seconds: 2));
-      expect(find.text('Pista · 50 🪙'), findsOneWidget);
+      expect(find.byKey(const ValueKey('buy-wordle-hint')), findsOneWidget);
       expect(store.coins, 130);
     },
   );

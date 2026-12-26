@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../cat_character.dart';
+import '../coin_badge.dart';
 
 /// Ending of the five-level campaign. It only shows what was already paid.
 class SpaceVictoryOverlay extends StatefulWidget {
@@ -112,8 +113,8 @@ class _SpaceVictoryOverlayState extends State<SpaceVictoryOverlay>
                     _reward(),
                     const SizedBox(height: 10),
                     Text(
-                      '${widget.score} puntos · Récord: ${widget.best}\n'
-                      '${widget.coins} monedas en total',
+                      '${chileanNumber(widget.score)} puntos · Récord: ${chileanNumber(widget.best)}\n'
+                      '${coinsText(widget.coins)} en total',
                       textAlign: TextAlign.center,
                       style: const TextStyle(color: Color(0xffd7e6ff)),
                     ),

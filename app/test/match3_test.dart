@@ -104,17 +104,17 @@ void main() {
     expect(g.hammers, 2);
   });
   test(
-    'Direct hits breaking frosting or chocolate also damage jelly underneath',
+    'Direct hits spend their wave on the blocker, and the next one on its jelly',
     () {
-      // Single frosting layer broken directly by hammer or rocket clears jelly.
+      // Single frosting layer broken directly by hammer keeps its jelly.
       final g = SweetGame(level: 2, seed: 12345);
       expect(g.cells[20].frosting, 1);
       expect(g.cells[20].jelly, 1);
       expect(g.hammer(20), isTrue);
       expect(g.cells[20].frosting, 0);
-      expect(g.cells[20].jelly, 0);
+      expect(g.cells[20].jelly, 1);
 
-      // Line rocket breaking frosting (24) and chocolate (39) clears 1 jelly layer on both.
+      // Line rocket breaking frosting (24) and chocolate (39) leaves the jelly of both.
       g.cells[24].frosting = 1;
       g.cells[24].color = -1;
       g.cells[24].jelly = 1;
@@ -124,12 +124,12 @@ void main() {
       g.cells[21].special = SweetSpecial.row;
       expect(g.hammer(21), isTrue);
       expect(g.cells[24].frosting, 0);
-      expect(g.cells[24].jelly, 0);
+      expect(g.cells[24].jelly, 1);
       expect(g.hammer(39), isTrue);
       expect(g.cells[39].chocolate, isFalse);
-      expect(g.cells[39].jelly, 1);
+      expect(g.cells[39].jelly, 2);
 
-      // Thick frosting shields jelly until the frosting layer actually breaks.
+      // Thick frosting shields jelly until a wave after it breaks.
       final g4 = board();
       g4.cells[20]
         ..frosting = 2
@@ -139,7 +139,7 @@ void main() {
       expect(g4.cells[20].jelly, 2);
       expect(g4.hammer(20), isTrue);
       expect(g4.cells[20].frosting, 0);
-      expect(g4.cells[20].jelly, 1);
+      expect(g4.cells[20].jelly, 2);
     },
   );
   test('Free switch and extra moves are finite; locked cells cannot move', () {

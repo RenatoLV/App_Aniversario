@@ -274,29 +274,64 @@ class PawSliderThumb extends SliderComponentShape {
   }
 }
 
+/// Opens the sound panel and shows at a glance whether the game is silent.
 class AudioSettingsButton extends StatelessWidget {
   final Color? color;
   final VoidCallback? onOpen, onClose;
-  const AudioSettingsButton({super.key, this.color, this.onOpen, this.onClose});
+  final ButtonStyle? style;
+  final bool _labelled;
+  const AudioSettingsButton({super.key, this.color, this.onOpen, this.onClose})
+    : style = null,
+      _labelled = false;
+
+  /// With its name written, for menus and pauses.
+  const AudioSettingsButton.labelled({
+    super.key,
+    this.style,
+    this.onOpen,
+    this.onClose,
+  }) : color = null,
+       _labelled = true;
+
+  /// Nothing can be heard: both are off or turned all the way down.
+  static bool get silent {
+    final audio = GameAudio.instance;
+    return !(audio.effectsEnabled && audio.effectsVolume > 0) &&
+        !(audio.musicEnabled && audio.musicVolume > 0);
+  }
+
+  Future<void> _open(BuildContext context) async {
+    onOpen?.call();
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AudioSettingsPanel(audio: GameAudio.instance),
+    );
+    onClose?.call();
+  }
+
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
     valueListenable: GameAudio.instance.changes,
-    builder: (context, _, child) => IconButton(
-      tooltip: 'Sonido y música',
-      icon: Icon(
-        GameAudio.instance.effectsEnabled || GameAudio.instance.musicEnabled
-            ? Icons.volume_up_rounded
-            : Icons.volume_off_rounded,
+    builder: (context, _, child) {
+      final icon = Icon(
+        silent ? Icons.volume_off_rounded : Icons.volume_up_rounded,
         color: color,
-      ),
-      onPressed: () async {
-        onOpen?.call();
-        await showDialog<void>(
-          context: context,
-          builder: (context) => AudioSettingsPanel(audio: GameAudio.instance),
-        );
-        onClose?.call();
-      },
-    ),
+      );
+      return _labelled
+          ? OutlinedButton.icon(
+              style: style,
+              onPressed: () => _open(context),
+              icon: icon,
+              label: Text(
+                silent ? 'Sonido y música · en silencio' : 'Sonido y música',
+                textAlign: TextAlign.center,
+              ),
+            )
+          : IconButton(
+              tooltip: 'Sonido y música',
+              icon: icon,
+              onPressed: () => _open(context),
+            );
+    },
   );
 }

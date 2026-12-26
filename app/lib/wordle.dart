@@ -12,6 +12,8 @@ import 'cat_character.dart';
 import 'store.dart';
 import 'game_audio.dart';
 import 'audio_settings_panel.dart';
+import 'coin_badge.dart';
+import 'game_pause_sheet.dart';
 import 'wordle_entry.dart';
 import 'game_result.dart';
 import 'motion_accents.dart';
@@ -493,6 +495,25 @@ class _WordleScreenState extends State<WordleScreen>
     if (_finished) unawaited(_showResult());
   }
 
+  bool _dictionaryBusy = false;
+  Future<void> _retryDictionary() async {
+    if (_dictionaryBusy) return;
+    setState(() => _dictionaryBusy = true);
+    String? problem;
+    try {
+      await (_dictionaryLoad ??= _readVocabulary());
+    } catch (_) {
+      _dictionaryLoad = null;
+      problem = 'Todavía no se pudo cargar el diccionario ampliado.';
+    }
+    if (!mounted) return;
+    setState(() {
+      _dictionaryBusy = false;
+      _dictionaryError = problem;
+    });
+    _focus.requestFocus();
+  }
+
   /// False when the round is damaged or belongs to another version.
   bool _restoreRound(Map<String, dynamic> saved) {
     try {
@@ -501,7 +522,12 @@ class _WordleScreenState extends State<WordleScreen>
       final daily = saved['daily'] as String?;
       if (!wordleAnswers.contains(answer) ||
           guesses.length > 6 ||
-          !guesses.every(_dictionary.contains) ||
+          // Without the long list its words cannot be checked: keep the round.
+          !guesses.every(
+            _dictionaryError == null
+                ? _dictionary.contains
+                : RegExp(r'^[A-ZÑ]{5}$').hasMatch,
+          ) ||
           // Yesterday's word is over, finished or not.
           (daily != null && daily != _dayKey(widget.store.clock()))) {
         return false;
@@ -573,7 +599,7 @@ class _WordleScreenState extends State<WordleScreen>
   };
 
   String get _result => _won
-      ? '¡Acertaste en ${_guesses.length}/6! +$_reward monedas 🪙'
+      ? '¡Acertaste en ${_guesses.length}/6! +$_reward monedas'
       : 'La palabra era $_answer. ¡Vamos por otra!';
 
   Future<void> _save() async {
@@ -706,6 +732,7 @@ class _WordleScreenState extends State<WordleScreen>
           : 'Maru y Lady te acompañan en la próxima ronda.',
       again: 'Otra palabra',
       word: _answer,
+      objective: _CopyResult(copy: _copyResult),
     );
     if (!mounted) return;
     if (next == true) {
@@ -803,7 +830,7 @@ class _WordleScreenState extends State<WordleScreen>
       builder: (dialog) => AlertDialog(
         title: const Text('¿Comprar una pista?'),
         content: Text(
-          'Lady fija una letra por 50 monedas. Tienes ${widget.store.coins}.',
+          'Lady fija una letra por 50 monedas. Tienes ${chileanNumber(widget.store.coins)}.',
         ),
         actions: [
           TextButton(
@@ -820,6 +847,17 @@ class _WordleScreenState extends State<WordleScreen>
     );
     if (mounted) _focus.requestFocus();
     return yes == true;
+  }
+
+  Future<void> _options() async {
+    if (_loading || _hintBusy) return;
+    await showGameOptions(
+      context,
+      message: 'Tu palabra se guarda sola.',
+      hint: 'Escribe con el teclado · Enter: enviar',
+      onExit: () => Navigator.pop(context),
+    );
+    if (mounted) _focus.requestFocus();
   }
 
   Future<void> _showStats() async {
@@ -872,11 +910,7 @@ class _WordleScreenState extends State<WordleScreen>
           ),
           actions: [
             if (_finished)
-              TextButton.icon(
-                onPressed: _copyResult,
-                icon: const Icon(Icons.copy_rounded, size: 18),
-                label: const Text('Copiar resultado'),
-              ),
+              _CopyResult(copy: _copyResult),
             TextButton(
               onPressed: () => Navigator.pop(dialog),
               child: const Text('Cerrar'),
@@ -888,19 +922,9 @@ class _WordleScreenState extends State<WordleScreen>
     if (mounted) _focus.requestFocus();
   }
 
-  Future<void> _copyResult() async {
-    var text = 'Resultado copiado, sin revelar la palabra.';
-    try {
-      await Clipboard.setData(
-        ClipboardData(text: wordleShare(_guesses, _answer, day: _dailyDay)),
-      );
-    } catch (_) {
-      text = 'No se pudo copiar el resultado.';
-    }
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
-    }
-  }
+  Future<void> _copyResult() => Clipboard.setData(
+    ClipboardData(text: wordleShare(_guesses, _answer, day: _dailyDay)),
+  );
 
   Widget _hintTraveler() => IgnorePointer(
     child: AnimatedBuilder(
@@ -1049,7 +1073,7 @@ class _WordleScreenState extends State<WordleScreen>
         body: const Center(child: CircularProgressIndicator()),
       );
     }
-    const colors = [Color(0xff667078), Color(0xffb88723), Color(0xff348767)];
+    const colors = [Color(0xff667078), Color(0xff9e6d08), Color(0xff348767)];
     final keyboard = <String, int>{};
     for (final guess in _guesses) {
       final marks = wordleMarks(guess, _answer);
@@ -1067,7 +1091,7 @@ class _WordleScreenState extends State<WordleScreen>
             onPressed: _showStats,
             icon: const Icon(Icons.bar_chart_rounded),
           ),
-          const AudioSettingsButton(),
+          AudioSettingsButton(onClose: _focus.requestFocus),
         ],
       ),
       body: Stack(
@@ -1090,6 +1114,11 @@ class _WordleScreenState extends State<WordleScreen>
               focusNode: _focus,
               autofocus: true,
               onKeyEvent: (_, event) {
+                if (event is KeyDownEvent &&
+                    event.logicalKey == LogicalKeyboardKey.escape) {
+                  _options();
+                  return KeyEventResult.handled;
+                }
                 if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
                   return KeyEventResult.ignored;
                 }
@@ -1144,9 +1173,10 @@ class _WordleScreenState extends State<WordleScreen>
                                       children: [
                                         _animatedCat(CatKind.maru),
                                         Expanded(
-                                          child: Text(
-                                            '${_dailyDay == null ? '5 letras · 6 intentos' : 'Palabra del día · +$_reward'}\n$_wins victorias · ${widget.store.coins} 🪙',
-                                            textAlign: TextAlign.center,
+                                          child: CoinLabel(
+                                            '${_dailyDay == null ? '5 letras · 6 intentos' : 'Palabra del día · +$_reward'}\n${_wins == 1 ? '1 victoria' : '$_wins victorias'} · ',
+                                            widget.store.coins,
+                                            align: TextAlign.center,
                                             style: const TextStyle(
                                               fontWeight: FontWeight.bold,
                                             ),
@@ -1164,11 +1194,29 @@ class _WordleScreenState extends State<WordleScreen>
                                       style: TextStyle(fontSize: 12),
                                     ),
                                     const SizedBox(height: 12),
-                                    if (_dictionaryError != null)
+                                    if (_dictionaryError != null) ...[
                                       Text(
                                         _dictionaryError!,
                                         textAlign: TextAlign.center,
                                       ),
+                                      Center(
+                                        child: TextButton.icon(
+                                          key: const ValueKey(
+                                            'wordle-retry-dictionary',
+                                          ),
+                                          style: TextButton.styleFrom(
+                                            minimumSize: const Size(48, 48),
+                                          ),
+                                          onPressed: _dictionaryBusy
+                                              ? null
+                                              : _retryDictionary,
+                                          icon: const Icon(
+                                            Icons.refresh_rounded,
+                                          ),
+                                          label: const Text('Reintentar'),
+                                        ),
+                                      ),
+                                    ],
                                     Wrap(
                                       alignment: WrapAlignment.center,
                                       spacing: 8,
@@ -1212,7 +1260,10 @@ class _WordleScreenState extends State<WordleScreen>
                                               Icons.pets,
                                               size: 18,
                                             ),
-                                            label: const Text('Pista · 50 🪙'),
+                                            label: const CoinLabel(
+                                              'Pista · ',
+                                              50,
+                                            ),
                                           ),
                                       ],
                                     ),
@@ -1372,7 +1423,9 @@ class _WordleScreenState extends State<WordleScreen>
                                         children: [
                                           for (final key in keys)
                                             Expanded(
-                                              flex: key.length > 1 ? 2 : 1,
+                                              flex: key.length > 1 || key == '⌫'
+                                                  ? 2
+                                                  : 1,
                                               child: Padding(
                                                 padding:
                                                     const EdgeInsets.symmetric(
@@ -1457,6 +1510,48 @@ class _WordleScreenState extends State<WordleScreen>
       ),
     );
   }
+}
+
+/// Copies the squares and answers on the button itself: a notice below would
+/// stay hidden behind the dialog.
+class _CopyResult extends StatefulWidget {
+  const _CopyResult({required this.copy});
+  final Future<void> Function() copy;
+  @override
+  State<_CopyResult> createState() => _CopyResultState();
+}
+
+class _CopyResultState extends State<_CopyResult> {
+  bool? _copied;
+
+  Future<void> _copy() async {
+    var copied = true;
+    try {
+      await widget.copy();
+    } catch (_) {
+      copied = false;
+    }
+    if (mounted) setState(() => _copied = copied);
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: _copied != null,
+    child: OutlinedButton.icon(
+      key: const ValueKey('wordle-copy'),
+      style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
+      onPressed: _copy,
+      icon: Icon(
+        _copied == true ? Icons.check_rounded : Icons.copy_rounded,
+        size: 18,
+      ),
+      label: Text(switch (_copied) {
+        null => 'Copiar resultado',
+        true => 'Copiado, sin la palabra',
+        false => 'No se pudo copiar. Reintentar',
+      }, textAlign: TextAlign.center),
+    ),
+  );
 }
 
 /// The five squares of a guess; the current one can shake.

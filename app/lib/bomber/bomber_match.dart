@@ -1,13 +1,14 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../cat_care.dart';
 import '../game_audio.dart';
+import '../game_pause_sheet.dart';
+import '../pc_controls.dart';
 import '../store.dart';
 import 'bomber_ai.dart';
 import 'bomber_art.dart';
@@ -20,6 +21,9 @@ import 'bomber_simulation.dart';
 
 /// What the menu should start after this match closes.
 enum BomberNext { again, harder, rematch }
+
+/// What was asked from the options, besides going on.
+enum BomberChoice { restart, leave }
 
 String bomberMessage(Object error) {
   final text = '$error';
@@ -145,7 +149,12 @@ class _BomberGameScreenState extends State<BomberGameScreen>
     _paidCoins = sim.coins;
     _paidWin = _paidWin || won;
     unawaited(() async {
-      await widget.store.rewardBomber(_rewardId, coins: _paidCoins, won: won, winCoins: _winCoins);
+      await widget.store.rewardBomber(
+        _rewardId,
+        coins: _paidCoins,
+        won: won,
+        winCoins: _winCoins,
+      );
       if (!newWin) return;
       for (final count in [5, 10]) {
         if (widget.store.bomberWins >= count) {
@@ -301,18 +310,68 @@ class _BomberGameScreenState extends State<BomberGameScreen>
     );
   }
 
+  /// Leaving a live duel gives it away: ask first.
+  Future<void> _askToLeave() async {
+    if (_leaving || _asking) return;
+    final duel =
+        sim.online && !_showResult && (sim.playing || sim.status == 'settling');
+    if (duel) {
+      _release();
+      _asking = true;
+      final yes = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          scrollable: true,
+          title: const Text('¿Rendirte?'),
+          content: const Text(
+            'La partida sigue en curso. Si sales ahora, gana tu rival.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('Salir y rendirme'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('Seguir jugando'),
+            ),
+          ],
+        ),
+      );
+      _asking = false;
+      if (!mounted) return;
+      if (yes != true) {
+        focus.requestFocus();
+        return;
+      }
+    }
+    await _exit();
+  }
+
+  bool _asking = false;
+
   Future<void> _options() async {
     _release();
     _choosing = !sim.online;
-    if (_choosing) ticker.muted = paused = true;
-    await showModalBottomSheet<void>(
+    if (_choosing) {
+      ticker.muted = paused = true;
+      GameAudio.instance.pauseGame(true);
+    }
+    final choice = await showModalBottomSheet<BomberChoice>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
       builder: (_) => BomberOptionsSheet(settings: settings, paused: paused),
     );
+    GameAudio.instance.pauseGame(false);
     if (!mounted) return;
+    if (choice != null) {
+      _choosing = false;
+      return choice == BomberChoice.restart
+          ? _exit(BomberNext.again)
+          : _askToLeave();
+    }
     _choosing = false;
     ticker.muted = paused = _away;
     setState(() {});
@@ -326,7 +385,7 @@ class _BomberGameScreenState extends State<BomberGameScreen>
     return PopScope(
       canPop: _exitCompleted,
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop) unawaited(_exit());
+        if (!didPop) unawaited(_askToLeave());
       },
       child: KeyboardListener(
         focusNode: focus,
@@ -373,7 +432,7 @@ class _BomberGameScreenState extends State<BomberGameScreen>
               children: [
                 SizedBox(height: height, child: _board(arena)),
                 Expanded(child: _controls(arena)),
-                if (_hasKeyboard) _keysHint(),
+                if (hasKeyboard) _keysHint(),
               ],
             );
           },
@@ -399,24 +458,13 @@ class _BomberGameScreenState extends State<BomberGameScreen>
                 ],
               ),
       ),
-      if (_hasKeyboard && !_showResult) _keysHint(),
+      if (hasKeyboard && !_showResult) _keysHint(),
     ],
   );
 
-  /// Browsers also report the system they run on.
-  static bool get _hasKeyboard => const {
-    TargetPlatform.windows,
-    TargetPlatform.macOS,
-    TargetPlatform.linux,
-  }.contains(defaultTargetPlatform);
-
-  Widget _keysHint() => const Padding(
-    padding: EdgeInsets.fromLTRB(12, 2, 12, 4),
-    child: Text(
-      'WASD o flechas: moverte · Espacio: bomba · Esc: opciones',
-      textAlign: TextAlign.center,
-      style: TextStyle(color: Colors.white70, fontSize: 12),
-    ),
+  Widget _keysHint() => const KeyboardHint(
+    'WASD o flechas: moverte · Espacio: bomba · Esc: opciones',
+    dark: true,
   );
 
   Widget _controls(BomberArena arena) => Row(
@@ -452,7 +500,7 @@ class _BomberGameScreenState extends State<BomberGameScreen>
               IconButton(
                 tooltip: 'Salir de la partida',
                 color: Colors.white,
-                onPressed: _leaving ? null : _exit,
+                onPressed: _leaving ? null : _askToLeave,
                 icon: const Icon(Icons.arrow_back_rounded),
               ),
               Expanded(
@@ -1071,6 +1119,16 @@ class _BomberOptionsSheetState extends State<BomberOptionsSheet> {
             widget.paused ? 'Partida en pausa' : 'Opciones',
             style: text.titleLarge,
           ),
+          const SizedBox(height: 8),
+          GamePauseActions(
+            onResume: () => Navigator.pop(context),
+            resumeLabel: widget.paused ? 'Reanudar' : 'Seguir jugando',
+            // Online, the other player decides too.
+            onRestart: widget.paused
+                ? () => Navigator.pop(context, BomberChoice.restart)
+                : null,
+            onExit: () => Navigator.pop(context, BomberChoice.leave),
+          ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Usar flechas fijas'),
@@ -1093,15 +1151,6 @@ class _BomberOptionsSheetState extends State<BomberOptionsSheet> {
           ),
           const SizedBox(height: 10),
           const BomberPowerList(),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              style: FilledButton.styleFrom(minimumSize: const Size(48, 52)),
-              onPressed: () => Navigator.pop(context),
-              child: Text(widget.paused ? 'Seguir jugando' : 'Listo'),
-            ),
-          ),
         ],
       ),
     );

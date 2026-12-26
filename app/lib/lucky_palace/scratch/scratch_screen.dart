@@ -58,6 +58,11 @@ class _ScratchScreenState extends State<ScratchScreen>
       allowPop = false,
       wheelReady = false;
   int? balance;
+
+  /// Prize of the ticket still covered. The balance already holds it, so it is
+  /// left out of sight until the ticket tells.
+  int _sealed = 0;
+  int? get shownBalance => balance == null ? null : balance! - _sealed;
   String? error;
   Timer? saveTimer;
   Future<bool>? saving;
@@ -159,6 +164,9 @@ class _ScratchScreenState extends State<ScratchScreen>
   }
 
   void _show(ScratchReceipt value, {bool fromHistory = false}) {
+    if (!fromHistory || !value.revealed) {
+      _sealed = value.revealed ? 0 : value.gross;
+    }
     ticket = value;
     theme = value.theme;
     mask = value.mask.copy();
@@ -179,6 +187,7 @@ class _ScratchScreenState extends State<ScratchScreen>
       });
       return;
     }
+    if (_short) return _noChips();
     setState(() {
       busy = true;
       phase = ScratchPhase.preparing;
@@ -198,6 +207,23 @@ class _ScratchScreenState extends State<ScratchScreen>
       if (active) {
         GameAudio.instance.play(GameSfx.paper);
         _react();
+      }
+    } on LuckyDeclined catch (e) {
+      // Too few chips is not a storage failure: nothing was lost.
+      if (e.code != 'sin-fichas-locales') return _fail(e);
+      try {
+        final b = await repo!.balance();
+        if (!mounted) return;
+        setState(() {
+          balance = b;
+          busy = false;
+          phase = ticket?.revealed == true && !catalog
+              ? ScratchPhase.revealed
+              : ScratchPhase.catalog;
+        });
+        await _noChips();
+      } catch (e) {
+        _fail(e);
       }
     } catch (e) {
       _fail(e);
@@ -259,7 +285,10 @@ class _ScratchScreenState extends State<ScratchScreen>
             revealed: result.revealed,
           );
           busy = false;
-          if (result.revealed) phase = ScratchPhase.revealed;
+          if (result.revealed) {
+            phase = ScratchPhase.revealed;
+            _sealed = 0;
+          }
         });
         if (discovered && active) {
           GameAudio.instance.play(
@@ -362,6 +391,60 @@ class _ScratchScreenState extends State<ScratchScreen>
       ? ticket!.rulesVersion
       : repo?.rulesVersion ?? ScratchRules.enhancedVersion;
 
+  /// Not an error: nothing was charged. Says what is missing and how to go on.
+  Future<void> _noChips() => showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      scrollable: true,
+      insetPadding: const EdgeInsets.all(20),
+      backgroundColor: LuckyPalette.night,
+      title: Text(
+        'Te faltan fichas',
+        style: LuckyPalette.text(22, title: true),
+      ),
+      content: Text(
+        'Un boleto cuesta ${ScratchRules.cost} fichas y tienes ${balance ?? 0}. No se cobró nada.',
+        style: LuckyPalette.text(16),
+      ),
+      actions: [
+        if (widget.store != null)
+          TextButton(
+            key: const ValueKey('scratch-short-prizes'),
+            style: _sheetButton,
+            onPressed: () {
+              Navigator.pop(ctx);
+              unawaited(_openPrizes());
+            },
+            child: const Text('Ir a Premios'),
+          ),
+        TextButton(
+          style: _sheetButton,
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Ahora no'),
+        ),
+        FilledButton(
+          key: const ValueKey('scratch-short-refill'),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            backgroundColor: LuckyPalette.goldLight,
+            foregroundColor: LuckyPalette.ink,
+          ),
+          onPressed: () {
+            Navigator.pop(ctx);
+            unawaited(_refill());
+          },
+          child: const Text('Recargar fichas gratis'),
+        ),
+      ],
+    ),
+  );
+
+  /// Sheets open outside the dark theme of the screen: their color goes along.
+  static final _sheetButton = TextButton.styleFrom(
+    minimumSize: const Size(48, 48),
+    foregroundColor: LuckyPalette.goldLight,
+  );
+
   Future<void> _details() => showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -428,7 +511,7 @@ class _ScratchScreenState extends State<ScratchScreen>
                   if (ticket != null) ...[
                     const Divider(),
                     Text(
-                      'Coste cobrado: ${ticket!.cost}',
+                      'Costo cobrado: ${ticket!.cost}',
                       style: LuckyPalette.text(16),
                     ),
                     if (ticket!.revealed) ...[
@@ -451,7 +534,7 @@ class _ScratchScreenState extends State<ScratchScreen>
                     ),
                   ],
                   Text(
-                    'Saldo exacto: ${balance ?? '—'} fichas',
+                    'Saldo exacto: ${shownBalance ?? '—'} fichas',
                     style: LuckyPalette.text(16),
                   ),
                   if (error != null)
@@ -460,12 +543,13 @@ class _ScratchScreenState extends State<ScratchScreen>
                       key: const ValueKey('scratch-error'),
                       style: LuckyPalette.text(16),
                     ),
-                  if (balance != null && balance! < ScratchRules.cost) ...[
+                  if (_short) ...[
                     Text(
-                      'Si quedan giros gratis de Lucky 777, puedes volver a jugarlos. La recarga gratuita conserva las condiciones existentes del casino.',
+                      'Te faltan fichas: un boleto cuesta ${ScratchRules.cost}. Si quedan giros gratis de Lucky 777, puedes volver a jugarlos. La recarga gratuita conserva las condiciones existentes del casino.',
                       style: LuckyPalette.text(16),
                     ),
                     TextButton(
+                      style: _sheetButton,
                       onPressed: () {
                         Navigator.pop(ctx);
                         unawaited(_refill());
@@ -478,6 +562,7 @@ class _ScratchScreenState extends State<ScratchScreen>
             ),
           ),
           TextButton(
+            style: _sheetButton,
             onPressed: () {
               Navigator.pop(ctx);
               unawaited(_history());
@@ -485,6 +570,7 @@ class _ScratchScreenState extends State<ScratchScreen>
             child: const Text('Historial de raspes'),
           ),
           TextButton(
+            style: _sheetButton,
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Cerrar'),
           ),
@@ -514,7 +600,7 @@ class _ScratchScreenState extends State<ScratchScreen>
                           title: Text(r.theme.title),
                           subtitle: Text(
                             r.revealed
-                                ? 'Premio ${r.gross} · Coste ${r.cost} · Neto ${r.net}'
+                                ? 'Premio ${r.gross} · Costo ${r.cost} · Neto ${r.net}'
                                 : 'Boleto pendiente de revelar',
                           ),
                           onTap: () => Navigator.pop(ctx, r),
@@ -695,7 +781,7 @@ class _ScratchScreenState extends State<ScratchScreen>
   Widget _wallet() => LuckyResourceValue(
     key: const ValueKey('scratch-wallet'),
     label: 'Fichas del casino',
-    value: '${balance ?? '—'}',
+    value: '${shownBalance ?? '—'}',
     icon: Icons.toll_rounded,
   );
   Widget _header({bool side = false}) => Row(
@@ -861,7 +947,11 @@ class _ScratchScreenState extends State<ScratchScreen>
       !historyView &&
       !catalog &&
       ticket?.revealed == true;
-  bool get _short => balance != null && balance! < ScratchRules.cost;
+
+  /// Never while a ticket is covered: offering chips would tell it is empty.
+  bool get _short =>
+      !_sealedTicket && balance != null && balance! < ScratchRules.cost;
+  bool get _sealedTicket => ticket != null && !ticket!.revealed;
 
   Widget _primary() {
     if (!_again) return _mainButton();
@@ -913,7 +1003,7 @@ class _ScratchScreenState extends State<ScratchScreen>
           : catalog
           ? () => unawaited(_open())
           : ticket?.revealed == true
-          ? () => unawaited(_short ? _details() : _open())
+          ? () => unawaited(_open())
           : () => unawaited(_reveal()),
       child: Text(
         error != null
@@ -925,9 +1015,11 @@ class _ScratchScreenState extends State<ScratchScreen>
             : catalog
             ? (ticket != null && !ticket!.revealed
                   ? 'CONTINUAR BOLETO'
+                  : _short
+                  ? 'MÁS FICHAS'
                   : 'ABRIR · ${ScratchRules.cost} FICHAS')
             : ticket?.revealed == true
-            ? (_short ? 'RECARGAR FICHAS' : 'OTRO IGUAL · ${ScratchRules.cost}')
+            ? (_short ? 'MÁS FICHAS' : 'OTRO IGUAL · ${ScratchRules.cost}')
             : 'REVELAR TODO',
         textAlign: TextAlign.center,
         style: LuckyPalette.text(14, title: true, color: LuckyPalette.ink),

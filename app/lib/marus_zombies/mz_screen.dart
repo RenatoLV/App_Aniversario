@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../audio_settings_panel.dart';
 import '../store.dart';
 import '../christmas_decor.dart';
 import '../game_audio.dart';
@@ -313,6 +314,7 @@ class _MarusZombiesScreenState extends State<MarusZombiesScreen> {
               onPressed: _almanac,
               icon: const Icon(Icons.menu_book_rounded),
             ),
+            const AudioSettingsButton(),
           ],
         ),
         body: Center(

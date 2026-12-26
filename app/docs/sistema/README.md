@@ -1,6 +1,6 @@
 # Lógica del sistema
 
-Punto de entrada para entender o modificar Anivermaru. Describe el código de la versión 1.16.0. Si un dato cambia, actualiza el documento en el mismo commit.
+Punto de entrada para entender o modificar Anivermaru. Describe el código de la versión 1.17.0. Si un dato cambia, actualiza el documento en el mismo commit.
 
 | Documento | Cuándo leerlo |
 | --- | --- |
@@ -16,6 +16,7 @@ Punto de entrada para entender o modificar Anivermaru. Describe el código de la
 | [musica.md](musica.md) | Vas a agregar canciones o cambiar cuándo suenan |
 | [sobres.md](sobres.md) | Vas a tocar la apertura de sobres o las escenas celestiales |
 | [bloc.md](bloc.md) | Vas a tocar notas, fotos o dibujos de Nuestro bloc |
+| [componentes-compartidos.md](componentes-compartidos.md) | Vas a mostrar monedas, una pausa, una elección de gato, teclas o textos nuevos |
 | [agregar-un-juego.md](agregar-un-juego.md) | Vas a crear un juego o una pantalla nueva |
 | [pruebas-y-actualizaciones.md](pruebas-y-actualizaciones.md) | Vas a probar en el computador, publicar en GitHub Pages o tocar actualizaciones APK |
 
@@ -53,4 +54,4 @@ Un push a `main` que toque `app/**` (excluyendo `app/docs/**`, `app/.agents/**` 
 - `.github/workflows/android-release.yml`: pruebas, emuladores Firebase, compilación y firma de la APK ARM64, parches `.patch` y publicación en GitHub Releases.
 - `.github/workflows/web-pages.yml`: `flutter analyze`, `flutter test`, compilación web con `--base-href "/App_Aniversario/"` (sin `canvaskit/` local) y publicación automática en GitHub Pages (`https://renatolv.github.io/App_Aniversario/`).
 
-Trabaja en una rama y prueba en PC y en un teléfono antes de unirla a `main`. Si cambiaste reglas o `app/functions/`, despliégalas en Firebase antes de publicar (`firebase deploy --only "firestore:rules,storage,database,functions" --project cumplemes`).
+Trabaja en una rama y prueba en PC y en un teléfono antes de unirla a `main`. Si cambiaste reglas o `app/functions/`, despliégalas en Firebase antes de publicar (`firebase deploy --only "firestore,storage,database,functions" --project cumplemes`).

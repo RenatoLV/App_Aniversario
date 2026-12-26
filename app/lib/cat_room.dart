@@ -305,10 +305,8 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
 
   /// Cats, window, door and header answer their own quick taps: petting twice
   /// must not leave the menu. Children hear the pointer before the room does.
-  Widget _ownTaps(Widget child) => Listener(
-    onPointerDown: (_) => _tapTaken = true,
-    child: child,
-  );
+  Widget _ownTaps(Widget child) =>
+      Listener(onPointerDown: (_) => _tapTaken = true, child: child);
 
   /// A double tap on the room itself opens the house. It listens without
   /// competing for the gesture: `onDoubleTap` held every button back 300 ms.
@@ -370,7 +368,10 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
           final windowWidth = width * .27;
           final windowHeight = width * .24;
           final doorTop = (height * .23).clamp(56.0, 88.0);
-          final centerGap = math.max(40.0, width - 32 - windowWidth - doorWidth);
+          final centerGap = math.max(
+            40.0,
+            width - 32 - windowWidth - doorWidth,
+          );
           final pictureSize = math.min(
             width * .20,
             math.min(centerGap * .62, (height - 96) * .36),
@@ -385,9 +386,19 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
           final decorating = widget.onDecorSlot != null;
           final cornerWidth = (height * .30).clamp(62.0, 92.0);
           final cornerHeight = (height * .42).clamp(88.0, 128.0);
-          final hungry = widget.onFeedCat == null ? null : widget.hungryCat;
-          final moment = hungry == null ? _moment : _RoomMoment.food;
-          final maruTurn = hungry == null ? _maruTurn : hungry == CatKind.maru;
+          final care = CatCareScope.maybeOf(context);
+          bool asleep(CatKind cat) => care?.resting(cat) ?? false;
+          final waiting = widget.onFeedCat == null ? null : widget.hungryCat;
+          final hungry = waiting == null || asleep(waiting) ? null : waiting;
+          var moment = hungry == null ? _moment : _RoomMoment.food;
+          var maruTurn = hungry == null ? _maruTurn : hungry == CatKind.maru;
+          // Whoever sleeps stays put: the other one takes the turn.
+          final bothAsleep = CatKind.values.every(asleep);
+          if (bothAsleep || moment == _RoomMoment.yarn && asleep(CatKind.lady)) {
+            moment = _RoomMoment.cuddle;
+          } else if (asleep(maruTurn ? CatKind.maru : CatKind.lady)) {
+            maruTurn = !maruTurn;
+          }
           final hungryName = hungry == CatKind.lady ? 'Lady' : 'Maru';
           final reduced = MediaQuery.disableAnimationsOf(context);
           final litter = moment == _RoomMoment.litter;
@@ -398,7 +409,10 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
           final cards = moment == _RoomMoment.cards;
           final caption = switch (moment) {
             _RoomMoment.cards => '¡Mira los tesoros que encontramos!',
-            _RoomMoment.cuddle => 'Maru y Lady, juntitos en casa',
+            _RoomMoment.cuddle =>
+              bothAsleep
+                  ? 'Maru y Lady duermen calentitos'
+                  : 'Maru y Lady, juntitos en casa',
             _RoomMoment.churu =>
               maruTurn
                   ? 'Maru saborea su churú'
@@ -419,53 +433,57 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
           return Column(
             children: [
               if (widget.onOpenCare != null)
-                _ownTaps(SizedBox(
-                  width: double.infinity,
-                  child: Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 8,
-                    children: [
-                      const Text(
-                        'La casita',
-                        style: TextStyle(
-                          fontSize: 21,
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xff31594c),
-                        ),
-                      ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (widget.onDecorate != null)
-                            IconButton(
-                              key: const ValueKey('home-decorate'),
-                              tooltip: 'Decorar la casita',
-                              constraints: const BoxConstraints(
-                                minWidth: 48,
-                                minHeight: 48,
-                              ),
-                              color: const Color(0xff31594c),
-                              onPressed: widget.onDecorate,
-                              icon: const Icon(Icons.format_paint_rounded),
-                            ),
-                          FilledButton.tonalIcon(
-                            onPressed: widget.onOpenCare,
-                            icon: const Icon(Icons.pets, size: 18),
-                            label: const Text('Cuidar'),
+                _ownTaps(
+                  SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      children: [
+                        const Text(
+                          'La casita',
+                          style: TextStyle(
+                            fontSize: 21,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xff31594c),
                           ),
-                        ],
-                      ),
-                    ],
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (widget.onDecorate != null)
+                              IconButton(
+                                key: const ValueKey('home-decorate'),
+                                tooltip: 'Decorar la casita',
+                                constraints: const BoxConstraints(
+                                  minWidth: 48,
+                                  minHeight: 48,
+                                ),
+                                color: const Color(0xff31594c),
+                                onPressed: widget.onDecorate,
+                                icon: const Icon(Icons.format_paint_rounded),
+                              ),
+                            FilledButton.tonalIcon(
+                              onPressed: widget.onOpenCare,
+                              icon: const Icon(Icons.pets, size: 18),
+                              label: const Text('Cuidar'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-                )),
+                ),
               if (hungry != null)
-                _ownTaps(TextButton.icon(
-                  key: const ValueKey('room-hungry-cat'),
-                  onPressed: () => widget.onFeedCat!(hungry),
-                  icon: const Icon(Icons.restaurant_rounded, size: 17),
-                  label: Text('$hungryName tiene hambre · Dar comida'),
-                ))
+                _ownTaps(
+                  TextButton.icon(
+                    key: const ValueKey('room-hungry-cat'),
+                    onPressed: () => widget.onFeedCat!(hungry),
+                    icon: const Icon(Icons.restaurant_rounded, size: 17),
+                    label: Text('$hungryName tiene hambre · Dar comida'),
+                  ),
+                )
               else
                 ConstrainedBox(
                   constraints: const BoxConstraints(minHeight: 32),
@@ -540,62 +558,66 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                       ),
                       if (hasWindow)
                         Positioned(
-                        top: 16,
-                        left: 14,
-                        child: _ownTaps(Tooltip(
-                          message:
-                              'Ventana: ${windowScene.label} · toca para cambiar paisaje',
-                          child: Semantics(
-                            button: true,
-                            label:
-                                'Cambiar paisaje de la ventana, actual: ${windowScene.label}',
-                            child: Material(
-                              color: Colors.transparent,
-                              child: InkWell(
-                                key: const ValueKey('home-window-view'),
-                                onTap: _cycleWindowScene,
-                                borderRadius: BorderRadius.circular(10),
-                                child: Container(
-                                  width: windowWidth,
-                                  height: windowHeight,
-                                  padding: const EdgeInsets.all(4.5),
-                                  decoration: BoxDecoration(
-                                    color: light.tint(
-                                      const Color(0xffb59273),
-                                      const Color(0xff675349),
-                                      const Color(0xffb68768),
-                                    ),
-                                    borderRadius: BorderRadius.circular(9),
-                                    border: Border.all(
-                                      color: light.tint(
-                                        const Color(0xff987458),
-                                        const Color(0xff4a3b37),
+                          top: 16,
+                          left: 14,
+                          child: _ownTaps(
+                            Tooltip(
+                              message:
+                                  'Ventana: ${windowScene.label} · toca para cambiar paisaje',
+                              child: Semantics(
+                                button: true,
+                                label:
+                                    'Cambiar paisaje de la ventana, actual: ${windowScene.label}',
+                                child: Material(
+                                  color: Colors.transparent,
+                                  child: InkWell(
+                                    key: const ValueKey('home-window-view'),
+                                    onTap: _cycleWindowScene,
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: Container(
+                                      width: windowWidth,
+                                      height: windowHeight,
+                                      padding: const EdgeInsets.all(4.5),
+                                      decoration: BoxDecoration(
+                                        color: light.tint(
+                                          const Color(0xffb59273),
+                                          const Color(0xff675349),
+                                          const Color(0xffb68768),
+                                        ),
+                                        borderRadius: BorderRadius.circular(9),
+                                        border: Border.all(
+                                          color: light.tint(
+                                            const Color(0xff987458),
+                                            const Color(0xff4a3b37),
+                                          ),
+                                          width: 1.4,
+                                        ),
+                                        boxShadow: const [
+                                          BoxShadow(
+                                            color: Color(0x1f000000),
+                                            blurRadius: 6,
+                                            offset: Offset(0, 3),
+                                          ),
+                                        ],
                                       ),
-                                      width: 1.4,
-                                    ),
-                                    boxShadow: const [
-                                      BoxShadow(
-                                        color: Color(0x1f000000),
-                                        blurRadius: 6,
-                                        offset: Offset(0, 3),
-                                      ),
-                                    ],
-                                  ),
-                                  child: AnimatedBuilder(
-                                    animation: Listenable.merge([
-                                      _life,
-                                      _clouds,
-                                      if (widget.weather != null)
-                                        widget.weather!,
-                                    ]),
-                                    builder: (context, _) => CustomPaint(
-                                      painter: _WindowLandscape(
-                                        _life.value,
-                                        _clouds.value,
-                                        light,
-                                        reduced: reduced,
-                                        scene: windowScene,
-                                        conditions: widget.weather?.conditions,
+                                      child: AnimatedBuilder(
+                                        animation: Listenable.merge([
+                                          _life,
+                                          _clouds,
+                                          if (widget.weather != null)
+                                            widget.weather!,
+                                        ]),
+                                        builder: (context, _) => CustomPaint(
+                                          painter: _WindowLandscape(
+                                            _life.value,
+                                            _clouds.value,
+                                            light,
+                                            reduced: reduced,
+                                            scene: windowScene,
+                                            conditions:
+                                                widget.weather?.conditions,
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -603,8 +625,7 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                               ),
                             ),
                           ),
-                        )),
-                      ),
+                        ),
                       Positioned(
                         top: 34,
                         right: hasDoor ? pictureRight : 16,
@@ -623,52 +644,54 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                           bottom: 38, // Same wall/floor seam as _RoomBackdrop.
                           right: 14,
                           width: doorWidth,
-                          child: _ownTaps(Semantics(
-                            button: true,
-                            label: 'Abrir la puerta al patio',
-                            tooltip: 'Salir al patio',
-                            child: Material(
-                              color: Colors.transparent,
-                              child: InkWell(
-                                key: const ValueKey('home-patio-door'),
-                                borderRadius: BorderRadius.circular(12),
-                                onTap: widget.onOpenPatio,
-                                onHighlightChanged: (pressed) =>
-                                    setState(() => _doorPressed = pressed),
-                                child: TweenAnimationBuilder<double>(
-                                  tween: Tween(end: _doorPressed ? 1 : 0),
-                                  duration: reduced
-                                      ? Duration.zero
-                                      : const Duration(milliseconds: 220),
-                                  curve: Curves.easeOut,
-                                  builder: (context, ajar, _) =>
-                                      AnimatedBuilder(
-                                        animation: Listenable.merge([
-                                          _life,
-                                          _clouds,
-                                          if (widget.weather != null)
-                                            widget.weather!,
-                                        ]),
-                                        builder: (context, _) => CustomPaint(
-                                          key: const ValueKey(
-                                            'home-patio-door-art',
-                                          ),
-                                          size: Size.infinite,
-                                          painter: PatioDoorPainter(
-                                            light: light,
-                                            conditions:
-                                                widget.weather?.conditions,
-                                            phase: _life.value,
-                                            cloudPhase: _clouds.value,
-                                            accent: accent,
-                                            ajar: ajar,
+                          child: _ownTaps(
+                            Semantics(
+                              button: true,
+                              label: 'Abrir la puerta al patio',
+                              tooltip: 'Salir al patio',
+                              child: Material(
+                                color: Colors.transparent,
+                                child: InkWell(
+                                  key: const ValueKey('home-patio-door'),
+                                  borderRadius: BorderRadius.circular(12),
+                                  onTap: widget.onOpenPatio,
+                                  onHighlightChanged: (pressed) =>
+                                      setState(() => _doorPressed = pressed),
+                                  child: TweenAnimationBuilder<double>(
+                                    tween: Tween(end: _doorPressed ? 1 : 0),
+                                    duration: reduced
+                                        ? Duration.zero
+                                        : const Duration(milliseconds: 220),
+                                    curve: Curves.easeOut,
+                                    builder: (context, ajar, _) =>
+                                        AnimatedBuilder(
+                                          animation: Listenable.merge([
+                                            _life,
+                                            _clouds,
+                                            if (widget.weather != null)
+                                              widget.weather!,
+                                          ]),
+                                          builder: (context, _) => CustomPaint(
+                                            key: const ValueKey(
+                                              'home-patio-door-art',
+                                            ),
+                                            size: Size.infinite,
+                                            painter: PatioDoorPainter(
+                                              light: light,
+                                              conditions:
+                                                  widget.weather?.conditions,
+                                              phase: _life.value,
+                                              cloudPhase: _clouds.value,
+                                              accent: accent,
+                                              ajar: ajar,
+                                            ),
                                           ),
                                         ),
-                                      ),
+                                  ),
                                 ),
                               ),
                             ),
-                          )),
+                          ),
                         )
                       else
                         const SizedBox.shrink(),
@@ -776,9 +799,7 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                           child: AnimatedBuilder(
                             animation: Listenable.merge([_life, _hop]),
                             builder: (context, _) {
-                              final resting =
-                                  CatCareScope.maybeOf(context)?.resting(cat) ??
-                                  false;
+                              final resting = asleep(cat);
                               final t = _life.value;
                               final side = cat == CatKind.maru ? 1.0 : -1.0;
                               final digs =
@@ -854,43 +875,47 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                                       children: [
                                         TickerMode(
                                           enabled: !reduced,
-                                          child: _ownTaps(CatActor(
-                                            tapLabel: cat == hungry
-                                                ? 'Dar comida a $hungryName'
-                                                : null,
-                                            cat: cat,
-                                            size: digs || munches
-                                                ? catSize * .88
-                                                : thoughts
-                                                ? catSize * .82
-                                                : catSize,
-                                            action: cards
-                                                ? CatAction.collection
-                                                : digs ||
-                                                      eats ||
-                                                      munches ||
-                                                      yarn
-                                                ? CatAction.blocks
-                                                : CatAction.idle,
-                                            active:
-                                                cards ||
-                                                digs ||
-                                                eats ||
-                                                munches ||
-                                                yarn,
-                                            munching: munches,
-                                            feeding: eats,
-                                            digging: digs,
-                                            focus: moment == _RoomMoment.window
-                                                ? -.6
-                                                : side * .4,
-                                            movable: false,
-                                            showLabel: false,
-                                            showShadow: false,
-                                            onPet: cat == hungry
-                                                ? () => widget.onFeedCat!(cat)
-                                                : () => _pet(cat),
-                                          )),
+                                          child: _ownTaps(
+                                            CatActor(
+                                              respectRest: true,
+                                              tapLabel: cat == hungry
+                                                  ? 'Dar comida a $hungryName'
+                                                  : null,
+                                              cat: cat,
+                                              size: digs || munches
+                                                  ? catSize * .88
+                                                  : thoughts
+                                                  ? catSize * .82
+                                                  : catSize,
+                                              action: cards
+                                                  ? CatAction.collection
+                                                  : digs ||
+                                                        eats ||
+                                                        munches ||
+                                                        yarn
+                                                  ? CatAction.blocks
+                                                  : CatAction.idle,
+                                              active:
+                                                  cards ||
+                                                  digs ||
+                                                  eats ||
+                                                  munches ||
+                                                  yarn,
+                                              munching: munches,
+                                              feeding: eats,
+                                              digging: digs,
+                                              focus:
+                                                  moment == _RoomMoment.window
+                                                  ? -.6
+                                                  : side * .4,
+                                              movable: false,
+                                              showLabel: false,
+                                              showShadow: false,
+                                              onPet: cat == hungry
+                                                  ? () => widget.onFeedCat!(cat)
+                                                  : () => _pet(cat),
+                                            ),
+                                          ),
                                         ),
                                         if (cards &&
                                             _heldCards.containsKey(cat))
@@ -1264,7 +1289,7 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                 decorating
                     ? 'Toca un objeto de la sala para cambiarlo'
                     : hungry == null
-                    ? 'Tócalos para darles cariño · mantén pulsado y arrastra para moverlos'
+                    ? 'Tócalos para darles cariño · mantén presionado y arrastra para moverlos'
                     : 'Toca a $hungryName para abrir su bandeja de comida',
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 12, color: Color(0xff495c52)),
@@ -1493,12 +1518,15 @@ class _RoomBackdrop extends CustomPainter {
     }
 
     // Gentle sunlight / moonlight beam cast onto wall & floor from window and door.
-    final beamAlpha = light.daylight * .12 + light.warmth * .08 + light.night * .06;
-    final beamColor = light.tint(
-      const Color(0xfffff2c6),
-      const Color(0xffb7cdf7),
-      const Color(0xffffcca0),
-    ).withValues(alpha: beamAlpha);
+    final beamAlpha =
+        light.daylight * .12 + light.warmth * .08 + light.night * .06;
+    final beamColor = light
+        .tint(
+          const Color(0xfffff2c6),
+          const Color(0xffb7cdf7),
+          const Color(0xffffcca0),
+        )
+        .withValues(alpha: beamAlpha);
     final winBeam = Path()
       ..moveTo(14, 16 + windowHeight)
       ..lineTo(14 + windowWidth, 16 + windowHeight)
@@ -1594,7 +1622,8 @@ class _WindowLandscape extends CustomPainter {
       if (flash > 0) {
         c.drawRect(
           Offset.zero & s,
-          Paint()..color = const Color(0xffdbe9ff).withValues(alpha: flash * .32),
+          Paint()
+            ..color = const Color(0xffdbe9ff).withValues(alpha: flash * .32),
         );
       }
     }
@@ -1611,7 +1640,8 @@ class _WindowLandscape extends CustomPainter {
             .5 +
             .5 *
                 (.65 * math.sin(t * math.pi * 2 * (1 + n % 3) + phase) +
-                    .35 * math.sin(t * math.pi * 2 * (3 + n % 2) + phase * 1.7));
+                    .35 *
+                        math.sin(t * math.pi * 2 * (3 + n % 2) + phase * 1.7));
         final brightness = n % 3 == 0 ? .72 : .3 + .7 * shimmer;
         final alpha = light.night * brightness * (cloudy ? .2 : 1.0);
         final radius = (n.isEven ? 1.1 : .7) * (.85 + brightness * .3);
@@ -1647,7 +1677,9 @@ class _WindowLandscape extends CustomPainter {
           Offset(sx - s.width * .12, sy - s.height * .05),
           Offset(sx, sy),
           Paint()
-            ..color = const Color(0xfffff4cf).withValues(alpha: light.night * fade * .85)
+            ..color = const Color(
+              0xfffff4cf,
+            ).withValues(alpha: light.night * fade * .85)
             ..strokeWidth = 1.2
             ..strokeCap = StrokeCap.round,
         );
@@ -1663,9 +1695,9 @@ class _WindowLandscape extends CustomPainter {
         Paint()
           ..shader = RadialGradient(
             colors: [
-              const Color(0xffffdf8c).withValues(
-                alpha: light.daylight * (cloudy ? .14 : .32),
-              ),
+              const Color(
+                0xffffdf8c,
+              ).withValues(alpha: light.daylight * (cloudy ? .14 : .32)),
               Colors.transparent,
             ],
           ).createShader(Rect.fromCircle(center: orb, radius: s.width * .17)),
@@ -1678,8 +1710,7 @@ class _WindowLandscape extends CustomPainter {
             const Color(0xffffd783),
             const Color(0xffffb16c),
             light.warmth * .65,
-          )!
-              .withValues(alpha: light.daylight * (cloudy ? .42 : 1)),
+          )!.withValues(alpha: light.daylight * (cloudy ? .42 : 1)),
       );
     }
     if (light.night > .02) {
@@ -1687,7 +1718,8 @@ class _WindowLandscape extends CustomPainter {
       c.drawPath(
         Path.combine(
           PathOperation.difference,
-          Path()..addOval(Rect.fromCircle(center: moonOrb, radius: s.width * .09)),
+          Path()
+            ..addOval(Rect.fromCircle(center: moonOrb, radius: s.width * .09)),
           Path()..addOval(
             Rect.fromCircle(
               center: moonOrb + Offset(s.width * .035, -s.width * .026),
@@ -1696,9 +1728,9 @@ class _WindowLandscape extends CustomPainter {
           ),
         ),
         Paint()
-          ..color = const Color(0xfff9eed6).withValues(
-            alpha: light.night * (cloudy ? .5 : 1),
-          ),
+          ..color = const Color(
+            0xfff9eed6,
+          ).withValues(alpha: light.night * (cloudy ? .5 : 1)),
       );
     }
 
@@ -1716,7 +1748,8 @@ class _WindowLandscape extends CustomPainter {
       final fadeOut = ((1 - phase) / .22).clamp(0.0, 1.0);
       final cloud = Paint()
         ..color = cloudTint.withValues(
-          alpha: cloudAlphaBase *
+          alpha:
+              cloudAlphaBase *
               fadeIn *
               fadeOut *
               (cloudy ? .85 : (light.daylight * .88 + .15)),
@@ -1781,10 +1814,9 @@ class _WindowLandscape extends CustomPainter {
       for (var d = 1; d <= 3; d++) {
         c.drawCircle(Offset(sx - 6 - d * 4.5, sy + d * 0.6), 1.0, trailPaint);
       }
-      final sleighColor = light.tint(
-        const Color(0xff4a3958),
-        const Color(0xff1e2438),
-      ).withValues(alpha: alpha);
+      final sleighColor = light
+          .tint(const Color(0xff4a3958), const Color(0xff1e2438))
+          .withValues(alpha: alpha);
       c.drawRRect(
         RRect.fromRectAndRadius(
           Rect.fromCenter(center: Offset(sx, sy), width: 11, height: 4.5),
@@ -1815,12 +1847,15 @@ class _WindowLandscape extends CustomPainter {
     // Subtle festive winter snow sparkles outside the window + heavy snow/rain.
     if (!wet && sky != PatioSky.snow) {
       for (var i = 0; i < 8; i++) {
-        final fx = s.width * (((i * 23 / 100) + (reduced ? 0 : t * .18)) % 1.04 - .02);
-        final fy = s.height * (((i * 31 / 100) + (reduced ? 0 : t * .42)) % 1.0);
+        final fx =
+            s.width * (((i * 23 / 100) + (reduced ? 0 : t * .18)) % 1.04 - .02);
+        final fy =
+            s.height * (((i * 31 / 100) + (reduced ? 0 : t * .42)) % 1.0);
         c.drawCircle(
           Offset(fx, fy),
           i.isEven ? 1.15 : .85,
-          Paint()..color = Colors.white.withValues(alpha: .42 + light.night * .22),
+          Paint()
+            ..color = Colors.white.withValues(alpha: .42 + light.night * .22),
         );
       }
     }
@@ -1829,8 +1864,11 @@ class _WindowLandscape extends CustomPainter {
     if (wet || sky == PatioSky.snow) {
       final count = wet ? (storm ? 22 : 16) : 14;
       for (var i = 0; i < count; i++) {
-        final x = s.width * (((i * 29 / 100) + (reduced ? 0 : t * .35)) % 1.1 - .05);
-        final y = s.height * (((i * 37 / 100) + (reduced ? 0 : t * (wet ? 2 : .65))) % 1.0);
+        final x =
+            s.width * (((i * 29 / 100) + (reduced ? 0 : t * .35)) % 1.1 - .05);
+        final y =
+            s.height *
+            (((i * 37 / 100) + (reduced ? 0 : t * (wet ? 2 : .65))) % 1.0);
         final p = Paint()
           ..color = const Color(0xffdcf2f7).withValues(alpha: wet ? .6 : .85)
           ..strokeWidth = wet ? 1.1 : 1.0;
@@ -2016,10 +2054,11 @@ class _WindowLandscape extends CustomPainter {
         Offset(rx - 7 + i, ry),
         Offset(rx + 7 - i, ry),
         Paint()
-          ..color = (light.night > .5
-                  ? const Color(0xffffefd0)
-                  : const Color(0xffffe6a6))
-              .withValues(alpha: .45)
+          ..color =
+              (light.night > .5
+                      ? const Color(0xffffefd0)
+                      : const Color(0xffffe6a6))
+                  .withValues(alpha: .45)
           ..strokeWidth = 1.2,
       );
     }
@@ -2027,7 +2066,12 @@ class _WindowLandscape extends CustomPainter {
     c.drawPath(
       Path()
         ..moveTo(0, s.height * .68)
-        ..quadraticBezierTo(s.width * .24, s.height * .56, s.width * .36, s.height * .76)
+        ..quadraticBezierTo(
+          s.width * .24,
+          s.height * .56,
+          s.width * .36,
+          s.height * .76,
+        )
         ..lineTo(0, s.height * .76)
         ..close(),
       Paint()
@@ -2050,11 +2094,14 @@ class _WindowLandscape extends CustomPainter {
           ..lineTo(s.width * .85, s.height * (.48 + sweep))
           ..close(),
         Paint()
-          ..color = const Color(0xfffff2b3).withValues(alpha: light.night * .22),
+          ..color = const Color(
+            0xfffff2b3,
+          ).withValues(alpha: light.night * .22),
       );
     }
     // Tiny sailboat gliding on the bay.
-    final boatX = s.width * (reduced ? .52 : ((cloudPhase * 4 + .3) % 1.2 - .1));
+    final boatX =
+        s.width * (reduced ? .52 : ((cloudPhase * 4 + .3) % 1.2 - .1));
     final boatY = s.height * .69;
     c.drawPath(
       Path()
@@ -2079,7 +2126,12 @@ class _WindowLandscape extends CustomPainter {
     c.drawPath(
       Path()
         ..moveTo(0, s.height * .66)
-        ..quadraticBezierTo(s.width * .5, s.height * .50, s.width, s.height * .64)
+        ..quadraticBezierTo(
+          s.width * .5,
+          s.height * .50,
+          s.width,
+          s.height * .64,
+        )
         ..lineTo(s.width, s.height)
         ..lineTo(0, s.height)
         ..close(),
@@ -2098,7 +2150,10 @@ class _WindowLandscape extends CustomPainter {
       c.drawRect(
         Rect.fromLTWH(left + 2, top + 10, w - 4, s.height - top),
         Paint()
-          ..color = light.tint(const Color(0xffe9dfd2), const Color(0xff384056)),
+          ..color = light.tint(
+            const Color(0xffe9dfd2),
+            const Color(0xff384056),
+          ),
       );
       c.drawPath(
         Path()
@@ -2106,21 +2161,23 @@ class _WindowLandscape extends CustomPainter {
           ..lineTo(left + w / 2, top)
           ..lineTo(left + w, top + 11)
           ..close(),
-        Paint()
-          ..color = light.tint(roof, const Color(0xff4e4359)),
+        Paint()..color = light.tint(roof, const Color(0xff4e4359)),
       );
       if (isChristmasSeason) {
-      // Fresh Christmas snow trim along rooftops.
-      c.drawPath(
-        Path()
-          ..moveTo(left - .5, top + 11)
-          ..lineTo(left + w / 2, top)
-          ..lineTo(left + w + .5, top + 11)
-          ..quadraticBezierTo(left + w / 2, top + 6, left - .5, top + 11)
-          ..close(),
-        Paint()
-          ..color = light.tint(const Color(0xfff5fbff), const Color(0xffa7bdd4)),
-      );
+        // Fresh Christmas snow trim along rooftops.
+        c.drawPath(
+          Path()
+            ..moveTo(left - .5, top + 11)
+            ..lineTo(left + w / 2, top)
+            ..lineTo(left + w + .5, top + 11)
+            ..quadraticBezierTo(left + w / 2, top + 6, left - .5, top + 11)
+            ..close(),
+          Paint()
+            ..color = light.tint(
+              const Color(0xfff5fbff),
+              const Color(0xffa7bdd4),
+            ),
+        );
       }
       // Warm attic window glows at night.
       c.drawRect(
@@ -2139,7 +2196,10 @@ class _WindowLandscape extends CustomPainter {
 
   void _paintLakeScene(Canvas c, Size s) {
     // Snow-capped twin mountain peaks.
-    for (final (px, py) in [(s.width * .30, s.height * .32), (s.width * .72, s.height * .28)]) {
+    for (final (px, py) in [
+      (s.width * .30, s.height * .32),
+      (s.width * .72, s.height * .28),
+    ]) {
       c.drawPath(
         Path()
           ..moveTo(px - s.width * .32, s.height * .66)
@@ -2147,7 +2207,10 @@ class _WindowLandscape extends CustomPainter {
           ..lineTo(px + s.width * .32, s.height * .66)
           ..close(),
         Paint()
-          ..color = light.tint(const Color(0xff7293a6), const Color(0xff2c3a54)),
+          ..color = light.tint(
+            const Color(0xff7293a6),
+            const Color(0xff2c3a54),
+          ),
       );
       c.drawPath(
         Path()
@@ -2156,7 +2219,10 @@ class _WindowLandscape extends CustomPainter {
           ..lineTo(px + s.width * .09, py + s.height * .10)
           ..close(),
         Paint()
-          ..color = light.tint(const Color(0xfff7faff), const Color(0xff99afc7)),
+          ..color = light.tint(
+            const Color(0xfff7faff),
+            const Color(0xff99afc7),
+          ),
       );
     }
     // Calm alpine lake below.
@@ -2168,7 +2234,12 @@ class _WindowLandscape extends CustomPainter {
     c.drawPath(
       Path()
         ..moveTo(0, s.height * .82)
-        ..quadraticBezierTo(s.width * .3, s.height * .76, s.width * .55, s.height * .88)
+        ..quadraticBezierTo(
+          s.width * .3,
+          s.height * .76,
+          s.width * .55,
+          s.height * .88,
+        )
         ..lineTo(0, s.height)
         ..close(),
       Paint()

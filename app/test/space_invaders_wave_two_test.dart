@@ -136,7 +136,7 @@ void main() {
     await t.sendKeyEvent(LogicalKeyboardKey.escape);
     await t.pump();
     expect(find.text('Partida en pausa'), findsOneWidget);
-    await t.tap(find.text('Seguir jugando'));
+    await t.tap(find.text('Reanudar'));
     await t.pump();
     await moves('pause');
     await t.tap(find.byTooltip('Cómo jugar'));

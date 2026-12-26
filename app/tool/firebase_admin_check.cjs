@@ -1,5 +1,18 @@
 // Uses the existing Firebase CLI login; never prints credentials.
 const auth = require(process.env.APPDATA + '/npm/node_modules/firebase-tools/lib/auth');
+/** Compares firestore.indexes.json with what the project really has. Read only. */
+async function checkIndexes(accessToken) {
+  const response = await fetch('https://firestore.googleapis.com/v1/projects/cumplemes/databases/(default)/collectionGroups/-/indexes',
+    {headers:{Authorization:'Bearer '+accessToken},signal:AbortSignal.timeout(20000)});
+  const data = await response.json();
+  if (!response.ok) throw Error('Índices: '+response.status+' '+(data.error?.message || 'failed'));
+  const key = (group,fields) => group+' '+fields.filter(f=>f.fieldPath!=='__name__').map(f=>f.fieldPath+' '+f.order).join(', ');
+  const live = new Map((data.indexes || []).map(i=>[key(i.name.split('/').at(-3),i.fields),i.state]));
+  const wanted = require('../firestore.indexes.json').indexes.map(i=>key(i.collectionGroup,i.fields));
+  const missing = wanted.filter(k=>!live.has(k)), building = wanted.filter(k=>live.has(k)&&live.get(k)!=='READY');
+  console.log('Firestore indexes',JSON.stringify({expected:wanted.length,missing,building}));
+  if (missing.length) console.log('Falta: firebase deploy --only firestore:indexes --project cumplemes');
+}
 async function main() {
   const account = auth.getGlobalDefaultAccount();
   if (!account) throw Error('Run firebase login first');
@@ -41,6 +54,7 @@ async function main() {
     return;
   }
   if (process.argv.includes('--migrate-leaderboard') || process.argv.includes('--audit-leaderboard')) {
+    await checkIndexes(token.access_token);
     const base = 'https://firestore.googleapis.com/v1/projects/cumplemes/databases/(default)/documents';
     const headers = {Authorization:'Bearer '+token.access_token,'Content-Type':'application/json'};
     async function api(url, body) {
@@ -109,6 +123,7 @@ async function main() {
     return;
   }
   if (process.argv.includes('--diagnose-notes')) {
+    await checkIndexes(token.access_token);
     const headers = {Authorization:'Bearer '+token.access_token, 'Content-Type':'application/json'};
     async function api(url, body) {
       const response = await fetch(url, {headers, signal:AbortSignal.timeout(20000),

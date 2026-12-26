@@ -196,10 +196,10 @@ class _CardTradeScreenState extends State<CardTradeScreen> {
       await widget.store.cloud.flushForTrade();
     }
     await CardTrades.call({'action': 'respond', 'id': id, 'choice': choice});
-    await widget.store.cloud.flushForTrade();
-    return choice == 'accept'
+    if (choice != 'accept') return 'Solicitud actualizada';
+    return await widget.store.cloud.pullAfterTrade()
         ? '¡Intercambio completado!'
-        : 'Solicitud actualizada';
+        : '¡Intercambio completado! Vuelve a Inicio para traer tu carta nueva.';
   });
 
   late final _requests = {

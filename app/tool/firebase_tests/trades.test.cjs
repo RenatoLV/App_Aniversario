@@ -58,10 +58,10 @@ async function privateDoc(who,path,method='GET',status=200) {
   assert.equal(first.coins,600);assert.equal(second.coins,600);
   await call(b,{action:'respond',id,choice:'accept'});assert.deepEqual(await core(a),first);
   const id2='b'.repeat(32);
-  const previousListing = await call(a, {action: 'view', target: b.localId});
-  assert.deepEqual(previousListing.variants, {'2:epic:gold': 1});
-  await call(a, {action: 'propose', target: b.localId, give: '2:epic:gold', receive: '1:rare:silver', id: id2}, 400);
-  await call(b, {action: 'publish'});
+  // The shared list follows the trade without publishing again...
+  assert.deepEqual((await call(a, {action: 'view', target: b.localId})).variants, {'1:rare:silver': 1});
+  // ...and trading does not share the collection of who never did.
+  assert.equal((await db.doc(`card_collections/${a.localId}`).get()).exists, false);
   await call(a,{action:'propose',target:b.localId,give:'2:epic:gold',receive:'1:rare:silver',id:id2});
   await seed(b,{});
   await call(b,{action:'respond',id:id2,choice:'accept'},400);

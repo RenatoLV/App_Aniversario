@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../coin_badge.dart';
 import 'mz_catalog.dart';
 import 'mz_character_art.dart';
 import 'mz_progress.dart';
@@ -251,8 +252,8 @@ class _MzResultPanelState extends State<MzResultPanel>
                                         children: [
                                           if (r.coins > 0)
                                             _reward(
-                                              Icons.monetization_on_rounded,
-                                              '+${r.coins}',
+                                              null,
+                                              '+${chileanNumber(r.coins)}',
                                               'Monedas',
                                             ),
                                           if (r.cookies > 0)
@@ -430,7 +431,8 @@ class _MzResultPanelState extends State<MzResultPanel>
           ],
         );
 
-  Widget _reward(IconData symbol, String value, String label) => Container(
+  /// Without a symbol, it is the coin of the app.
+  Widget _reward(IconData? symbol, String value, String label) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
     decoration: BoxDecoration(
       color: const Color(0xff355940),
@@ -440,7 +442,9 @@ class _MzResultPanelState extends State<MzResultPanel>
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(symbol, color: const Color(0xffffefc3), size: 20),
+        symbol == null
+            ? const CoinIcon(size: 20)
+            : Icon(symbol, color: const Color(0xffffefc3), size: 20),
         const SizedBox(width: 5),
         Flexible(
           child: Text(

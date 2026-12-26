@@ -43,14 +43,14 @@ El botón principal muestra «Girar · 25» y en web responde a la barra espacia
 
 El suspenso aparece solo si el tercer Scatter todavía es posible. No se muestran «casi premios» falsos.
 
-Mientras giran los rodillos, el marcador, los giros gratis y el cartel «Coste» muestran los valores **anteriores** al resultado (`shownBalance`, `shownFreeSpins`). Un dato nuevo en esa pantalla debe respetarlo.
+Mientras giran los rodillos, el marcador, los giros gratis y el cartel «Costo» muestran los valores **anteriores** al resultado (`shownBalance`, `shownFreeSpins`). Un dato nuevo en esa pantalla debe respetarlo.
 
 ## Celebraciones
 
 | Premio | Presentación |
 | --- | --- |
-| No supera el coste | Línea e importe, sin fiesta |
-| Mayor que el coste | «¡PREMIO!» con confeti |
+| No supera el costo | Línea e importe, sin fiesta |
+| Mayor que el costo | «¡PREMIO!» con confeti |
 | Desde 20 veces la apuesta | «¡GRAN PREMIO!» y lluvia de monedas |
 | Desde 50 veces la apuesta | «¡PREMIO LEGENDARIO!» y lluvia de monedas |
 
@@ -69,6 +69,10 @@ Ocho casillas del mismo tamaño y la misma probabilidad: 25, 100, 40, 75, 30, 25
 - 3, 4 o 5 Scatter dan 5, 8 o 12 giros gratis, con máximo de 50 por bonus.
 
 `LuckyRules.candidate` y las reglas v1 de raspes son inmutables: los recibos antiguos se validan con ellas. Para cambiar pagos, crea una versión nueva y vuelve a calcular el retorno con `tool/lucky_rewards_v2_audit.dart`.
+
+## Raspes: saldo a la vista
+
+El premio se guarda al abrir el boleto, pero la billetera lo esconde (`shownBalance`) hasta revelarlo. Con menos de 10 fichas, el botón abre «Te faltan fichas», con recarga y Premios; no es un error de guardado.
 
 ## Límites conocidos
 

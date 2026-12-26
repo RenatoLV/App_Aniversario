@@ -41,7 +41,17 @@
 
 `HighscoreOutbox` envía cada récord una vez. El nombre sale siempre de `players/{uid}.nickname`; sin apodo, el récord espera y nunca se publica el nombre de Google.
 
-Para sumar un juego: agrégalo en `HighscoreOutbox`, en `leaderboardUnit`, con `showLeaderboard` en el catálogo y en `validScore()` de `firestore.rules`. **Despliega las reglas antes de publicar la app**; si no, el servidor rechaza ese récord y queda pendiente.
+La tabla (`GameLeaderboardDialog`) lee `Backend.watchHighscores`. Una caché vacía no cuenta como «sin récords»: `confirmedHighscores` espera al servidor y a los 12 s avisa que no hay conexión. «Reintentar» envía primero los récords pendientes (`syncScoresNow`) y después consulta; sin cuenta aparece «Iniciar sesión».
+
+Estas consultas necesitan los índices de `firestore.indexes.json`. `firestore:rules` **no** los despliega; usa `firestore` completo o `firestore:indexes`. Sin ellos fallan las clasificaciones, los intercambios y las solicitudes del bloc.
+
+## Intercambios
+
+Al aceptar, el servidor cambia el guardado de ambos y, si ya compartían su vitrina, también `card_collections`, en la misma transacción. `pullAfterTrade()` trae la carta sin preguntar solo si aquí no cambió nada desde la última sincronización; si cambió, queda la revisión de siempre.
+
+## Sumar un juego
+
+Agrégalo en `HighscoreOutbox`, en `leaderboardUnit`, con `showLeaderboard` en el catálogo y en `validScore()` de `firestore.rules`. **Despliega las reglas antes de publicar la app**; si no, el servidor rechaza ese récord y queda pendiente.
 
 ## Probar contra emuladores
 

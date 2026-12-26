@@ -21,6 +21,7 @@ La sala de Inicio y los cuartos de cuidado son la misma casa: comparten decoraci
 - En el ropero, la pestaña «Cara» agrupa lentes y accesorios faciales (conservando `ClothingSlot.eyes` por compatibilidad de guardado y Bomber). «Comprar y aplicar» muestra total y pide confirmación; cualquier error se muestra junto al botón.
 - Se elige desde el panel o tocando el objeto en la escena.
 - La puerta no se puede quitar: es la entrada al patio. Sí toma el color de la sala.
+- Dormir solo existe en la casa: `CatActor` usa la luz del dormitorio con `respectRest: true` (sala y cuartos, salvo el ropero). En los juegos los gatos siempre están despiertos. Dormido no camina, no come ni se baña hasta despertarlo.
 - El dormitorio es de cada gato. Los demás cuartos son compartidos. Quien eligió el arbolito de Navidad lo conserva todo el año; sin decoración guardada, fuera de diciembre aparece una planta.
 
 ## Patio

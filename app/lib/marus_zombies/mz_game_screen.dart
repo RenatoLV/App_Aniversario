@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import '../game_audio.dart';
+import '../game_pause_sheet.dart';
 import '../store.dart';
 import 'mz_catalog.dart';
 import 'mz_levels.dart';
@@ -162,8 +163,6 @@ class _MzGameScreenState extends State<MzGameScreen>
     flights.removeWhere((f) => f.age >= .6);
     if (sim.roombas.where((v) => v).length < lives) {
       GameAudio.instance.play(GameSfx.rocket);
-    } else if (sim.kills > previousKills && sim.level.world != MzWorld.patio) {
-      GameAudio.instance.play(GameSfx.clear);
     }
     if (sim.ended) {
       unawaited(_finish());
@@ -299,8 +298,43 @@ class _MzGameScreenState extends State<MzGameScreen>
     Navigator.pop(context);
   }
 
-  Future<void> _restart({bool next = false}) async {
-    if (saving || transitioning || !completed) return;
+  /// The same as leaving for the map and opening the level again.
+  Future<void> _askRestart() async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('¿Reiniciar este nivel?'),
+        content: const Text(
+          'Pierdes el avance de esta partida y las galletitas que gastaste en ella no vuelven.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('Seguir jugando'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('Reiniciar'),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    // Pay what this run earned and close it, as leaving for the map does.
+    if (!await _save() || !mounted) return;
+    try {
+      await widget.progress.abandon();
+    } catch (e) {
+      if (mounted) setState(() => saveError = '$e');
+      return;
+    }
+    if (!mounted) return;
+    await _restart(midway: true);
+    if (mounted && !sim.paused) GameAudio.instance.pauseGame(false);
+  }
+
+  Future<void> _restart({bool next = false, bool midway = false}) async {
+    if (saving || transitioning || !(completed || midway)) return;
     if (next) await _worldTransition();
     if (!mounted) return;
     final level = next ? mzNextLevel(sim.level)! : sim.level;
@@ -328,6 +362,7 @@ class _MzGameScreenState extends State<MzGameScreen>
       }
       _selectMusic();
       completed = false;
+      _reportedKills = 0;
       GameAudio.instance.stopCombat();
       combatAudio.reset();
       receipt = null;
@@ -554,7 +589,7 @@ class _MzGameScreenState extends State<MzGameScreen>
     if (p != null) {
       final center = g.point(p.row, p.x).translate(0, -g.ch * .14);
       if (sim.collect(p.id)) {
-        if (!p.tuna && p.power == null && sim.level.world == MzWorld.patio) {
+        if (!p.tuna && p.power == null) {
           GameAudio.instance.playCombat([GameSfx.marusHarvest]);
         } else {
           GameAudio.instance.play(GameSfx.coin);
@@ -1260,62 +1295,31 @@ class _MzGameScreenState extends State<MzGameScreen>
             ),
           ),
         )
-      : ColoredBox(
-          color: const Color(0xb323362c),
-          child: LayoutBuilder(
-            builder: (context, bounds) => Center(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: 430,
-                  maxHeight: math.max(80, bounds.maxHeight - 16),
-                ),
-                child: Card(
-                  color: const Color(0xfffff6df),
-                  margin: const EdgeInsets.all(8),
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text(
-                          'En pausa',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(fontFamily: 'Fredoka', fontSize: 24),
-                        ),
-                        const SizedBox(height: 8),
-                        FilledButton(
-                          onPressed: saving
-                              ? null
-                              : saveError == null
-                              ? _resume
-                              : () async {
-                                  if (await _save()) _resume();
-                                },
-                          child: const Text('Continuar'),
-                        ),
-                        if (saving) const LinearProgressIndicator(),
-                        const SizedBox(height: 8),
-                        const Text(
-                          'La partida se guarda para continuar después.',
-                          textAlign: TextAlign.center,
-                        ),
-                        if (saveError != null)
-                          Text(
-                            saveError!,
-                            style: const TextStyle(color: Colors.red),
-                          ),
-                        TextButton(
-                          onPressed: saving ? null : _leave,
-                          child: const Text('Guardar y volver al mapa'),
-                        ),
-                        MzFieldGuide(level: sim.level),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
+      : GamePauseSheet(
+          message: 'La partida se guarda para continuar después.',
+          hint: '1 a 6: elegir carta · Flechas y Enter: colocar · Esc: pausa',
+          actions: GamePauseActions(
+            onResume: saving
+                ? null
+                : saveError == null
+                ? _resume
+                : () async {
+                    if (await _save()) _resume();
+                  },
+            onRestart: saving ? null : _askRestart,
+            restartLabel: 'Reiniciar nivel',
+            onExit: saving ? null : _leave,
+            exitLabel: 'Guardar y volver al mapa',
           ),
+          children: [
+            if (saving) const LinearProgressIndicator(),
+            if (saveError != null)
+              Text(
+                saveError!,
+                style: const TextStyle(color: Color(0xffb3261e)),
+              ),
+            MzFieldGuide(level: sim.level),
+          ],
         );
 }
 

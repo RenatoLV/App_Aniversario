@@ -180,6 +180,17 @@ class PackResult {
   final CardFinish finish;
   final CatKind opener;
   const PackResult(this.cardId, this.rarity, this.finish, this.opener);
+  String get variant => '$cardId:${rarity.name}:${finish.name}';
+}
+
+/// Which draws were not owned yet, given the variants owned before. A better
+/// rarity or a foil of a known card is new too.
+List<bool> newVariants(Map<String, int> owned, List<PackResult> results) {
+  final seen = {
+    for (final entry in owned.entries)
+      if (entry.value > 0) entry.key,
+  };
+  return [for (final result in results) seen.add(result.variant)];
 }
 
 class GameStore extends ChangeNotifier {
@@ -1535,11 +1546,10 @@ class GameStore extends ChangeNotifier {
     final id = pool[generator.nextInt(pool.length)];
     lastOpenedRarity = celestial
         ? CardRarity.celestial
-        : packsSinceLegendary >= 24
-        ? CardRarity.legendary
         : roll < 2
         ? CardRarity.mythic
-        : roll < 6
+        // The 25th promises legendary or better: luck above it still counts.
+        : packsSinceLegendary >= 24 || roll < 6
         ? CardRarity.legendary
         : roll < 18
         ? CardRarity.epic

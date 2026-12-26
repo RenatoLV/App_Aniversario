@@ -6,6 +6,8 @@ import 'cat_character.dart';
 import 'store.dart';
 import 'game_audio.dart';
 import 'audio_settings_panel.dart';
+import 'cat_selector.dart';
+import 'coin_badge.dart';
 import 'cat_care_art.dart';
 import 'bath_foam.dart';
 import 'house_day_cycle.dart';
@@ -279,7 +281,7 @@ class _CatCareScreenState extends State<CatCareScreen>
     if (item.casinoExclusive || care.ownsClothing(item)) return;
     if (widget.store.coins < item.price) {
       _warn(
-        'Te faltan ${item.price - widget.store.coins} monedas para ${item.name}.',
+        'Te faltan ${coinsText(item.price - widget.store.coins)} para ${item.name}.',
       );
       return;
     }
@@ -395,7 +397,7 @@ class _CatCareScreenState extends State<CatCareScreen>
       final total = _applyCost(target);
       if (total > widget.store.coins) {
         _warn(
-          'Te faltan ${total - widget.store.coins} monedas para aplicar la prueba.',
+          'Te faltan ${coinsText(total - widget.store.coins)} para aplicar la prueba.',
         );
         return;
       }
@@ -517,8 +519,17 @@ class _CatCareScreenState extends State<CatCareScreen>
     super.dispose();
   }
 
+  /// Food and baths wait until the cat wakes up.
+  bool _letSleep() {
+    if (!care.resting(_cat)) return false;
+    final notice =
+        '$name está durmiendo. Toca «Despertar a $name» para seguir.';
+    if (_message != notice) setState(() => _message = notice);
+    return true;
+  }
+
   Future<void> _feed([CatFood? food]) async {
-    if (_busy) return;
+    if (_busy || _letSleep()) return;
     final target = _cat, meal = food ?? _food;
     setState(() {
       _busy = true;
@@ -587,7 +598,7 @@ class _CatCareScreenState extends State<CatCareScreen>
 
   void _rub(DragUpdateDetails details, double catSize) {
     _bathSize = catSize;
-    if (_busy || _bathFinishedDuringDrag) return;
+    if (_busy || _bathFinishedDuringDrag || _letSleep()) return;
     final distance = _lastScrub == null
         ? 0.0
         : (details.localPosition - _lastScrub!).distance;
@@ -611,7 +622,7 @@ class _CatCareScreenState extends State<CatCareScreen>
   }
 
   void _applyTool(double amount) {
-    if (_busy) return;
+    if (_busy || _letSleep()) return;
     setState(() {
       if (_tool == BathTool.soap || _tool == BathTool.sponge) {
         final mult = _tool == BathTool.sponge ? 1.55 : 1.0;
@@ -795,34 +806,13 @@ class _CatCareScreenState extends State<CatCareScreen>
     ),
   );
 
-  Widget _catSwitch() => SegmentedButton<CatKind>(
-    showSelectedIcon: false,
-    style: SegmentedButton.styleFrom(
-      minimumSize: const Size(0, 48),
-      backgroundColor: Colors.white,
-      foregroundColor: AppColors.ink,
-      selectedBackgroundColor: const Color(0xffd4e8dc),
-      selectedForegroundColor: AppColors.greenDeep,
-      side: const BorderSide(color: Color(0xffcfdccf)),
-    ),
-    segments: const [
-      ButtonSegment(
-        value: CatKind.maru,
-        label: Text('Maru'),
-        icon: Icon(Icons.pets),
-      ),
-      ButtonSegment(
-        value: CatKind.lady,
-        label: Text('Lady'),
-        icon: Icon(Icons.pets),
-      ),
-    ],
-    selected: {_cat},
-    onSelectionChanged: _busy
+  Widget _catSwitch() => CatSelector(
+    selected: _cat,
+    onSelected: _busy
         ? null
-        : (values) => setState(() {
+        : (cat) => setState(() {
             _dress.reset();
-            _cat = values.first;
+            _cat = cat;
             _liveTryOutfits.clear();
             _liveTryItem = null;
             _scrub = 0;
@@ -1443,6 +1433,7 @@ class _CatCareScreenState extends State<CatCareScreen>
                                   ),
                               child: CatActor(
                                 key: ValueKey('care-cat-${_cat.name}'),
+                                respectRest: _room != HouseRoom.wardrobe,
                                 cat: _cat,
                                 size: size,
                                 active: true,
@@ -1751,7 +1742,7 @@ class _CatCareScreenState extends State<CatCareScreen>
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'Compra comida · ${widget.store.coins} monedas',
+                            'Compra comida · ${coinsText(widget.store.coins)}',
                             style: const TextStyle(
                               fontSize: 12,
                               color: Color(0xff3f5d51),
@@ -1794,7 +1785,7 @@ class _CatCareScreenState extends State<CatCareScreen>
       ),
       const SizedBox(height: 8),
       Text(
-        'También puedes mantener pulsado un alimento del refri y arrastrarlo hasta $name.',
+        'También puedes mantener presionado un alimento del refri y arrastrarlo hasta $name.',
         textAlign: TextAlign.center,
         style: const TextStyle(fontSize: 12, color: Color(0xff52675b)),
       ),

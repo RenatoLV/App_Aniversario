@@ -107,6 +107,10 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
 
   /// Space spins as the big button does. A focused button keeps its own key.
   KeyEventResult _key(FocusNode node, KeyEvent event) {
+    if (event.logicalKey == LogicalKeyboardKey.escape && presentationActive) {
+      if (event is KeyDownEvent) _togglePause();
+      return KeyEventResult.handled;
+    }
     if (event.logicalKey != LogicalKeyboardKey.space ||
         !node.hasPrimaryFocus ||
         gallery) {
@@ -1148,8 +1152,8 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
       ),
       Text(
         bonus.remaining > 0
-            ? 'Siguiente giro: gratis. Coste 0.'
-            : 'Siguiente giro: coste ${payRules.wager}.',
+            ? 'Siguiente giro: gratis. Costo 0.'
+            : 'Siguiente giro: costo ${payRules.wager}.',
         key: const ValueKey('lucky-next-cost'),
         style: LuckyPalette.text(16),
       ),
@@ -1160,7 +1164,7 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
           'Premio bruto: ${r.evaluation.total}',
           style: LuckyPalette.text(16),
         ),
-        Text('Coste cobrado: ${r.simulatedCost}', style: LuckyPalette.text(16)),
+        Text('Costo cobrado: ${r.simulatedCost}', style: LuckyPalette.text(16)),
         Text(
           'Neto: ${r.evaluation.total - r.simulatedCost}',
           style: LuckyPalette.text(16),
@@ -1639,7 +1643,7 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
                         ListTile(
                           title: Text('Premio ${r.gross} · Neto ${r.net}'),
                           subtitle: Text(
-                            'Coste ${r.cost} · Saldo ${r.balance}\n${r.round.rules.rulesVersion}\n${r.id}',
+                            'Costo ${r.cost} · Saldo ${r.balance}\n${r.round.rules.rulesVersion}\n${r.id}',
                           ),
                           isThreeLine: true,
                         ),

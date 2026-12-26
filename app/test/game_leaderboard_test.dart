@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:nuestro_rincon/backend.dart';
 import 'package:nuestro_rincon/game_leaderboard.dart';
 import 'package:nuestro_rincon/home.dart';
 import 'package:nuestro_rincon/store.dart';
@@ -10,18 +11,17 @@ void main() {
   testWidgets('Two users from different devices share a live game ranking', (
     tester,
   ) async {
-    final scores = StreamController<List<Map<String, dynamic>>>();
+    final scores = StreamController<HighscoreView>();
     await tester.pumpWidget(
       MaterialApp(
         home: GameLeaderboardDialog(
           gameId: 'blocks-v1',
           title: 'Block Blaster',
-          spaceId: null,
           scoresStream: scores.stream,
         ),
       ),
     );
-    scores.add([
+    scores.add((cached: false, rows: [
       {
         'user_id': 'pc',
         'game': 'blocks-v1',
@@ -40,15 +40,15 @@ void main() {
         'nickname': 'Otro juego',
         'score': 99,
       },
-    ]);
+    ]));
     await tester.pump();
     await tester.pump();
     expect(find.text('RenatoLV'), findsOneWidget);
     expect(find.text('renatiu'), findsOneWidget);
-    expect(find.text('2930 puntos'), findsOneWidget);
+    expect(find.text('2.930 puntos'), findsOneWidget);
     expect(find.text('Otro juego'), findsNothing);
     expect(find.text('Los 50 mejores · En vivo'), findsOneWidget);
-    scores.add([
+    scores.add((cached: false, rows: [
       {
         'user_id': 'pc',
         'game': 'blocks-v1',
@@ -61,10 +61,10 @@ void main() {
         'nickname': 'renatiu',
         'score': 3500,
       },
-    ]);
+    ]));
     await tester.pump();
     await tester.pump();
-    expect(find.text('3500 puntos'), findsOneWidget);
+    expect(find.text('3.500 puntos'), findsOneWidget);
     expect(
       tester.getTopLeft(find.text('renatiu')).dy,
       lessThan(tester.getTopLeft(find.text('RenatoLV')).dy),
@@ -113,7 +113,7 @@ void main() {
       find.text('Clasificación · Block Blaster Maru Editions'),
       findsOneWidget,
     );
-    expect(find.textContaining('Inicia sesión desde Inicio'), findsOneWidget);
+    expect(find.textContaining('Inicia sesión para guardar'), findsOneWidget);
     await tester.tap(find.text('Cerrar'));
     await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(find.text('Nuestro bloc'));

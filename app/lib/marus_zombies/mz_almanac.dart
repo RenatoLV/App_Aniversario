@@ -881,7 +881,7 @@ class _MzAlmanacScreenState extends State<MzAlmanacScreen>
           e.enemy != null
               ? 'Ficha de consulta libre. Primera aparición: misión ${mzCampaignNumber(e.requirement)}, ${MzLevel(e.requirement).title}.'
               : e.ancestral
-              ? 'Completa el mundo pirata y gasta 100 mentitas. En «Más aventuras», pulsa «Invocar» en Gran León Mítico. Es permanente y no ocupa una de las seis cartas. Obtienes 10 mentitas al terminar cada mundo por primera vez, 5 por cada desafío diario nuevo ganado y 5 por cada hito de cinco oleadas nuevas en supervivencia.'
+              ? 'Completa el mundo pirata y gasta 100 mentitas. En «Más aventuras», toca «Invocar» en Gran León Mítico. Es permanente y no ocupa una de las seis cartas. Obtienes 10 mentitas al terminar cada mundo por primera vez, 5 por cada desafío diario nuevo ganado y 5 por cada hito de cinco oleadas nuevas en supervivencia.'
               : e.requirement == 0
               ? 'Disponible desde el inicio de la campaña.'
               : 'Completa ${MzLevel(e.requirement - 1).title} (misión ${e.campaignRequirement}). Se desbloquea permanentemente, sin comprar la carta.',
@@ -1361,7 +1361,7 @@ class MzCollectibleCard extends StatelessWidget {
                         'Lady siempre encuentra el camino de vuelta.',
                         'Un michi inquieto que no puede quedarse quieto.',
                         'Lady tiene una personalidad electrizante.',
-                        'Maru mira al futuro con sus gafas tecnológicas.',
+                        'Maru mira al futuro con sus lentes tecnológicos.',
                       ][cat.index],
                       textAlign: TextAlign.center,
                       style: const TextStyle(color: _ink),

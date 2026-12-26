@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'art/space_shots_art.dart';
+import '../audio_settings_panel.dart';
+import '../coin_badge.dart';
 import 'space_invaders_game.dart';
 
 const _panel = Color(0xff101940);
@@ -50,8 +51,7 @@ class SpaceHudState {
 }
 
 /// 1234567 as 1.234.567.
-String spaceNumber(int value) =>
-    value.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+$)'), (_) => '.');
+String spaceNumber(int value) => chileanNumber(value);
 
 /// Score, lives and level come first; record and coins, smaller, below.
 class SpaceHudBar extends StatelessWidget {
@@ -65,6 +65,8 @@ class SpaceHudBar extends StatelessWidget {
     required this.reduceMotion,
     required this.onPause,
     required this.onHelp,
+    this.onAudioOpen,
+    this.onAudioClose,
   });
 
   final SpaceInvadersGame game;
@@ -75,6 +77,7 @@ class SpaceHudBar extends StatelessWidget {
   final bool started, paused, reduceMotion;
   final VoidCallback? onPause;
   final VoidCallback onHelp;
+  final VoidCallback? onAudioOpen, onAudioClose;
 
   @override
   Widget build(BuildContext context) => MediaQuery.withClampedTextScaling(
@@ -103,6 +106,13 @@ class SpaceHudBar extends StatelessWidget {
                   paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
                 ),
                 onPressed: onPause,
+              ),
+            // On a narrow phone the pause has it, so the score keeps its room.
+            if (!started || MediaQuery.sizeOf(context).width >= 380)
+              AudioSettingsButton(
+                color: Colors.white,
+                onOpen: onAudioOpen,
+                onClose: onAudioClose,
               ),
             IconButton(
               tooltip: 'Cómo jugar',
@@ -186,8 +196,8 @@ class SpaceHudBar extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const CustomPaint(size: Size(18, 16), painter: _CoinPainter()),
-                const SizedBox(width: 2),
+                const CoinIcon(size: 16),
+                const SizedBox(width: 3),
                 Text(
                   spaceNumber(coins),
                   key: const ValueKey('space-coins'),
@@ -243,21 +253,6 @@ class _Pop extends StatelessWidget {
           ),
           child: child,
         );
-}
-
-class _CoinPainter extends CustomPainter {
-  const _CoinPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) => SpaceShotsArt.coin(
-    canvas,
-    SpaceCoinDrop(x: size.width / 2, y: size.height / 2, value: 1),
-    0,
-    0,
-  );
-
-  @override
-  bool shouldRepaint(_CoinPainter old) => false;
 }
 
 /// Only what matters right now: the boss, and powers about to run out. It

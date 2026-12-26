@@ -72,6 +72,9 @@ enum AccessFailure {
   }
 }
 
+/// Scores as they arrive; [cached] means nobody confirmed them yet.
+typedef HighscoreView = ({List<Map<String, dynamic>> rows, bool cached});
+
 class Backend {
   static bool configured = false;
 
@@ -253,7 +256,11 @@ class Backend {
     if (existing != null) return existing;
     if (chooseNickname != null) {
       final chosen = await chooseNickname();
-      if (chosen == null) throw AccessFailure.cancelled;
+      if (chosen == null) {
+        // Without a name there is no profile: leave no half-open account.
+        await signOut().catchError((_) {});
+        throw AccessFailure.cancelled;
+      }
       nickname = chosen.trim();
     }
     if (uid != author) throw AccessFailure.cancelled;
@@ -635,33 +642,86 @@ class Backend {
   static Query<Map<String, dynamic>> _scoresOf(String gameId) =>
       db.collection('game_scores').where('game', isEqualTo: gameId);
 
-  static Stream<List<Map<String, dynamic>>> watchHighscores({
-    required String gameId,
-  }) => _scoresOf(gameId)
-      .orderBy('score', descending: true)
-      .limit(50)
-      .snapshots(includeMetadataChanges: true)
-      .map((s) {
-        // Sin red, una caché vacía no significa que nadie haya jugado.
-        if (s.metadata.isFromCache && s.docs.isEmpty) {
-          throw AccessFailure.offline;
-        }
-        return s.docs.map((d) => d.data()).toList();
-      });
+  static Stream<HighscoreView> watchHighscores({required String gameId}) =>
+      confirmedHighscores(
+        _scoresOf(gameId)
+            .orderBy('score', descending: true)
+            .limit(50)
+            .snapshots(includeMetadataChanges: true)
+            .map(
+              (s) => (
+                rows: s.docs.map((d) => d.data()).toList(),
+                cached: s.metadata.isFromCache,
+              ),
+            ),
+      );
+
+  /// An empty cache is not an empty ranking: it is held back until the server
+  /// answers, and only after [patience] does it count as having no connection.
+  @visibleForTesting
+  static Stream<HighscoreView> confirmedHighscores(
+    Stream<HighscoreView> source, {
+    Duration patience = const Duration(seconds: 12),
+  }) {
+    late final StreamController<HighscoreView> out;
+    StreamSubscription<HighscoreView>? listening;
+    Timer? wait;
+    out = StreamController(
+      onListen: () {
+        wait = Timer(patience, () => out.addError(AccessFailure.offline));
+        listening = source.listen(
+          (view) {
+            if (view.cached && view.rows.isEmpty) return;
+            wait?.cancel();
+            out.add(view);
+          },
+          onError: (Object error, StackTrace stack) {
+            wait?.cancel();
+            out.addError(error, stack);
+          },
+          onDone: () {
+            wait?.cancel();
+            out.close();
+          },
+        );
+      },
+      onCancel: () {
+        wait?.cancel();
+        return listening?.cancel();
+      },
+    );
+    return out.stream;
+  }
 
   /// Récord propio y su puesto entre todos los jugadores.
   static Future<({int score, int place})?> personalRank(String gameId) async {
     if (uid == null) return null;
     final score =
-        (await db.collection('game_scores').doc('${uid}_$gameId').get())
+        (await db
+                    .collection('game_scores')
+                    .doc('${uid}_$gameId')
+                    .get()
+                    .timeout(const Duration(seconds: 12)))
                 .data()?['score']
             as int?;
     if (score == null) return null;
-    final above = await _scoresOf(
-      gameId,
-    ).where('score', isGreaterThan: score).count().get();
+    // Same order as the list, so both use the same index.
+    final above = await _scoresOf(gameId)
+        .where('score', isGreaterThan: score)
+        .orderBy('score', descending: true)
+        .count()
+        .get()
+        .timeout(const Duration(seconds: 12));
     return (score: score, place: (above.count ?? 0) + 1);
   }
+
+  /// The only games that existed when each room kept its own scores.
+  static const _legacyGames = {
+    'blocks-v1',
+    'wordlady',
+    'candy-churu-cat',
+    'ascenso-maruzon',
+  };
 
   /// Récord del mural antiguo, anterior a la clasificación global.
   static Future<int> _legacyScore(
@@ -669,7 +729,7 @@ class Backend {
     String game,
     Object? room,
   ) async {
-    if (!validSpaceId(room)) return 0;
+    if (!_legacyGames.contains(game) || !validSpaceId(room)) return 0;
     try {
       final old = await db
           .collection('spaces')

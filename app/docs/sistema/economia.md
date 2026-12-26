@@ -13,7 +13,7 @@ Hay dos monedas, ambas sin valor real y calculadas en el dispositivo. La app no 
 | Wordlady | 100 por palabra y 150 por la palabra del día |
 | Candy Churu Cat | 5 por premio de explosión y 100 al ganar |
 | Ascenso Maruzon y Miau Invaders | las recogidas; Miau Invaders suma además 25 por oleada y 60 por jefe; completar la campaña paga 1.000 la primera vez (logro `space:campaign`) y 150 las siguientes |
-| Fútbol | 25 por gol; 12 y luego 6 si repites la zona de goles seguidos (`FootballGame.goalPay`; tiros atajados no descuentan). Cada cuatro tiros aparece la diana dorada, que suma 15 si el balón entra por ella. El arquero recuerda tus últimos 16 tiros y patrones de curva mientras la app está abierta (`GameStore.footballKeeperMemory`, no se guarda) |
+| Fútbol | 25 por gol; 12 y luego 6 si repites la zona de goles seguidos (`FootballGame.goalPay`; tiros atajados no descuentan). Cada cuatro tiros aparece la diana dorada, que suma 15 si la pelota entra por ella. El arquero recuerda tus últimos 16 tiros y patrones de curva mientras la app está abierta (`GameStore.footballKeeperMemory`, no se guarda) |
 | Bomber Miau | 5 por moneda y, al ganar, 90, 150 o 220 según la dificultad (`BomberLevel.winCoins`); en línea, 150. Va con un solo registro por partida |
 | Marus vs Zombies | 2 por zombie, 100 la primera victoria del nivel, 40 las repetidas, más premio por mundo |
 | Misiones de hoy | 60 por cada una y 120 más al completar las tres |

@@ -24,7 +24,7 @@ La animación solo presenta el resultado: no cambia precios ni probabilidades (e
 2. Al terminar, o al tocar «Revelar ahora», se cobra y se sortea. Si la app se cierra antes, no se cobra.
 3. En el lote aparece la mesa: 2,2 s, o 4,4 s si hay una celestial. El sorteo ya está guardado.
 4. Las cartas se muestran una por una. Las celestiales usan su escena de 5,2 s; la carta llega en `celestialImpact`.
-5. «Saltar repetidas» muestra solo las nuevas que faltan, más cualquier legendaria o superior. Tocar fuera de la carta, Espacio o Enter pasan a la siguiente.
+5. «Saltar repetidas» muestra solo las nuevas que faltan (`newVariants`: una rareza o un foil que no tenías también es nuevo), más cualquier legendaria o superior. Tocar fuera de la carta, Espacio o Enter pasan a la siguiente.
 6. El resumen permite abrir otros diez y mirar cada carta.
 
 Con las animaciones reducidas se salta todo y la carta aparece de inmediato.

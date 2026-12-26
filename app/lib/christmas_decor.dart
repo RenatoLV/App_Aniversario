@@ -20,7 +20,12 @@ abstract final class ChristmasPalette {
   static const forestInk = Color(0xff1b3429);
 }
 
-Path _christmasStarPath(double cx, double cy, double outerR, {double inner = .44}) {
+Path _christmasStarPath(
+  double cx,
+  double cy,
+  double outerR, {
+  double inner = .44,
+}) {
   final path = Path();
   for (var i = 0; i < 10; i++) {
     final angle = -math.pi / 2 + i * math.pi / 5;
@@ -60,12 +65,14 @@ class _ChristmasEntranceState extends State<ChristmasEntrance>
   bool get _enabled => widget.enabled && isChristmasSeason;
 
   late final AnimationController _snow =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 3600))
-        ..addStatusListener((status) {
-          if (status == AnimationStatus.completed && mounted) {
-            setState(() {});
-          }
-        });
+      AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 3600),
+      )..addStatusListener((status) {
+        if (status == AnimationStatus.completed && mounted) {
+          setState(() {});
+        }
+      });
 
   void _replay() {
     if (!_enabled || MediaQuery.disableAnimationsOf(context)) return;
@@ -178,7 +185,10 @@ class ChristmasSnowPainter extends CustomPainter {
         starPaint.color = ChristmasPalette.goldGlow.withValues(
           alpha: (alpha * 0.75 * twinkle).clamp(0.0, 1.0),
         );
-        canvas.drawPath(_christmasStarPath(x, y, radius * 1.9, inner: .36), starPaint);
+        canvas.drawPath(
+          _christmasStarPath(x, y, radius * 1.9, inner: .36),
+          starPaint,
+        );
       } else {
         flakePaint.color = Colors.white.withValues(
           alpha: (alpha * (0.48 + (n % 3) * 0.15) * twinkle).clamp(0.0, 1.0),
@@ -405,15 +415,18 @@ class ChristmasTreePainter extends CustomPainter {
       canvas.drawPath(
         treePath,
         Paint()
-          ..shader = LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: const [
-              ChristmasPalette.pineLight,
-              ChristmasPalette.pineMid,
-              ChristmasPalette.pineDark,
-            ],
-          ).createShader(Rect.fromLTRB(50 - t.halfW, t.topY, 50 + t.halfW, t.botY)),
+          ..shader =
+              LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: const [
+                  ChristmasPalette.pineLight,
+                  ChristmasPalette.pineMid,
+                  ChristmasPalette.pineDark,
+                ],
+              ).createShader(
+                Rect.fromLTRB(50 - t.halfW, t.topY, 50 + t.halfW, t.botY),
+              ),
       );
       canvas.drawPath(
         treePath,
@@ -505,7 +518,8 @@ class ChristmasTreePainter extends CustomPainter {
       canvas.drawCircle(
         Offset(b.x, b.y),
         2.1,
-        Paint()..color = b.c.withValues(alpha: (0.72 + 0.28 * twinkle).clamp(0, 1)),
+        Paint()
+          ..color = b.c.withValues(alpha: (0.72 + 0.28 * twinkle).clamp(0, 1)),
       );
       canvas.drawCircle(
         Offset(b.x, b.y),
@@ -650,8 +664,7 @@ class ChristmasGarlandPainter extends CustomPainter {
         for (var j = 1; j <= 3; j++) {
           final u = j / 4;
           final bx = x0 + (x1 - x0) * u;
-          final by =
-              2 + 4 * u * (1 - u) * (size.height * 0.84 - 2);
+          final by = 2 + 4 * u * (1 - u) * (size.height * 0.84 - 2);
           final color = bulbColors[(i + j) % bulbColors.length];
           final glow =
               0.48 + 0.52 * math.sin(phase * math.pi * 4 + i * 1.4 + j).abs();
@@ -663,7 +676,10 @@ class ChristmasGarlandPainter extends CustomPainter {
           canvas.drawCircle(
             Offset(bx, by),
             2.3,
-            Paint()..color = color.withValues(alpha: (0.78 + 0.22 * glow).clamp(0, 1)),
+            Paint()
+              ..color = color.withValues(
+                alpha: (0.78 + 0.22 * glow).clamp(0, 1),
+              ),
           );
         }
       }
@@ -694,7 +710,10 @@ class ChristmasGameCornerPainter extends CustomPainter {
     canvas.save();
     canvas.clipRect(Offset.zero & size);
 
-    final leafPaint = Paint()..color = ChristmasPalette.pineLight.withValues(alpha: darkSurface ? 0.55 : 0.72);
+    final leafPaint = Paint()
+      ..color = ChristmasPalette.pineLight.withValues(
+        alpha: darkSurface ? 0.55 : 0.72,
+      );
     // Top-right holly leaves and berries.
     final rx = size.width - 14;
     canvas.drawOval(
@@ -786,7 +805,10 @@ class ChristmasWelcomeGiftBanner extends StatelessWidget {
             SizedBox(
               height: 16,
               child: CustomPaint(
-                painter: const ChristmasGarlandPainter(swags: 3, withLights: true),
+                painter: const ChristmasGarlandPainter(
+                  swags: 3,
+                  withLights: true,
+                ),
               ),
             ),
             const SizedBox(height: 6),
@@ -805,7 +827,10 @@ class ChristmasWelcomeGiftBanner extends StatelessWidget {
                     ],
                   ),
                 ConstrainedBox(
-                  constraints: const BoxConstraints(minWidth: 180, maxWidth: 440),
+                  constraints: const BoxConstraints(
+                    minWidth: 180,
+                    maxWidth: 440,
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -830,7 +855,7 @@ class ChristmasWelcomeGiftBanner extends StatelessWidget {
                       ),
                       const SizedBox(height: 6),
                       const Text(
-                        '¡Gorrito y barba de Papá Noel!',
+                        '¡Gorrito y barba de Viejito Pascuero!',
                         style: TextStyle(
                           fontFamily: 'Fredoka',
                           color: Colors.white,

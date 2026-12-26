@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'cat_character.dart';
+import 'christmas_season.dart';
 import 'daily_goals.dart';
 import 'alien_cat.dart';
 import 'leap.dart';
@@ -16,6 +17,10 @@ import 'store.dart';
 import 'game_audio.dart';
 import 'text_cache.dart';
 import 'audio_settings_panel.dart';
+import 'cat_selector.dart';
+import 'coin_badge.dart';
+import 'game_pause_sheet.dart';
+import 'pc_controls.dart';
 import 'motion_accents.dart';
 
 class LeapScreen extends StatefulWidget {
@@ -137,7 +142,7 @@ class _LeapScreenState extends State<LeapScreen>
   String _zoneName(LeapWorldZone zone) => switch (zone) {
     LeapWorldZone.underground => 'Profundidades de la Coquimbo',
     LeapWorldZone.meadow => 'Subida luminosa',
-    LeapWorldZone.neighborhood => 'Las compañias',
+    LeapWorldZone.neighborhood => 'Las Compañías',
     LeapWorldZone.city => 'Ciudad gatuna',
     LeapWorldZone.skyscrapers => 'Cima de Santiago',
     LeapWorldZone.upperSky => 'Cielo estrellado',
@@ -238,10 +243,7 @@ class _LeapScreenState extends State<LeapScreen>
     );
     if (_game.coins > coins) {
       GameAudio.instance.play(GameSfx.coin);
-      widget.store.collectLeapCoins(
-        _game.coins - coins,
-        goal: DailyGoal.climb,
-      );
+      widget.store.collectLeapCoins(_game.coins - coins, goal: DailyGoal.climb);
       if (!MediaQuery.disableAnimationsOf(context)) _joy.forward(from: 0);
       HapticFeedback.selectionClick();
     }
@@ -298,9 +300,16 @@ class _LeapScreenState extends State<LeapScreen>
     }
   }
 
+  /// The record goes first: closing the app must not leave only the summary.
   Future<void> _record() async {
-    if (_started) {
-      await widget.store.prefs.setString(
+    final prefs = widget.store.prefs;
+    try {
+      if (_game.points > _best) {
+        _best = _game.points;
+        await prefs.setInt('leap.best', _best);
+      }
+      if (!_started) return;
+      await prefs.setString(
         'leap.last',
         jsonEncode({
           'points': _game.points,
@@ -310,14 +319,17 @@ class _LeapScreenState extends State<LeapScreen>
           'recordedAt': DateTime.now().toUtc().toIso8601String(),
         }),
       );
-    }
-    if (_game.points <= _best) return;
-    _best = _game.points;
-    try {
-      await widget.store.prefs.setInt('leap.best', _best);
     } catch (_) {
       /* The current score stays visible. */
     }
+  }
+
+  /// From the pause: the run it ends still counts for the record.
+  Future<void> _restart() async {
+    await _record();
+    if (!mounted) return;
+    GameAudio.instance.pauseGame(false);
+    _start();
   }
 
   void _start() {
@@ -467,8 +479,9 @@ class _LeapScreenState extends State<LeapScreen>
               ),
               const Text('Equipa una estela para verla detrás de Maru o Lady.'),
               const SizedBox(height: 6),
-              Text(
-                'Tienes ${widget.store.coins} 🪙',
+              CoinLabel(
+                'Tienes ',
+                widget.store.coins,
                 style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w900,
@@ -529,9 +542,9 @@ class _LeapScreenState extends State<LeapScreen>
                                     );
                                   }
                                 },
-                          child: Text(
-                            trail.$4 == 0 ? 'Equipar' : '${trail.$4} 🪙',
-                          ),
+                          child: trail.$4 == 0
+                              ? const Text('Equipar')
+                              : CoinLabel('', trail.$4),
                         ),
                 ),
             ],
@@ -609,6 +622,9 @@ class _LeapScreenState extends State<LeapScreen>
 
   @override
   void dispose() {
+    // However the screen goes away, the record stays and the music returns.
+    unawaited(_record());
+    GameAudio.instance.pauseGame(false);
     _tiltSubscription?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _blinkTimer?.cancel();
@@ -768,6 +784,9 @@ class _LeapScreenState extends State<LeapScreen>
     return stretched + (1 - stretched) * settle;
   }
 
+  static const _keys =
+      'Flechas o A y D: moverte · Abajo: cerrar el paraguas · Espacio o Esc: pausa';
+
   @override
   Widget build(BuildContext context) => PopScope(
     onPopInvokedWithResult: (didPop, _) {
@@ -795,6 +814,13 @@ class _LeapScreenState extends State<LeapScreen>
                 (event.logicalKey == LogicalKeyboardKey.arrowDown ||
                     event.logicalKey == LogicalKeyboardKey.keyS)) {
               _foldUmbrella();
+              return KeyEventResult.handled;
+            }
+            if (event is KeyDownEvent &&
+                (!_started || _game.over) &&
+                (event.logicalKey == LogicalKeyboardKey.space ||
+                    event.logicalKey == LogicalKeyboardKey.enter)) {
+              _start();
               return KeyEventResult.handled;
             }
             if (event is KeyDownEvent &&
@@ -1103,7 +1129,7 @@ class _LeapScreenState extends State<LeapScreen>
                                         FittedBox(
                                           fit: BoxFit.scaleDown,
                                           child: Text(
-                                            '${_game.coins == 1 ? '1 moneda' : '${_game.coins} monedas'} · récord $_best',
+                                            '${coinsText(_game.coins)} · récord $_best',
                                             style: const TextStyle(
                                               fontSize: 12,
                                               color: Colors.white,
@@ -1138,7 +1164,7 @@ class _LeapScreenState extends State<LeapScreen>
                                             ? null
                                             : () => _pause(!_paused)
                                       : null,
-                                  tooltip: _paused ? 'Continuar' : 'Pausa',
+                                  tooltip: _paused ? 'Reanudar' : 'Pausar',
                                   icon: Icon(
                                     _paused
                                         ? Icons.play_arrow_rounded
@@ -1349,7 +1375,7 @@ class _LeapScreenState extends State<LeapScreen>
                                             detail:
                                                 'Ascenso Maruzon · Aventura vertical',
                                             stat:
-                                                '${_game.points} puntos · ${_game.coins == 1 ? '1 moneda' : '${_game.coins} monedas'}',
+                                                '${_game.points} puntos · ${coinsText(_game.coins)}',
                                             caption:
                                                 '${_game.endReason}\nTus monedas ya están guardadas.',
                                             again: 'Otra subida',
@@ -1358,6 +1384,19 @@ class _LeapScreenState extends State<LeapScreen>
                                               _record();
                                               Navigator.pop(context);
                                             },
+                                          )
+                                        : _started
+                                        ? GamePauseSheet(
+                                            scrim: false,
+                                            message:
+                                                'Maru y Lady te esperan. El juego también se pausa al salir de la app.',
+                                            hint: _keys,
+                                            actions: GamePauseActions(
+                                              onResume: () => _pause(false),
+                                              onRestart: _restart,
+                                              onExit: () =>
+                                                  Navigator.pop(context),
+                                            ),
                                           )
                                         : Container(
                                             padding: const EdgeInsets.all(22),
@@ -1373,17 +1412,19 @@ class _LeapScreenState extends State<LeapScreen>
                                             child: Column(
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
-                                                Text(
-                                                  !_started
-                                                      ? 'ASCENSO MARUZON'
-                                                      : _game.over
-                                                      ? '¡Un salto más!'
-                                                      : 'Un descansito',
-                                                  textAlign: TextAlign.center,
-                                                  style: const TextStyle(
-                                                    fontSize: 24,
-                                                    fontWeight: FontWeight.w900,
-                                                    color: Color(0xff253c61),
+                                                FittedBox(
+                                                  fit: BoxFit.scaleDown,
+                                                  child: Text(
+                                                    !_started
+                                                        ? 'ASCENSO MARUZON'
+                                                        : '¡Un salto más!',
+                                                    textAlign: TextAlign.center,
+                                                    style: const TextStyle(
+                                                      fontSize: 24,
+                                                      fontWeight:
+                                                          FontWeight.w900,
+                                                      color: Color(0xff253c61),
+                                                    ),
                                                   ),
                                                 ),
                                                 const Text(
@@ -1397,99 +1438,13 @@ class _LeapScreenState extends State<LeapScreen>
                                                 ),
                                                 const SizedBox(height: 16),
                                                 if (!_started) ...[
-                                                  Wrap(
-                                                    alignment: WrapAlignment
-                                                        .spaceEvenly,
-                                                    children: [
-                                                      for (final cat
-                                                          in CatKind.values)
-                                                        InkWell(
-                                                          onTap: () => setState(
-                                                            () => _cat = cat,
-                                                          ),
-                                                          borderRadius:
-                                                              BorderRadius.circular(
-                                                                16,
-                                                              ),
-                                                          child: Container(
-                                                            padding:
-                                                                const EdgeInsets.all(
-                                                                  8,
-                                                                ),
-                                                            decoration: BoxDecoration(
-                                                              color: _cat == cat
-                                                                  ? const Color(
-                                                                      0xffe6d9f5,
-                                                                    )
-                                                                  : Colors
-                                                                        .transparent,
-                                                              borderRadius:
-                                                                  BorderRadius.circular(
-                                                                    16,
-                                                                  ),
-                                                            ),
-                                                            child: Column(
-                                                              children: [
-                                                                CustomPaint(
-                                                                  size:
-                                                                      const Size(
-                                                                        76,
-                                                                        76,
-                                                                      ),
-                                                                  painter:
-                                                                      cat ==
-                                                                          CatKind
-                                                                              .maru
-                                                                      ? MaruPainter(
-                                                                          outfit: widget
-                                                                              .store
-                                                                              .catCare
-                                                                              .outfit(
-                                                                                cat,
-                                                                              ),
-                                                                          cleanliness: widget
-                                                                              .store
-                                                                              .catCare
-                                                                              .needs(
-                                                                                cat,
-                                                                              )
-                                                                              .clean
-                                                                              .toDouble(),
-                                                                        )
-                                                                      : LadyPainter(
-                                                                          outfit: widget
-                                                                              .store
-                                                                              .catCare
-                                                                              .outfit(
-                                                                                cat,
-                                                                              ),
-                                                                          cleanliness: widget
-                                                                              .store
-                                                                              .catCare
-                                                                              .needs(
-                                                                                cat,
-                                                                              )
-                                                                              .clean
-                                                                              .toDouble(),
-                                                                        ),
-                                                                ),
-                                                                Text(
-                                                                  cat ==
-                                                                          CatKind
-                                                                              .maru
-                                                                      ? 'Maru'
-                                                                      : 'Lady',
-                                                                  style: const TextStyle(
-                                                                    fontWeight:
-                                                                        FontWeight
-                                                                            .bold,
-                                                                  ),
-                                                                ),
-                                                              ],
-                                                            ),
-                                                          ),
+                                                  CatSelector(
+                                                    selected: _cat,
+                                                    big: true,
+                                                    onSelected: (cat) =>
+                                                        setState(
+                                                          () => _cat = cat,
                                                         ),
-                                                    ],
                                                   ),
                                                   const SizedBox(height: 12),
                                                   OutlinedButton.icon(
@@ -1497,8 +1452,10 @@ class _LeapScreenState extends State<LeapScreen>
                                                     icon: const Icon(
                                                       Icons.storefront_rounded,
                                                     ),
-                                                    label: Text(
-                                                      'Tienda de estelas · ${widget.store.coins} 🪙',
+                                                    label: CoinLabel(
+                                                      'Tienda de estelas · ',
+                                                      widget.store.coins,
+                                                      align: TextAlign.center,
                                                     ),
                                                   ),
                                                   const SizedBox(height: 8),
@@ -1518,7 +1475,7 @@ class _LeapScreenState extends State<LeapScreen>
                                                     textAlign: TextAlign.center,
                                                   ),
                                                   Text(
-                                                    '${_game.points} puntos · ${_game.coins == 1 ? '1 moneda' : '${_game.coins} monedas'}',
+                                                    '${_game.points} puntos · ${coinsText(_game.coins)}',
                                                     style: const TextStyle(
                                                       fontSize: 18,
                                                       fontWeight:
@@ -1532,11 +1489,7 @@ class _LeapScreenState extends State<LeapScreen>
                                                       fontSize: 12,
                                                     ),
                                                   ),
-                                                ] else
-                                                  const Text(
-                                                    'Maru y Lady te esperan.\nEl juego también se pausa al salir de la app.',
-                                                    textAlign: TextAlign.center,
-                                                  ),
+                                                ],
                                                 const SizedBox(height: 18),
                                                 if (_game.over)
                                                   Wrap(
@@ -1573,18 +1526,15 @@ class _LeapScreenState extends State<LeapScreen>
                                                   )
                                                 else
                                                   FilledButton.icon(
-                                                    onPressed: !_started
-                                                        ? _start
-                                                        : () => _pause(false),
+                                                    onPressed: _start,
                                                     icon: const Icon(
                                                       Icons.rocket_launch,
                                                     ),
-                                                    label: Text(
-                                                      !_started
-                                                          ? '¡A saltar!'
-                                                          : 'Continuar',
+                                                    label: const Text(
+                                                      '¡A saltar!',
                                                     ),
                                                   ),
+                                                const KeyboardHint(_keys),
                                               ],
                                             ),
                                           ),
@@ -1617,10 +1567,12 @@ class LeapWorldPainter extends CustomPainter {
     super.repaint,
   });
 
-  /// How much it snows at a height: outdoors, never in the cave nor in space.
-  static double snowAt(double height) =>
-      ((height - LeapGame.meadowHeight) / 400).clamp(0.0, 1.0) *
-      ((LeapGame.spaceHeight - height) / 900).clamp(0.0, 1.0);
+  /// How much it snows at a height: outdoors and only in December, never in the
+  /// cave nor in space.
+  static double snowAt(double height) => !isChristmasSeason
+      ? 0
+      : ((height - LeapGame.meadowHeight) / 400).clamp(0.0, 1.0) *
+            ((LeapGame.spaceHeight - height) / 900).clamp(0.0, 1.0);
 
   /// Two arms of stars turning behind the feet: place, color and strength.
   static List<(Offset, int, double)> galaxyArm(double clock) => [
@@ -2238,14 +2190,16 @@ class LeapWorldPainter extends CustomPainter {
             ..close();
           canvas.drawPath(grass, Paint()..color = const Color(0xff80c798));
           // Fresh frosted snow rim on outdoor platforms!
-          canvas.drawPath(
-            Path()
-              ..moveTo(left + 2, y + 1.5)
-              ..quadraticBezierTo(platform.x, y - 2.5, right - 2, y + 1.5)
-              ..quadraticBezierTo(platform.x, y + 4.5, left + 2, y + 1.5)
-              ..close(),
-            Paint()..color = const Color(0xfff4fbff).withValues(alpha: .88),
-          );
+          if (isChristmasSeason) {
+            canvas.drawPath(
+              Path()
+                ..moveTo(left + 2, y + 1.5)
+                ..quadraticBezierTo(platform.x, y - 2.5, right - 2, y + 1.5)
+                ..quadraticBezierTo(platform.x, y + 4.5, left + 2, y + 1.5)
+                ..close(),
+              Paint()..color = const Color(0xfff4fbff).withValues(alpha: .88),
+            );
+          }
         }
       } else if (platform.kind == LeapPlatformKind.airplane) {
         canvas.save();
@@ -2775,24 +2729,26 @@ class LeapWorldPainter extends CustomPainter {
         Paint()..color = const Color(0xff64b86c).withValues(alpha: meadow),
       );
       // Soft snowy drift blanket across the winter meadow floor.
-      canvas.drawPath(
-        Path()
-          ..moveTo(0, base + 6)
-          ..quadraticBezierTo(90, base - 4, 180, base + 3)
-          ..quadraticBezierTo(270, base - 3, 360, base + 5)
-          ..lineTo(360, base + 14)
-          ..lineTo(0, base + 14)
-          ..close(),
-        Paint()
-          ..color = const Color(0xfff4fbff).withValues(alpha: meadow * .85),
-      );
+      if (isChristmasSeason) {
+        canvas.drawPath(
+          Path()
+            ..moveTo(0, base + 6)
+            ..quadraticBezierTo(90, base - 4, 180, base + 3)
+            ..quadraticBezierTo(270, base - 3, 360, base + 5)
+            ..lineTo(360, base + 14)
+            ..lineTo(0, base + 14)
+            ..close(),
+          Paint()
+            ..color = const Color(0xfff4fbff).withValues(alpha: meadow * .85),
+        );
+      }
       for (var i = 0; i < 5; i++) {
         final x = 18.0 + i * 82;
         canvas.drawRect(
           Rect.fromLTWH(x, base - 24 - (i % 2) * 9, 5, 26),
           Paint()..color = const Color(0xff7b5a3e).withValues(alpha: meadow),
         );
-        // Snowy pine trees with festive lights along the meadow!
+        // Pine trees along the meadow, with snow and lights in December.
         final tipY = base - 46 - (i % 2) * 10;
         canvas.drawPath(
           Path()
@@ -2802,6 +2758,7 @@ class LeapWorldPainter extends CustomPainter {
             ..close(),
           Paint()..color = const Color(0xff2b7a53).withValues(alpha: meadow),
         );
+        if (!isChristmasSeason) continue;
         canvas.drawPath(
           Path()
             ..moveTo(x + 2.5, tipY)
@@ -2843,18 +2800,20 @@ class LeapWorldPainter extends CustomPainter {
             ..color = const Color(0xffd75f62).withValues(alpha: neighborhood),
         );
         // Snowy roof trim & warm lit house window.
-        canvas.drawPath(
-          Path()
-            ..moveTo(x - 4, base - h)
-            ..lineTo(x + 29, base - h - 22)
-            ..lineTo(x + 62, base - h)
-            ..quadraticBezierTo(x + 29, base - h - 13, x - 4, base - h)
-            ..close(),
-          Paint()
-            ..color = const Color(
-              0xfff5fbff,
-            ).withValues(alpha: neighborhood * .88),
-        );
+        if (isChristmasSeason) {
+          canvas.drawPath(
+            Path()
+              ..moveTo(x - 4, base - h)
+              ..lineTo(x + 29, base - h - 22)
+              ..lineTo(x + 62, base - h)
+              ..quadraticBezierTo(x + 29, base - h - 13, x - 4, base - h)
+              ..close(),
+            Paint()
+              ..color = const Color(
+                0xfff5fbff,
+              ).withValues(alpha: neighborhood * .88),
+          );
+        }
         canvas.drawRect(
           Rect.fromLTWH(x + 11, base - h + 10, 10, 10),
           Paint()

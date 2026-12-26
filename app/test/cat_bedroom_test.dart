@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:nuestro_rincon/cat_character.dart';
 import 'package:nuestro_rincon/cat_care_screen.dart';
+import 'package:nuestro_rincon/cat_selector.dart';
 import 'package:nuestro_rincon/cat_care_art.dart';
 import 'package:nuestro_rincon/care_space_art.dart';
 import 'package:nuestro_rincon/store.dart';
@@ -74,7 +75,7 @@ void main() {
     }
 
     Finder cat(String name) => find.descendant(
-      of: find.byType(SegmentedButton<CatKind>),
+      of: find.byType(CatSelector),
       matching: find.text(name),
     );
 

@@ -204,9 +204,9 @@ void _register() {
     final uid = await _account();
     await Backend.submitHighscore('football', 1000020);
     final rank = await Backend.personalRank('football');
-    final rows = await Backend.watchHighscores(
+    final rows = (await Backend.watchHighscores(
       gameId: 'football',
-    ).firstWhere((rows) => rows.length > 3);
+    ).firstWhere((view) => view.rows.length > 3)).rows;
     final above = rows.where((r) => (r['score'] as int) > 1000020).length;
     expect(rank?.score, 1000020);
     expect(rank?.place, above + 1);

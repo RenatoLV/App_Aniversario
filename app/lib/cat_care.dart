@@ -58,7 +58,7 @@ class CatClothing {
 const catWardrobe = [
   CatClothing(
     'casino_starlight',
-    'Gafas Estrella de la noche',
+    'Lentes Estrella de la noche',
     ClothingSlot.eyes,
     Icons.auto_awesome_rounded,
     Color(0xffeec45e),
@@ -520,14 +520,14 @@ const catWardrobe = [
   ),
   CatClothing(
     'santa_hat',
-    'Gorrito de Papá Noel',
+    'Gorrito de Viejito Pascuero',
     ClothingSlot.head,
     Icons.ac_unit_rounded,
     Color(0xffd63a42),
   ),
   CatClothing(
     'santa_beard',
-    'Barba de Papá Noel',
+    'Barba de Viejito Pascuero',
     ClothingSlot.eyes,
     Icons.face_retouching_natural_rounded,
     Color(0xfffaf6ee),
@@ -544,7 +544,8 @@ CatClothing? clothingById(String? id) {
 /// Concise Chilean Spanish description shown in the wardrobe item inspector.
 String clothingDescription(CatClothing item) {
   const byId = <String, String>{
-    'casino_starlight': 'Brillo nocturno de Lucky Palace para miradas estelares.',
+    'casino_starlight':
+        'Brillo nocturno de Lucky Palace para miradas estelares.',
     'casino_love': 'Medallón especial ganado en los premios de Lucky Palace.',
     'casino_confetti': 'Traje festivo exclusivo de las noches de Lucky Palace.',
     'casino_charm': 'Amuleto brillante de la suerte exclusivo de Lucky Palace.',
@@ -570,7 +571,8 @@ String clothingDescription(CatClothing item) {
     'glasses_rainbow': 'Cristales coloridos que alegran cualquier paseo.',
     'glasses_cyber': 'Visor futurista con brillo neón lavanda.',
     'santa_hat': 'Gorrito navideño de terciopelo rojo con pomponcito suave.',
-    'santa_beard': 'Barba esponjosa de Papá Noel con bigote navideño de regalo.',
+    'santa_beard':
+        'Barba esponjosa de Viejito Pascuero con bigote navideño de regalo.',
   };
   final exact = byId[item.id];
   if (exact != null) return exact;
@@ -578,7 +580,8 @@ String clothingDescription(CatClothing item) {
     ClothingSlot.neck => 'Accesorio cómodo para lucir en el cuello.',
     ClothingSlot.head => 'Detalle ligero pensado para acomodarse entre orejas.',
     ClothingSlot.eyes => 'Lentes livianos con mucho estilo felino.',
-    ClothingSlot.body => 'Prenda suave y cómoda, ideal para cualquier aventura.',
+    ClothingSlot.body =>
+      'Prenda suave y cómoda, ideal para cualquier aventura.',
   };
 }
 
@@ -660,13 +663,13 @@ extension CatFoodLabel on CatFood {
   String get label => switch (this) {
     CatFood.kibble => 'Croquetas',
     CatFood.fish => 'Pescadito',
-    CatFood.churu => 'Churú',
+    CatFood.churu => 'Churu',
     CatFood.tuna => 'Atún',
     CatFood.salmon => 'Salmón',
     CatFood.chicken => 'Pollito',
     CatFood.shrimp => 'Camarón',
     CatFood.egg => 'Huevito',
-    CatFood.pumpkin => 'Calabacita',
+    CatFood.pumpkin => 'Zapallito',
     CatFood.broth => 'Caldito',
   };
   String get emoji => switch (this) {
@@ -714,7 +717,7 @@ extension CatFoodLabel on CatFood {
     CatFood.chicken => 'Sujeta el pollito con las patitas',
     CatFood.shrimp => '¡Qué salto para atrapar el camarón!',
     CatFood.egg => 'Rompe el huevito y prueba el centro',
-    CatFood.pumpkin => 'Amasa su suave calabacita',
+    CatFood.pumpkin => 'Amasa su suave zapallito',
     CatFood.broth => 'Sorbitos tibios de caldito',
   };
 }
@@ -882,7 +885,8 @@ class CatCare extends ChangeNotifier {
   Map<String, dynamic> toJson() => {
     if (_decor.isNotEmpty)
       'house': {
-        for (final entry in _decor.entries) entry.key.name: entry.value.toJson(),
+        for (final entry in _decor.entries)
+          entry.key.name: entry.value.toJson(),
       },
     'ownedClothes': _ownedClothes.toList()..sort(),
     'foodInventory': {

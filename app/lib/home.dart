@@ -59,6 +59,9 @@ import 'daily_goals.dart';
 import 'lucky_palace/data/lucky_daily_wheel.dart';
 import 'lucky_palace/data/lucky_database.dart';
 import 'home_catalog.dart';
+import 'coin_badge.dart';
+import 'game_pause_sheet.dart';
+import 'pc_controls.dart';
 import 'football_screen.dart';
 import 'patio_weather.dart';
 import 'marus_zombies/mz_screen.dart';
@@ -89,6 +92,7 @@ const tileColors = [
   Color(0xffffcf70),
   Color(0xffff5f5f),
 ];
+
 /// Cards keep their first seven colors, whatever pieces are added.
 Color cardColor(int id) => tileColors[1 + id % 7];
 Color rarityColor(CardRarity rarity) => switch (rarity) {
@@ -102,21 +106,6 @@ Color rarityColor(CardRarity rarity) => switch (rarity) {
 };
 
 enum _CollectionSort { rarity, name, copies }
-
-class CoinIcon extends StatelessWidget {
-  final double size;
-  const CoinIcon({super.key, this.size = 20});
-
-  @override
-  Widget build(BuildContext context) => Image.asset(
-    'assets/moneda.webp',
-    width: size,
-    height: size,
-    fit: BoxFit.contain,
-    filterQuality: FilterQuality.high,
-    cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).ceil(),
-  );
-}
 
 class RinconApp extends StatefulWidget {
   final GameStore store;
@@ -365,7 +354,9 @@ class _RinconHomeState extends State<RinconHome>
     setState(() {});
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('¡Gorrito y barba de Papá Noel puestos en Maru y Lady!'),
+        content: Text(
+          '¡Gorrito y barba de Viejito Pascuero puestos en Maru y Lady!',
+        ),
       ),
     );
   }
@@ -395,7 +386,9 @@ class _RinconHomeState extends State<RinconHome>
     s.cloud.addListener(_queueProgressReview);
     _cloudRetry = Timer.periodic(const Duration(seconds: 12), (_) {
       _queueProgressReview();
+      // While the name is being chosen there is nothing to sync yet.
       if (Backend.uid != null &&
+          !_cloudBusy &&
           (_cloudMember == null || _cloudError != null)) {
         unawaited(_refreshCloud());
       }
@@ -449,8 +442,7 @@ class _RinconHomeState extends State<RinconHome>
     _refreshingCloud = true;
     try {
       // A remembered login and room must work even on a fully offline launch.
-      await s.cloud.start();
-      if (!currentAccount()) return;
+      // Connecting starts the sync: an account without a profile has none yet.
       final cached = _localMembership(uid);
       if (cached != null && !identical(cached, _cloudMember)) {
         Backend.rememberProfile(cached);
@@ -504,6 +496,7 @@ class _RinconHomeState extends State<RinconHome>
     try {
       await Backend.activate('', '', chooseNickname: _chooseNickname);
       await _refreshCloud();
+      unawaited(s.cloud.syncScoresNow());
     } catch (error) {
       final message = Backend.loginErrorMessage(error);
       if (mounted) {
@@ -840,8 +833,10 @@ class _RinconHomeState extends State<RinconHome>
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         behavior: SnackBarBehavior.floating,
-        content: Text('${news.take(3).join('\n')}'
-            '${news.length > 3 ? '\ny ${news.length - 3} más' : ''}'),
+        content: Text(
+          '${news.take(3).join('\n')}'
+          '${news.length > 3 ? '\ny ${news.length - 3} más' : ''}',
+        ),
       ),
     );
   }
@@ -860,7 +855,9 @@ class _RinconHomeState extends State<RinconHome>
   bool _wheelReady = false;
   Future<void> _checkWheel() async {
     try {
-      final ready = await LuckyDailyWheel(LuckyDatabase(await openLuckyDatabase())).available();
+      final ready = await LuckyDailyWheel(
+        LuckyDatabase(await openLuckyDatabase()),
+      ).available();
       if (mounted && ready != _wheelReady) setState(() => _wheelReady = ready);
     } catch (_) {
       // Only a reminder; the prize screen explains and retries.
@@ -1018,21 +1015,7 @@ class _RinconHomeState extends State<RinconHome>
                   runSpacing: AppSpace.sm,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const CoinIcon(size: 19),
-                        const SizedBox(width: 6),
-                        Text(
-                          '${s.coins} monedas',
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.ink,
-                          ),
-                        ),
-                      ],
-                    ),
+                    CoinBadge(s.coins, framed: false),
                     const CasinoBalanceBadge(),
                   ],
                 ),
@@ -1096,36 +1079,10 @@ class _RinconHomeState extends State<RinconHome>
           appBar: AppBar(
             title: SizedBox(height: 48, child: BrandTitle(prefs: s.prefs)),
             actions: [
-              Semantics(
-                label: 'Monedas: ${s.coins}',
-                excludeSemantics: true,
-                child: Container(
-                  key: const ValueKey('home-coins-badge'),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceWarm,
-                    borderRadius: BorderRadius.circular(AppRadius.sm),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const CoinIcon(size: 18),
-                      const SizedBox(width: 4),
-                      Text(
-                        '${s.coins}',
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.ink,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+              CoinBadge(
+                s.coins,
+                key: const ValueKey('home-coins-badge'),
+                size: 13,
               ),
               if (showInlineChips) ...[
                 const SizedBox(width: 6),
@@ -1269,9 +1226,9 @@ class _RinconHomeState extends State<RinconHome>
       builder: (_) => GameLeaderboardDialog(
         gameId: gameId,
         title: title,
-        spaceId: _cloudMember?['space_id'] as String?,
         // Sube el récord recién hecho antes de calcular el puesto.
-        ready: Backend.uid == null ? null : s.cloud.sync(),
+        sendScores: s.cloud.syncScoresNow,
+        onSignIn: _cloudBusy ? null : _activateCloud,
       ),
     );
   }
@@ -1818,6 +1775,7 @@ class _RinconHomeState extends State<RinconHome>
     }
     if (!mounted) return;
     final copiesAtDraw = Map<int, int>.of(s.cards);
+    final variantsAtDraw = Map<String, int>.of(s.cardVariants);
     final priorTotal = s.totalCards;
     var again = false;
     final List<PackResult> results;
@@ -1874,11 +1832,12 @@ class _RinconHomeState extends State<RinconHome>
             ),
           );
         }
+        final isNew = newVariants(variantsAtDraw, results);
         var onlyNew = false;
         for (var index = 0; index < results.length && mounted; index++) {
           // The best ones are always worth seeing, even repeated.
           if (onlyNew &&
-              copies[index] > 1 &&
+              !isNew[index] &&
               results[index].rarity.rank < CardRarity.legendary.rank) {
             continue;
           }
@@ -1918,7 +1877,10 @@ class _RinconHomeState extends State<RinconHome>
     } finally {
       if (mounted) setState(() => _openingPack = false);
     }
-    if (again && mounted) await _openPack(ten: true);
+    if (!mounted) return;
+    if (again) return _openPack(ten: true);
+    // The cards are out of the way: tell what they unlocked right here.
+    await _settle();
   }
 
   Future<void> _recycle() async {
@@ -1962,7 +1924,7 @@ class _RinconHomeState extends State<RinconHome>
           FilledButton(
             key: const ValueKey('confirm-recycle'),
             onPressed: () => Navigator.pop(dialog, true),
-            child: Text('Reciclar $count por $value monedas'),
+            child: Text('Reciclar $count por ${coinsText(value)}'),
           ),
         ],
       ),
@@ -1975,7 +1937,7 @@ class _RinconHomeState extends State<RinconHome>
         content: Text(
           paid == 0
               ? 'Esas copias ya no están repetidas.'
-              : 'Reciclaste tus repetidas: +$paid monedas.',
+              : 'Reciclaste tus repetidas: +${coinsText(paid)}.',
         ),
       ),
     );
@@ -2079,7 +2041,7 @@ class _RinconHomeState extends State<RinconHome>
           ),
           if (s.coins < s.packPrice && !_openingPack)
             Text(
-              'Te faltan ${s.packPrice - s.coins} monedas',
+              'Te faltan ${coinsText(s.packPrice - s.coins)}',
               textAlign: TextAlign.center,
             ),
           const SizedBox(height: 10),
@@ -2437,7 +2399,7 @@ class _RinconHomeState extends State<RinconHome>
                       onPressed: _recycle,
                       icon: const Icon(Icons.recycling_rounded),
                       label: Text(
-                        'Reciclar repetidas · +${GameStore.recycleValue(extras)} monedas',
+                        'Reciclar repetidas · +${coinsText(GameStore.recycleValue(extras))}',
                       ),
                     ),
                   ),
@@ -2626,19 +2588,6 @@ class _RinconHomeState extends State<RinconHome>
                     id,
                   ),
                 ),
-              if (s.cards.isNotEmpty)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: OutlinedButton.icon(
-                    onPressed: _cloudBusy
-                        ? null
-                        : () => _openSharedFeature(trade: true),
-                    icon: const Icon(Icons.swap_horiz_rounded),
-                    label: Text(
-                      _cloudBusy ? 'Conectando…' : 'Intercambiar cartas',
-                    ),
-                  ),
-                ),
               if (s.cards.isEmpty)
                 FilledButton.icon(
                   onPressed: () => _selectPage(1),
@@ -2646,16 +2595,27 @@ class _RinconHomeState extends State<RinconHome>
                   label: const Text('Conseguir mi primera carta'),
                 )
               else ...[
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: OutlinedButton.icon(
-                    onPressed: () =>
-                        setState(() => _filtersOpen = !_filtersOpen),
-                    icon: Icon(_filtersOpen ? Icons.expand_less : Icons.tune),
-                    label: Text(
-                      _filtersOpen ? 'Ocultar filtros' : 'Filtrar cartas',
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: _cloudBusy
+                          ? null
+                          : () => _openSharedFeature(trade: true),
+                      icon: const Icon(Icons.swap_horiz_rounded),
+                      label: Text(
+                        _cloudBusy ? 'Conectando…' : 'Intercambiar cartas',
+                      ),
                     ),
-                  ),
+                    OutlinedButton.icon(
+                      onPressed: () =>
+                          setState(() => _filtersOpen = !_filtersOpen),
+                      icon: Icon(_filtersOpen ? Icons.expand_less : Icons.tune),
+                      label: Text(
+                        _filtersOpen ? 'Ocultar filtros' : 'Filtrar cartas',
+                      ),
+                    ),
+                  ],
                 ),
                 if (_filtersOpen) ...[
                   TextField(
@@ -3209,7 +3169,7 @@ class _PackOffer extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(
-                  'Te faltan ${cost - coins} monedas',
+                  'Te faltan ${coinsText(cost - coins)}',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: accent, fontWeight: FontWeight.w600),
                 ),
@@ -3391,6 +3351,15 @@ class _BlockScreenState extends State<BlockScreen>
     store.newGame();
   }
 
+  void _options() => showGameOptions(
+    context,
+    dark: true,
+    message: 'Tu partida se guarda sola.',
+    restartLabel: 'Nueva partida',
+    onRestart: _askNewGame,
+    onExit: () => Navigator.pop(context),
+  );
+
   Future<void> _askNewGame() async {
     final g = store.game;
     if (g.score > 0 && !g.over) {
@@ -3500,124 +3469,131 @@ class _BlockScreenState extends State<BlockScreen>
           !wide && textScale < 1.5 && !g.over && compactBody >= 256 + 190;
       final stage = blockStageOf(g.score);
       final glow = blockStages[stage].glow;
-      return Scaffold(
-        backgroundColor: const Color(0xff211342),
-        appBar: AppBar(
-          title: const FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              'BLOCK BLASTER MARU EDITIONS',
-              style: TextStyle(
-                fontWeight: FontWeight.w900,
-                letterSpacing: 1,
-                color: Colors.white,
+      return EscapeShortcut(
+        onEscape: _options,
+        child: Scaffold(
+          backgroundColor: const Color(0xff211342),
+          appBar: AppBar(
+            title: const FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                'BLOCK BLASTER MARU EDITIONS',
+                style: TextStyle(
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1,
+                  color: Colors.white,
+                ),
               ),
             ),
-          ),
-          actions: [
-            if (canExpandBoard(context))
-              TabletBoardToggle(
-                expanded: _wide,
-                onToggle: () {
-                  setState(() => _wideChoice = !_wide);
-                  store.prefs.setBool('ui.blocks.wide', _wideChoice!);
-                },
-              ),
-            const AudioSettingsButton(color: Colors.white),
-          ],
-          backgroundColor: const Color(0xff38206c),
-          foregroundColor: Colors.white,
-        ),
-        body: BlockBlasterBackground(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: width),
-              child: TabletBoardLayout(
-                padding: EdgeInsets.fromLTRB(
-                  16,
-                  wide ? 12 : 8,
-                  16,
-                  wide ? 24 : 10,
+            actions: [
+              if (canExpandBoard(context))
+                TabletBoardToggle(
+                  expanded: _wide,
+                  onToggle: () {
+                    setState(() => _wideChoice = !_wide);
+                    store.prefs.setBool('ui.blocks.wide', _wideChoice!);
+                  },
                 ),
-                physics: lockPortraitScroll
-                    ? const NeverScrollableScrollPhysics()
-                    : null,
-                split: split,
-                header: [
-                  _scoreRow(g, glow),
-                  if (split) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      g.selected == null
-                          ? 'Arrastra una pieza al tablero, o elígela y toca dónde colocarla.'
-                          : 'Toca una casilla para colocar la pieza elegida.',
-                      style: const TextStyle(
-                        color: Color(0xfff0e8ff),
-                        fontSize: 13,
-                        height: 1.35,
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                  ],
-                  Center(
-                    child: SizedBox(
-                      width: split ? null : boardSize,
-                      child: BlockCatPerch(
-                        fx: _fx,
-                        combo: g.combo,
-                        left: g.streakLeft,
-                        look: _look,
-                        color: glow,
-                      ),
-                    ),
+              const AudioSettingsButton(color: Colors.white),
+            ],
+            backgroundColor: const Color(0xff38206c),
+            foregroundColor: Colors.white,
+          ),
+          body: BlockBlasterBackground(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: width),
+                child: TabletBoardLayout(
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    wide ? 12 : 8,
+                    16,
+                    wide ? 24 : 10,
                   ),
-                ],
-                board: Center(child: _board(g, boardSize, stage)),
-                controls: [
-                  SizedBox(height: 10 + math.min<double>(spare * .15, 20)),
-                  Row(
-                    children: [
-                      for (var t = 0; t < 3; t++)
-                        Expanded(
-                          child: SizedBox(
-                            height: trayHeight,
-                            child: g.tray[t] == null
-                                ? null
-                                : _trayPiece(g, t, boardStep, trayHeight),
+                  physics: lockPortraitScroll
+                      ? const NeverScrollableScrollPhysics()
+                      : null,
+                  split: split,
+                  header: [
+                    _scoreRow(g, glow),
+                    if (split) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        g.selected == null
+                            ? 'Arrastra una pieza al tablero, o elígela y toca dónde colocarla.'
+                            : 'Toca una casilla para colocar la pieza elegida.',
+                        style: const TextStyle(
+                          color: Color(0xfff0e8ff),
+                          fontSize: 13,
+                          height: 1.35,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
+                    Center(
+                      child: SizedBox(
+                        width: split ? null : boardSize,
+                        child: BlockCatPerch(
+                          fx: _fx,
+                          combo: g.combo,
+                          left: g.streakLeft,
+                          look: _look,
+                          color: glow,
+                        ),
+                      ),
+                    ),
+                  ],
+                  board: Center(child: _board(g, boardSize, stage)),
+                  controls: [
+                    SizedBox(height: 10 + math.min<double>(spare * .15, 20)),
+                    Row(
+                      children: [
+                        for (var t = 0; t < 3; t++)
+                          Expanded(
+                            child: SizedBox(
+                              height: trayHeight,
+                              child: g.tray[t] == null
+                                  ? null
+                                  : _trayPiece(g, t, boardStep, trayHeight),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 7),
+                    if (g.over)
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: const Color(0xff452261),
+                          borderRadius: BorderRadius.circular(15),
+                          border: Border.all(color: const Color(0xffffb94e)),
+                        ),
+                        child: const Text(
+                          '¡Buen intento, michi! No quedan movimientos. Tus monedas y tu récord se guardaron.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                            height: 1.45,
                           ),
                         ),
-                    ],
-                  ),
-                  const SizedBox(height: 7),
-                  if (g.over)
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: const Color(0xff452261),
-                        borderRadius: BorderRadius.circular(15),
-                        border: Border.all(color: const Color(0xffffb94e)),
                       ),
-                      child: const Text(
-                        '¡Buen intento, michi! No quedan movimientos. Tus monedas y tu récord se guardaron.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                          height: 1.45,
+                    Center(
+                      child: TextButton.icon(
+                        style: TextButton.styleFrom(
+                          foregroundColor: const Color(0xff54e7f3),
                         ),
+                        onPressed: _askNewGame,
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: const Text('NUEVA PARTIDA'),
                       ),
                     ),
-                  Center(
-                    child: TextButton.icon(
-                      style: TextButton.styleFrom(
-                        foregroundColor: const Color(0xff54e7f3),
-                      ),
-                      onPressed: _askNewGame,
-                      icon: const Icon(Icons.refresh_rounded),
-                      label: const Text('NUEVA PARTIDA'),
+                    const KeyboardHint(
+                      'Arrastra una pieza o haz clic en ella y luego en el tablero · Esc: opciones',
+                      dark: true,
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -3661,7 +3637,7 @@ class _BlockScreenState extends State<BlockScreen>
             color: Color(0xffffdf7c),
             size: 22,
           ),
-          '${store.best}',
+          chileanNumber(store.best),
           'Récord',
           Alignment.centerLeft,
         ),
@@ -3673,7 +3649,7 @@ class _BlockScreenState extends State<BlockScreen>
         ),
         side(
           const CoinIcon(size: 22),
-          '${store.coins}',
+          chileanNumber(store.coins),
           'Monedas',
           Alignment.centerRight,
         ),
@@ -3938,7 +3914,7 @@ class _GameOverDialog extends StatelessWidget {
       detail: 'Block Blaster · No quedan espacios para estas piezas',
       stat: '$score puntos',
       caption:
-          '${record ? '¡Nuevo récord!' : 'Récord: $best'}\n$coins monedas guardadas para tus premios.',
+          '${record ? '¡Nuevo récord!' : 'Récord: $best'}\n${coinsText(coins)} para tus premios.',
       again: 'Otra partida',
       onAgain: onAgain,
       onHome: onHome,
@@ -5305,212 +5281,212 @@ class _CardRevealDialogState extends State<CardRevealDialog>
             return KeyEventResult.handled;
           },
           child: DefaultTextStyle.merge(
-          style: const TextStyle(fontWeight: FontWeight.w800),
-          child: GestureDetector(
-            excludeFromSemantics: true,
-            behavior: HitTestBehavior.opaque,
-            onTap: () {
-              if (single) {
-                Navigator.maybePop(context);
-              } else if (_entrance.isCompleted) {
-                Navigator.pop(context, PackDestination.next);
-              }
-            },
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                IgnorePointer(
-                  child: AnimatedBuilder(
-                    animation: Listenable.merge([_foil, _entrance]),
-                    builder: (context, _) => CustomPaint(
-                      painter: CardRevealScenePainter(
-                        time: reduced ? .22 : _foil.value,
-                        entrance: _entrance.value,
-                        rank: widget.rarity.rank,
-                        glow: glow,
-                        accent: _palette.accent,
-                        still: reduced,
+            style: const TextStyle(fontWeight: FontWeight.w800),
+            child: GestureDetector(
+              excludeFromSemantics: true,
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                if (single) {
+                  Navigator.maybePop(context);
+                } else if (_entrance.isCompleted) {
+                  Navigator.pop(context, PackDestination.next);
+                }
+              },
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  IgnorePointer(
+                    child: AnimatedBuilder(
+                      animation: Listenable.merge([_foil, _entrance]),
+                      builder: (context, _) => CustomPaint(
+                        painter: CardRevealScenePainter(
+                          time: reduced ? .22 : _foil.value,
+                          entrance: _entrance.value,
+                          rank: widget.rarity.rank,
+                          glow: glow,
+                          accent: _palette.accent,
+                          still: reduced,
+                        ),
                       ),
                     ),
                   ),
-                ),
-                LayoutBuilder(
-                  builder: (context, bounds) {
-                    final width = math
-                        .min(
-                          bounds.maxWidth * .68,
-                          (bounds.maxHeight - 300) / 1.42,
-                        )
-                        .clamp(196.0, 290.0);
-                    return Center(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 14,
-                        ),
-                        child: GestureDetector(
-                          excludeFromSemantics: true,
-                          onTap: () {},
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 340),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                ScaleTransition(
-                                  scale: CurvedAnimation(
-                                    parent: _entrance,
-                                    curve: const Interval(
-                                      .35,
-                                      .75,
-                                      curve: Curves.easeOutBack,
-                                    ),
-                                  ),
-                                  child: RarityRibbon(
-                                    rarity: widget.rarity,
-                                    glow: glow,
-                                  ),
-                                ),
-                                const SizedBox(height: 14),
-                                _cardWithCat(
-                                  width,
-                                  glow,
-                                  openerMood,
-                                  v,
-                                  reduced,
-                                ),
-                                const SizedBox(height: 18),
-                                Text(
-                                  copies == 1
-                                      ? 'Nueva en tu colección'
-                                      : 'Copia $copies en tu colección',
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    color: Color(0xffffefb0),
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w900,
-                                  ),
-                                ),
-                                if (bonus)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 4),
-                                    child: Text(
-                                      total == 6
-                                          ? '¡Colección en marcha! Ya juntaste 6 cartas.'
-                                          : '¡Increíble! Ya llevas 9 cartas en total.',
-                                      textAlign: TextAlign.center,
-                                      style: const TextStyle(
-                                        color: Color(0xffddd2ff),
-                                        fontSize: 12,
+                  LayoutBuilder(
+                    builder: (context, bounds) {
+                      final width = math
+                          .min(
+                            bounds.maxWidth * .68,
+                            (bounds.maxHeight - 300) / 1.42,
+                          )
+                          .clamp(196.0, 290.0);
+                      return Center(
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 14,
+                          ),
+                          child: GestureDetector(
+                            excludeFromSemantics: true,
+                            onTap: () {},
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 340),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  ScaleTransition(
+                                    scale: CurvedAnimation(
+                                      parent: _entrance,
+                                      curve: const Interval(
+                                        .35,
+                                        .75,
+                                        curve: Curves.easeOutBack,
                                       ),
                                     ),
+                                    child: RarityRibbon(
+                                      rarity: widget.rarity,
+                                      glow: glow,
+                                    ),
                                   ),
-                                if (!single) ...[
-                                  const SizedBox(height: 10),
-                                  RevealQueue(
-                                    position: widget.queuePosition!,
-                                    count: widget.queueCount!,
-                                    color: glow,
+                                  const SizedBox(height: 14),
+                                  _cardWithCat(
+                                    width,
+                                    glow,
+                                    openerMood,
+                                    v,
+                                    reduced,
                                   ),
-                                ],
-                                const SizedBox(height: 12),
-                                FilledButton.icon(
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: const Color(0xffffdc70),
-                                    foregroundColor: const Color(0xff452278),
-                                    minimumSize: const Size(250, 52),
-                                    elevation: 6,
-                                    shadowColor: const Color(0xffffb53d),
-                                    shape: const StadiumBorder(),
-                                  ),
-                                  onPressed: () => Navigator.pop(
-                                    context,
-                                    single
-                                        ? PackDestination.album
-                                        : PackDestination.next,
-                                  ),
-                                  icon: single
-                                      ? const Icon(
-                                          Icons.collections_bookmark_rounded,
-                                        )
-                                      : NextCardIcon(
-                                          beat: reduced
-                                              ? kAlwaysDismissedAnimation
-                                              : _foil,
-                                        ),
-                                  label: Text(
-                                    single
-                                        ? 'Ver en el álbum'
-                                        : 'SIGUIENTE · ${widget.queuePosition}/${widget.queueCount}',
+                                  const SizedBox(height: 18),
+                                  Text(
+                                    copies == 1
+                                        ? 'Nueva en tu colección'
+                                        : 'Copia $copies en tu colección',
+                                    textAlign: TextAlign.center,
                                     style: const TextStyle(
+                                      color: Color(0xffffefb0),
                                       fontSize: 16,
                                       fontWeight: FontWeight.w900,
-                                      letterSpacing: .6,
                                     ),
                                   ),
-                                ),
-                                const SizedBox(height: 8),
-                                if (widget.queuePosition != widget.queueCount)
-                                  Padding(
-                                    padding: const EdgeInsets.only(bottom: 8),
-                                    child: TextButton.icon(
-                                      key: const ValueKey('skip-repeated'),
-                                      style: TextButton.styleFrom(
-                                        minimumSize: const Size(0, 48),
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 20,
+                                  if (bonus)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 4),
+                                      child: Text(
+                                        total == 6
+                                            ? '¡Colección en marcha! Ya juntaste 6 cartas.'
+                                            : '¡Increíble! Ya llevas 9 cartas en total.',
+                                        textAlign: TextAlign.center,
+                                        style: const TextStyle(
+                                          color: Color(0xffddd2ff),
+                                          fontSize: 12,
                                         ),
-                                        backgroundColor: const Color(
-                                          0xb81b1033,
+                                      ),
+                                    ),
+                                  if (!single) ...[
+                                    const SizedBox(height: 10),
+                                    RevealQueue(
+                                      position: widget.queuePosition!,
+                                      count: widget.queueCount!,
+                                      color: glow,
+                                    ),
+                                  ],
+                                  const SizedBox(height: 12),
+                                  FilledButton.icon(
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: const Color(0xffffdc70),
+                                      foregroundColor: const Color(0xff452278),
+                                      minimumSize: const Size(250, 52),
+                                      elevation: 6,
+                                      shadowColor: const Color(0xffffb53d),
+                                      shape: const StadiumBorder(),
+                                    ),
+                                    onPressed: () => Navigator.pop(
+                                      context,
+                                      single
+                                          ? PackDestination.album
+                                          : PackDestination.next,
+                                    ),
+                                    icon: single
+                                        ? const Icon(
+                                            Icons.collections_bookmark_rounded,
+                                          )
+                                        : NextCardIcon(
+                                            beat: reduced
+                                                ? kAlwaysDismissedAnimation
+                                                : _foil,
+                                          ),
+                                    label: Text(
+                                      single
+                                          ? 'Ver en el álbum'
+                                          : 'SIGUIENTE · ${widget.queuePosition}/${widget.queueCount}',
+                                      style: const TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w900,
+                                        letterSpacing: .6,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  if (widget.queuePosition != widget.queueCount)
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 8),
+                                      child: TextButton.icon(
+                                        key: const ValueKey('skip-repeated'),
+                                        style: TextButton.styleFrom(
+                                          minimumSize: const Size(0, 48),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 20,
+                                          ),
+                                          backgroundColor: const Color(
+                                            0xb81b1033,
+                                          ),
+                                          foregroundColor: Colors.white,
                                         ),
-                                        foregroundColor: Colors.white,
+                                        onPressed: () => Navigator.pop(
+                                          context,
+                                          PackDestination.nextNew,
+                                        ),
+                                        icon: const Icon(
+                                          Icons.fast_forward_rounded,
+                                        ),
+                                        label: const Text('Saltar repetidas'),
                                       ),
-                                      onPressed: () => Navigator.pop(
-                                        context,
-                                        PackDestination.nextNew,
+                                    ),
+                                  TextButton(
+                                    // Rays and confetti pass right behind it.
+                                    style: TextButton.styleFrom(
+                                      minimumSize: const Size(0, 48),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 20,
                                       ),
-                                      icon: const Icon(
-                                        Icons.fast_forward_rounded,
+                                      backgroundColor: const Color(0xb81b1033),
+                                    ),
+                                    onPressed: () => Navigator.pop(
+                                      context,
+                                      single
+                                          ? PackDestination.stay
+                                          : PackDestination.summary,
+                                    ),
+                                    child: Text(
+                                      single
+                                          ? 'Seguir abriendo'
+                                          : 'Ver las ${widget.queueCount}',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w800,
                                       ),
-                                      label: const Text('Saltar repetidas'),
                                     ),
                                   ),
-                                TextButton(
-                                  // Rays and confetti pass right behind it.
-                                  style: TextButton.styleFrom(
-                                    minimumSize: const Size(0, 48),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 20,
-                                    ),
-                                    backgroundColor: const Color(0xb81b1033),
-                                  ),
-                                  onPressed: () => Navigator.pop(
-                                    context,
-                                    single
-                                        ? PackDestination.stay
-                                        : PackDestination.summary,
-                                  ),
-                                  child: Text(
-                                    single
-                                        ? 'Seguir abriendo'
-                                        : 'Ver las ${widget.queueCount}',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    );
-                  },
-                ),
-              ],
+                      );
+                    },
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
         ),
       ),
     );

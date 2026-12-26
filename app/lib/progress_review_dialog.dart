@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'coin_badge.dart';
 
 import 'cat_character.dart';
 import 'motion_accents.dart';
@@ -377,10 +378,10 @@ class _SaveCard extends StatelessWidget {
               'Candy · nivel ${summary.candyLevel}\n'
               'Zombies · niveles completados ${summary.zombieLevels}\n'
               'Wordlady · victorias ${summary.wordladyWins}\n'
-              'Block Blaster · récord ${summary.blockRecord}\n'
-              'Miau Invaders · récord ${summary.spaceRecord}\n'
+              'Block Blaster · récord ${chileanNumber(summary.blockRecord)}\n'
+              'Miau Invaders · récord ${chileanNumber(summary.spaceRecord)}\n'
               'Bomber Miau · victorias ${summary.bomberWins}\n'
-              'Monedas · ${summary.coins}',
+              'Monedas · ${chileanNumber(summary.coins)}',
               style: const TextStyle(color: ink, height: 1.5),
             ),
           ],

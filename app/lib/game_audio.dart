@@ -438,6 +438,9 @@ class GameAudio with WidgetsBindingObserver {
     _queueMusic();
   }
 
+  @visibleForTesting
+  bool get gamePaused => _paused;
+
   void pauseGame(bool paused) {
     _paused = paused;
     if (paused) _silenceNow();

@@ -47,6 +47,10 @@ class CatActor extends StatefulWidget {
   final CatOutfit? outfit;
   final double? cleanliness;
   final bool? sleeping;
+
+  /// Sleeps when its bedroom is dark. Only for the rooms of the house: a cat in
+  /// a game, on a pack or trying clothes on is always awake.
+  final bool respectRest;
   final double turn;
 
   const CatActor({
@@ -70,6 +74,7 @@ class CatActor extends StatefulWidget {
     this.outfit,
     this.cleanliness,
     this.sleeping,
+    this.respectRest = false,
     this.turn = 0,
   });
 
@@ -89,8 +94,7 @@ class _CatActorState extends State<CatActor> with TickerProviderStateMixin {
   Offset _offset = Offset.zero;
   Offset _dragOrigin = Offset.zero;
 
-  double get _anger =>
-      _tapStreak >= 6 ? 1.0 : (_tapStreak >= 4 ? .5 : 0.0);
+  double get _anger => _tapStreak >= 6 ? 1.0 : (_tapStreak >= 4 ? .5 : 0.0);
 
   void _scheduleCoolDown([
     Duration delay = const Duration(milliseconds: 3400),
@@ -254,8 +258,8 @@ class _CatActorState extends State<CatActor> with TickerProviderStateMixin {
     final name = widget.cat == CatKind.maru ? 'Maru' : 'Lady';
     final resting =
         widget.sleeping ??
-        CatCareScope.maybeOf(context)?.resting(widget.cat) ??
-        false;
+        (widget.respectRest &&
+            (CatCareScope.maybeOf(context)?.resting(widget.cat) ?? false));
     final anger = (resting || _sleeping) ? 0.0 : _anger;
     final reduced = MediaQuery.disableAnimationsOf(context);
     final angryLabel = widget.cat == CatKind.maru
@@ -272,7 +276,7 @@ class _CatActorState extends State<CatActor> with TickerProviderStateMixin {
                       ? '$name está durmiendo. Tócalo para despertarlo'
                       : anger >= .7
                       ? angryLabel
-                      : 'Acariciar a $name${widget.movable ? ', mantener pulsado para mover' : ''}'),
+                      : 'Acariciar a $name${widget.movable ? ', mantener presionado para mover' : ''}'),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: resting ? null : _wakeAndPet,
@@ -483,7 +487,8 @@ void paintCatForeleg(
     Offset at(double k) =>
         Offset.lerp(shoulder, paw, k)! + bend * math.sin(k * math.pi);
     final wide = 9.4 * unit, slim = 7.2 * unit;
-    final shape = Path()..moveTo((at(0) + side * wide).dx, (at(0) + side * wide).dy);
+    final shape = Path()
+      ..moveTo((at(0) + side * wide).dx, (at(0) + side * wide).dy);
     for (var i = 1; i <= 8; i++) {
       final p = at(i / 8) + side * (wide + (slim - wide) * i / 8);
       shape.lineTo(p.dx, p.dy);
@@ -1043,8 +1048,9 @@ class _CatPainter extends CustomPainter {
     final wink = gesture == _CatGesture.wink && angerLevel == 0
         ? Curves.easeOut.transform(pose)
         : 0.0;
-    final stretch =
-        gesture == _CatGesture.stretch && angerLevel == 0 ? pose : 0.0;
+    final stretch = gesture == _CatGesture.stretch && angerLevel == 0
+        ? pose
+        : 0.0;
     final groom = gesture == _CatGesture.groom && angerLevel == 0
         ? Curves.easeInOut.transform(pose)
         : 0.0;
@@ -1062,7 +1068,8 @@ class _CatPainter extends CustomPainter {
     final bodySway = angerLevel >= 1.0 && pet > 0 && pet < 1
         ? math.sin(pet * math.pi * 6) * 3.0
         : switch (gesture) {
-            _CatGesture.purr => math.sin(progress * math.pi * 3) * 2.8 * calmPose,
+            _CatGesture.purr =>
+              math.sin(progress * math.pi * 3) * 2.8 * calmPose,
             _CatGesture.cheeks =>
               math.sin(progress * math.pi * 4) * 2.4 * calmPose,
             _ => 0.0,
@@ -1120,8 +1127,7 @@ class _CatPainter extends CustomPainter {
     final blinkAmount = sleeping || forcedBlink
         ? 1.0
         : math.max(naturalBlinkWave, munchSquint);
-    final happySquint =
-        !sleeping && !crying && angerLevel < .4 && pet > 0.06
+    final happySquint = !sleeping && !crying && angerLevel < .4 && pet > 0.06
         ? math.sin(pet.clamp(0.0, 1.0) * math.pi) *
               (reaction == _CatGesture.purr || reaction == _CatGesture.cheeks
                   ? 1.1
@@ -1131,10 +1137,13 @@ class _CatPainter extends CustomPainter {
     final gaze = (focus + (isBack ? 0 : clampedTurn * .45)).clamp(-1.0, 1.0);
     final petPulse = math.sin(pet * math.pi);
     final petLean = angerLevel > 0
-        ? (angerLevel >= 1.0 ? math.sin(pet * math.pi * 5) * .09 : -.07 * petPulse)
+        ? (angerLevel >= 1.0
+              ? math.sin(pet * math.pi * 5) * .09
+              : -.07 * petPulse)
         : switch (reaction) {
             _CatGesture.glints => petPulse * (maru ? -.24 : .24),
-            _CatGesture.pawprint => math.sin(pet * math.pi * 3) * petPulse * .18,
+            _CatGesture.pawprint =>
+              math.sin(pet * math.pi * 3) * petPulse * .18,
             _CatGesture.purr => -.14 * petPulse,
             _CatGesture.cheeks => math.sin(pet * math.pi * 4) * petPulse * .14,
             _CatGesture.sparks => -.10 * petPulse,
@@ -1418,7 +1427,7 @@ class _CatPainter extends CustomPainter {
     // in back view, the haunches rest at the base and the tail wags in front.
     if (!isBack) {
       if (!hideRestingPaw) {
-      _paintPaw(
+        _paintPaw(
           canvas,
           37 + bodyShift * .25 - 6 * stretch + clampedTurn * step * 9,
           86.5 + 2 * stretch - math.max(0.0, step) * 7,
@@ -1439,8 +1448,18 @@ class _CatPainter extends CustomPainter {
       }
     } else {
       if (step != 0) {
-        _paintPaw(canvas, 38, 91 - math.max(0.0, step) * 6, showPads: step > .5);
-        _paintPaw(canvas, 62, 91 + math.min(0.0, step) * 6, showPads: step < -.5);
+        _paintPaw(
+          canvas,
+          38,
+          91 - math.max(0.0, step) * 6,
+          showPads: step > .5,
+        );
+        _paintPaw(
+          canvas,
+          62,
+          91 + math.min(0.0, step) * 6,
+          showPads: step < -.5,
+        );
       }
       // Back view: tail wags prominently over the lower back!
       _paintTail(
@@ -2135,7 +2154,10 @@ class _CatPainter extends CustomPainter {
         final innerDip = 3.2 * angerLevel;
         final brow = Path()
           ..moveTo(x - (isLeftEye ? 7.5 : 6.5), 32 + (isLeftEye ? 0 : innerDip))
-          ..lineTo(x + (isLeftEye ? 6.5 : 7.5), 32 + (isLeftEye ? innerDip : 0));
+          ..lineTo(
+            x + (isLeftEye ? 6.5 : 7.5),
+            32 + (isLeftEye ? innerDip : 0),
+          );
         path(canvas, brow, dark, style: PaintingStyle.stroke, width: 2.5);
       } else if (crying && !sleeping) {
         final brow = Path()

@@ -61,4 +61,11 @@ function transfer(fromDoc, toDoc, give, receive, tradeId) {
     throw Error('El guardado de uno de los dos está lleno. No se movió ninguna carta.');
   return saved;
 }
-module.exports = {variant, unpack, owns, rebuild, transfer};
+/** What was shared, after one copy of each card changed hands. */
+function reshelve(variants, outgoing, incoming) {
+  const shown = {...variants};
+  if (shown[outgoing] > 1) shown[outgoing]--; else delete shown[outgoing];
+  shown[incoming] = (shown[incoming] || 0) + 1;
+  return shown;
+}
+module.exports = {variant, unpack, owns, rebuild, transfer, reshelve};

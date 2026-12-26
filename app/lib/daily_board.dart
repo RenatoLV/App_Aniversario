@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'coin_badge.dart';
 
 import 'achievements.dart';
 import 'app_theme.dart';
@@ -244,8 +245,8 @@ class AchievementsScreen extends StatelessWidget {
                 ),
                 Text(
                   won
-                      ? 'Conseguido · +${goal.coins} monedas'
-                      : '+${goal.coins} monedas · $done de ${goal.target}',
+                      ? 'Conseguido · +${coinsText(goal.coins)}'
+                      : '+${coinsText(goal.coins)} · ${chileanNumber(done)} de ${chileanNumber(goal.target)}',
                   style: const TextStyle(
                     fontSize: 13,
                     color: AppColors.inkMuted,

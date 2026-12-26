@@ -4,9 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import '../audio_settings_panel.dart';
+import '../cat_selector.dart';
 import '../cat_character.dart';
 import '../daily_goals.dart';
 import '../game_audio.dart';
+import '../game_pause_sheet.dart';
+import '../pc_controls.dart';
 import '../store.dart';
 import 'art/space_ship_art.dart';
 import 'space_defeat_overlay.dart';
@@ -138,9 +141,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
     _lastTick = elapsed;
     // The clock keeps counting while muted, so the first frame after a pause
     // has no valid reference and lasts a normal frame.
-    final dt = prev == null
-        ? 1 / 60
-        : (elapsed - prev).inMicroseconds / 1e6;
+    final dt = prev == null ? 1 / 60 : (elapsed - prev).inMicroseconds / 1e6;
     if (dt <= 0) return;
 
     final moveInput = (_rightHeld ? 1.0 : 0.0) - (_leftHeld ? 1.0 : 0.0);
@@ -340,31 +341,28 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
     _focusNode.requestFocus();
   }
 
-  void _openAudioSettings() {
-    final wasPaused = _paused;
-    if (_started && !_paused && !_ended) {
-      setState(() => _paused = true);
+  /// Stops the game while a window is open, unless it was already stopped.
+  bool _held = false;
+  void _hold() {
+    _held = _started && !_paused && !_ended;
+    if (_held) setState(() => _paused = true);
+  }
+
+  void _release() {
+    if (!mounted) return;
+    if (_held && !_ended) {
+      setState(() {
+        _paused = false;
+        _lastTick = null;
+        _leftHeld = _rightHeld = _fireHeld = false;
+      });
     }
-    showDialog<void>(
-      context: context,
-      builder: (_) => AudioSettingsPanel(audio: GameAudio.instance),
-    ).then((_) {
-      if (mounted && _started && !wasPaused && !_ended) {
-        setState(() {
-          _paused = false;
-          _lastTick = null;
-          _leftHeld = _rightHeld = _fireHeld = false;
-        });
-      }
-      if (mounted) _focusNode.requestFocus();
-    });
+    _held = false;
+    _focusNode.requestFocus();
   }
 
   void _showHelp() {
-    final wasPaused = _paused;
-    if (_started && !_paused && !_ended) {
-      setState(() => _paused = true);
-    }
+    _hold();
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
@@ -398,16 +396,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
           ),
         ],
       ),
-    ).then((_) {
-      if (mounted && _started && !wasPaused && !_ended) {
-        setState(() {
-          _paused = false;
-          _lastTick = null;
-          _leftHeld = _rightHeld = _fireHeld = false;
-        });
-      }
-      if (mounted) _focusNode.requestFocus();
-    });
+    ).then((_) => _release());
   }
 
   KeyEventResult _handleKey(FocusNode _, KeyEvent event) {
@@ -423,6 +412,10 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
         key == LogicalKeyboardKey.keyD) {
       if (down) _rightHeld = true;
       if (up) _rightHeld = false;
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.enter && event is KeyDownEvent && !_started) {
+      _startOrRestart();
       return KeyEventResult.handled;
     }
     // Outside the game, space presses the focused button.
@@ -477,6 +470,8 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
                 reduceMotion: _reduceMotion,
                 onPause: _started && !_ended ? _togglePause : null,
                 onHelp: _showHelp,
+                onAudioOpen: _hold,
+                onAudioClose: _release,
               ),
               Expanded(
                 child: LayoutBuilder(
@@ -527,8 +522,6 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
                       if (!_started)
                         _PilotStartOverlay(
                           leadCat: _game.leadCat,
-                          maruOutfit: maruOutfit,
-                          ladyOutfit: ladyOutfit,
                           selectedLevel: _selectedLevel,
                           unlockedLevel: _unlockedLevel,
                           campaignCompleted: widget.store.achievementUnlocked(
@@ -536,15 +529,18 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
                           ),
                           onSelectCat: _selectLead,
                           onSelectLevel: _selectLevel,
-                          onAudioSettings: _openAudioSettings,
+                          onAudioClosed: _focusNode.requestFocus,
                           onStart: () => _startOrRestart(),
                         ),
                       if (_started && _paused && !_ended)
-                        _PauseOverlay(
-                          onResume: _togglePause,
-                          onAudioSettings: _openAudioSettings,
-                          onRestart: () => _startOrRestart(),
-                          onExit: () => Navigator.pop(context),
+                        GamePauseSheet(
+                          hint: _keys,
+                          actions: GamePauseActions(
+                            dark: true,
+                            onResume: _togglePause,
+                            onRestart: () => _startOrRestart(),
+                            onExit: () => Navigator.pop(context),
+                          ),
                         ),
                       if (_game.over)
                         SpaceDefeatOverlay(
@@ -601,28 +597,31 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
   }
 }
 
+const _keys =
+    'Flechas o A y D: moverte · Espacio: disparar · X: zarpazo · Esc: pausa';
+
 class _PilotStartOverlay extends StatelessWidget {
   const _PilotStartOverlay({
     required this.leadCat,
-    required this.maruOutfit,
-    required this.ladyOutfit,
     required this.selectedLevel,
     required this.unlockedLevel,
     required this.campaignCompleted,
     required this.onSelectCat,
     required this.onSelectLevel,
-    required this.onAudioSettings,
+    required this.onAudioClosed,
     required this.onStart,
   });
 
   final SpaceCat leadCat;
-  final CatOutfit maruOutfit, ladyOutfit;
   final int selectedLevel;
   final int unlockedLevel;
   final bool campaignCompleted;
   final ValueChanged<SpaceCat> onSelectCat;
   final ValueChanged<int> onSelectLevel;
-  final VoidCallback onAudioSettings;
+  final VoidCallback onAudioClosed;
+
+  static SpaceCat _pilot(CatKind cat) =>
+      cat == CatKind.maru ? SpaceCat.maru : SpaceCat.lady;
   final VoidCallback onStart;
 
   @override
@@ -737,37 +736,17 @@ class _PilotStartOverlay extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 8),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.center,
-                  children: [
-                    for (final (cat, outfit, name, shot, color) in [
-                      (
-                        SpaceCat.maru,
-                        maruOutfit,
-                        'Maru',
-                        'Lanza huellas',
-                        const Color(0xff67c9ff),
-                      ),
-                      (
-                        SpaceCat.lady,
-                        ladyOutfit,
-                        'Lady',
-                        'Lanza corazones',
-                        const Color(0xfff584ca),
-                      ),
-                    ])
-                      _PilotCard(
-                        cat: cat,
-                        outfit: outfit,
-                        name: name,
-                        shot: shot,
-                        color: color,
-                        selected: leadCat == cat,
-                        onTap: () => onSelectCat(cat),
-                      ),
-                  ],
+                CatSelector(
+                  selected: leadCat == SpaceCat.maru
+                      ? CatKind.maru
+                      : CatKind.lady,
+                  dark: true,
+                  big: true,
+                  onSelected: (cat) => onSelectCat(_pilot(cat)),
+                  portrait: (cat, outfit) =>
+                      SpacePilotPainter(_pilot(cat), outfit),
+                  detail: (cat) =>
+                      cat == CatKind.maru ? 'Lanza huellas' : 'Lanza corazones',
                 ),
                 const SizedBox(height: 10),
                 SizedBox(
@@ -784,176 +763,15 @@ class _PilotStartOverlay extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 6),
-                TextButton.icon(
-                  style: TextButton.styleFrom(
+                AudioSettingsButton.labelled(
+                  style: OutlinedButton.styleFrom(
                     minimumSize: const Size(48, 48),
                     foregroundColor: const Color(0xffd7e6ff),
+                    side: BorderSide.none,
                   ),
-                  onPressed: onAudioSettings,
-                  icon: const Icon(Icons.volume_up_rounded),
-                  label: const Text('Sonido y música'),
+                  onClose: onAudioClosed,
                 ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-class _PilotCard extends StatelessWidget {
-  const _PilotCard({
-    required this.cat,
-    required this.outfit,
-    required this.name,
-    required this.shot,
-    required this.color,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final SpaceCat cat;
-  final CatOutfit outfit;
-  final String name, shot;
-  final Color color;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    selected: selected,
-    child: Material(
-      color: selected ? const Color(0xff34478f) : const Color(0xff222f66),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(
-          color: selected ? color : const Color(0xff3d4c8c),
-          width: selected ? 3 : 1,
-        ),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 132),
-          child: Padding(
-            padding: const EdgeInsets.all(8),
-            child: Column(
-              children: [
-                ExcludeSemantics(
-                  child: SizedBox(
-                    height: 84,
-                    width: 100,
-                    child: CustomPaint(painter: SpacePilotPainter(cat, outfit)),
-                  ),
-                ),
-                Text(
-                  name,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w900,
-                    fontSize: 15,
-                  ),
-                ),
-                Text(
-                  shot,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Color(0xffd7e6ff),
-                    fontSize: 12,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-class _PauseOverlay extends StatelessWidget {
-  const _PauseOverlay({
-    required this.onResume,
-    required this.onAudioSettings,
-    required this.onRestart,
-    required this.onExit,
-  });
-
-  final VoidCallback onResume, onAudioSettings, onRestart, onExit;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    color: const Color(0xcc0d1533),
-    alignment: Alignment.center,
-    padding: const EdgeInsets.all(14),
-    child: SingleChildScrollView(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 320),
-        child: Card(
-          color: const Color(0xff1c2859),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  'Partida en pausa',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                    ),
-                    onPressed: onResume,
-                    child: const Text('Seguir jugando'),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                      foregroundColor: Colors.white,
-                    ),
-                    onPressed: onAudioSettings,
-                    child: const Text('Sonido y música'),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                      foregroundColor: Colors.white,
-                    ),
-                    onPressed: onRestart,
-                    child: const Text('Reiniciar'),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: TextButton(
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                      foregroundColor: const Color(0xffd7e6ff),
-                    ),
-                    onPressed: onExit,
-                    child: const Text('Salir'),
-                  ),
-                ),
+                const KeyboardHint(_keys, dark: true),
               ],
             ),
           ),

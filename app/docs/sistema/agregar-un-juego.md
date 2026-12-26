@@ -6,7 +6,8 @@
 4. **Música.** Registra la escena en `lib/game_audio.dart` y en `assets/audio/music/tracks.json`.
 5. **Guardado.** Sigue [guardado-y-nube.md](guardado-y-nube.md). Guarda también al salir y al pasar a segundo plano, no solo al terminar.
 6. **Premios.** Elige el método de pago en la tabla de recibos y anota el monto en [economia.md](economia.md).
-7. **Ranking, si corresponde.** Requiere cambiar las reglas de Firestore: avisa antes.
+7. **Piezas comunes.** Usa la moneda, la pausa, el selector de gato y las teclas de [componentes-compartidos.md](componentes-compartidos.md).
+8. **Ranking, si corresponde.** Requiere cambiar las reglas de Firestore: avisa antes.
 
 ## Antes de darlo por terminado
 

@@ -67,10 +67,10 @@ firebase emulators:exec --project demo-cumplemes --only auth,firestore,database,
 
 Las pruebas de reglas y funciones (`run_all.cjs` / `rules.test.cjs`) usan un proyecto de demostración (`demo-cumplemes`), nunca usuarios reales. Además, con los emuladores encendidos, `node tool/firebase_tests/run_client.cjs` prueba el cliente Flutter web real en un navegador sin ventana (`CLIENT_ONLY=Bomber` para aislar Bomber Miau).
 
-Despliegue de reglas:
+Despliegue de reglas, índices y funciones (`firestore` incluye `firestore.indexes.json`; `firestore:rules` lo omite y deja sin funcionar las clasificaciones, los intercambios y las solicitudes del bloc):
 
 ```powershell
-firebase deploy --only "firestore:rules,storage,database,functions" --project cumplemes
+firebase deploy --only "firestore,storage,database,functions" --project cumplemes
 ```
 
 ## Límites actuales
@@ -79,7 +79,7 @@ Al registrarse con Google por primera vez se pide un nombre de usuario (2–24 c
 
 Ocho juegos sincronizan sus récords en `game_scores` (`blocks-v1`, `wordlady`, `candy-churu-cat`, `ascenso-maruzon`, `miau-invaders`, `marus-zombies`, `football` y `bomber-miau`). El mapa completo de claves locales, recibos compactos (`sweetClaim`, `bomberClaim`) y límites de tamaño (850.000 bytes) está en [docs/sistema/guardado-y-nube.md](docs/sistema/guardado-y-nube.md). El resumen de Ascenso no restaura una simulación a mitad de salto.
 
-Storage consulta membresía en Firestore. Se habilitó `roles/firebaserules.firestoreServiceAgent` para `service-273979503185@gcp-sa-firebasestorage.iam.gserviceaccount.com`. `node tool/firebase_admin_check.cjs --diagnose-notes` permite revisar sin imprimir credenciales; `--storage-permissions` verifica y puede añadir el rol necesario (usa Firebase CLI). `--audit-leaderboard` solo lee; `--migrate-leaderboard` migra récords históricos sin disminuir marcas.
+Storage consulta membresía en Firestore. Se habilitó `roles/firebaserules.firestoreServiceAgent` para `service-273979503185@gcp-sa-firebasestorage.iam.gserviceaccount.com`. `node tool/firebase_admin_check.cjs --diagnose-notes` permite revisar sin imprimir credenciales; `--storage-permissions` verifica y puede añadir el rol necesario (usa Firebase CLI). Ambos avisan si falta algún índice de `firestore.indexes.json` en el proyecto. `--audit-leaderboard` solo lee; `--migrate-leaderboard` migra récords históricos sin disminuir marcas.
 
 Las monedas, aperturas y puntuaciones se calculan en el cliente. Las reglas protegen la propiedad y evitan sobrescrituras obsoletas, pero no prueban que una partida o una recompensa sea legítima. Antes de una competición pública o monetización se necesita validación de esas operaciones en servidor y App Check.
 

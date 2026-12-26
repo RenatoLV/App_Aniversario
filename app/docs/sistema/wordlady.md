@@ -6,6 +6,8 @@ Todo está en `lib/wordle.dart`.
 - **Intentos válidos:** `assets/wordle_expanded.txt`. Ya contiene las palabras de cinco letras de los dos diccionarios Hunspell, que siguen en el repositorio pero no viajan en la app.
 - **Palabra del día:** `wordleDailyAnswer` la calcula con la fecha, igual para los dos mientras usen la misma versión. Cambiar la lista cambia la palabra de hoy.
 - **Ronda en espera:** al jugar la palabra del día, la partida libre queda en `parked` y vuelve al terminar.
+- **Diccionario:** si no carga, aparece «Reintentar» y la ronda guardada se conserva.
+- **Copiar resultado:** está en el cierre (`_CopyResult`) y confirma en el mismo botón, porque un aviso inferior quedaría detrás.
 - **Pistas:** dos gratis por día; después cuestan 50 y piden confirmación.
 
 ## Guardado

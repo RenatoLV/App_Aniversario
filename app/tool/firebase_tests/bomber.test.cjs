@@ -46,6 +46,12 @@ async function main(){
   await rt(a,mine,'PUT',spot(1.5,9.4)); // two free tiles after a stall
   await sleep(1050);await rt(a,mine,'PUT',spot(1.5,11.4));
   await rt('admin',root+'/state/board/crates','PUT',arena.crates);
+  // A pickup says whether it counted, so the phone can give the power back.
+  await rt('admin',root+'/state/powers','PUT',{'1_11':{type:'box',x:1,y:11,availableAt:1},'9_9':{type:'yarn',x:9,y:9,availableAt:1}});
+  assert.equal((await api(a,'pickup',{room:first.room,cell:'9_9'})).picked,false,'too far');
+  assert.equal((await api(a,'pickup',{room:first.room,cell:'1_11'})).picked,true);
+  assert.equal((await api(a,'pickup',{room:first.room,cell:'1_11'})).picked,false,'already taken');
+  await rt('admin',root+'/state/powers','DELETE');
   await api(a,'bomb',{room:first.room,id:'f'.repeat(32)});
   room=await rt(a,root);assert.equal(room.state.bombs['f'.repeat(32)].range,2);
   const plannedExplosion=room.state.bombs['f'.repeat(32)].explodeAt;

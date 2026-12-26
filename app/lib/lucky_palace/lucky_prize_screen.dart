@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../cat_character.dart';
 import '../cat_clothing.dart';
+import '../coin_badge.dart';
 import '../store.dart';
 import 'data/lucky_daily_wheel.dart';
 import 'data/lucky_database.dart';
@@ -454,7 +455,7 @@ class _LuckyPrizeScreenState extends State<LuckyPrizeScreen> {
                       ),
                       Text(
                         coins < pack.coinCost
-                            ? 'Te faltan ${pack.coinCost - coins} monedas'
+                            ? 'Te faltan ${coinsText(pack.coinCost - coins)}'
                             : 'Quedarían ${coins - pack.coinCost} monedas',
                         style: LuckyPalette.text(
                           13,
@@ -566,8 +567,8 @@ class _LuckyPrizeScreenState extends State<LuckyPrizeScreen> {
                       label: Text('${progress?.balance ?? '…'} fichas'),
                     ),
                     Chip(
-                      avatar: const Icon(Icons.monetization_on_outlined),
-                      label: Text('${widget.store.coins} monedas'),
+                      avatar: const CoinIcon(size: 20),
+                      label: Text(coinsText(widget.store.coins)),
                     ),
                     Chip(
                       avatar: const Icon(Icons.casino),

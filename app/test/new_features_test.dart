@@ -394,12 +394,13 @@ void main() {
       await tester.pump();
       expect(find.text('¡Otra palabra, michi!'), findsOneWidget);
       expect(store.coins, 30);
-      await tester.tap(
-        find.descendant(
-          of: find.byType(GameResultCard),
-          matching: find.text('Otra palabra'),
-        ),
+      final again = find.descendant(
+        of: find.byType(GameResultCard),
+        matching: find.text('Otra palabra'),
       );
+      await tester.ensureVisible(again);
+      await tester.pump();
+      await tester.tap(again);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       await tester.runAsync(

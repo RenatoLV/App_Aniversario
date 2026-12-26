@@ -437,8 +437,17 @@ class SweetGame {
     if (_specialPair(a, b)) {
       _effect = SweetEffect.fusion;
       _celebrations = [b];
+      // A color flies out candy by candy; beams and blasts hit only their squares.
+      final scattered =
+          cells[a].special == SweetSpecial.bomb ||
+          cells[b].special == SweetSpecial.bomb;
       final hit = _fusion(a, b);
-      _clear(hit, chain: 1, caption: '¡Supercombinación de bigotes!');
+      _clear(
+        hit,
+        chain: 1,
+        caption: '¡Supercombinación de bigotes!',
+        splashes: scattered,
+      );
       _fall();
     }
     _resolve(pivot: b, verticalSwipe: a % size == b % size);
@@ -531,8 +540,11 @@ class SweetGame {
     int chain = 1,
     String caption = '¡Ñam! Una combinación',
     bool untie = false,
+    bool splashes = true,
   }) {
     final hit = {...initial};
+    // Candies that also hurt the blockers beside them.
+    final splash = {if (splashes) ...initial};
     if (_effect == SweetEffect.match) {
       final specials = initial.map((i) => cells[i].special).toSet();
       _effect = specials.contains(SweetSpecial.bomb)
@@ -568,6 +580,7 @@ class SweetGame {
               for (var n = 0; n < 81; n++)
                 if (cells[n].color == color) n,
             };
+            splash.addAll(extra);
           case SweetSpecial.none:
             break;
         }
@@ -581,7 +594,7 @@ class SweetGame {
     for (final i in hit) {
       if (cells[i].hole) continue;
       if (cells[i].frosting > 0 || cells[i].chocolate) damaged.add(i);
-      if (cells[i].playable) {
+      if (splash.contains(i) && cells[i].playable) {
         damaged.addAll(
           neighbors(
             i,
@@ -610,11 +623,12 @@ class SweetGame {
     for (final i in hit) {
       final c = cells[i];
       if (!c.playable) continue;
-      if (c.jelly > 0) c.jelly--;
+      // The wave was spent on the blocker: its jelly waits for the next one.
       if (wasBlocked.contains(i)) {
         score += 60 * chain;
         continue;
       }
+      if (c.jelly > 0) c.jelly--;
       if (c.churu) continue;
       if (c.locked) {
         c.locked = false;
@@ -727,6 +741,7 @@ class SweetGame {
           blasts.expand((b) => _area(b.index, b.radius)).toSet(),
           chain: chain,
           caption: '¡Segunda explosión de patitas!',
+          splashes: false,
         );
         _fall();
       }

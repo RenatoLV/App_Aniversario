@@ -21,12 +21,14 @@ Edita `sweetLevels`. El mapa son 9 filas de 9 caracteres:
 
 Objetivos: `jelly`, `frosting` y `churu` piden todo lo que trae el mapa; `collect(color, cantidad)` y `score(puntos)` fijan su meta. Un nivel puede tener varios y se gana al cumplirlos todos. Si el mapa trae gelatina o churus, el nivel debe pedirlos: `test/sweet_levels_test.dart` lo comprueba.
 
-Después del nivel 20 aparece el cierre de campaña y el selector para repetir niveles (sin sumar potenciadores extra al rejugar uno ya superado) o seguir en modo infinito, que repite los mapas desde el 5 con dos movimientos menos por vuelta y un mínimo de 15.
+Después del nivel 20 aparece el cierre de campaña y el selector para repetir niveles (sin sumar potenciadores extra al rejugar uno ya superado) o seguir en modo infinito, que repite los mapas desde el 5 con dos movimientos menos por vuelta y un mínimo de 15. Ganar otra vez el 20 lleva al nivel infinito más alto alcanzado.
 
 ## Reglas que conviene no romper
 
 - Las fichas caen rectas. Solo se deslizan en diagonal bajo un obstáculo (`_covered`).
 - Las fusiones especiales conservan sus rayos en `sweet_effects.dart`, y mezclar el tablero (`_fillStable`) nunca sobreescribe bombas existentes ni borra especiales al martillar fichas atadas.
+- Una oleada quita el glaseado (o el chocolate) **o** la gelatina de una casilla, nunca ambos: la gelatina de abajo espera la siguiente.
+- Los rayos y las explosiones dañan solo sus casillas. Únicamente las combinaciones y el ovillo salpican a los obstáculos vecinos (`splashes` en `_clear`).
 - Durante la fiesta de movimientos sobrantes existe un botón «Saltar» para pasar directo al resultado.
 - El churu no combina, no se rompe y no se mueve al mezclar. Sale por la casilla más baja de su columna que no sea hueco. Si está justo encima, se puede empujar sin combinar.
 - No dejes un hueco en medio de la columna de un churu: queda atascado sobre él.

@@ -432,7 +432,7 @@ class MzSimulation {
     if (e.kind == MzEnemy.boss) return;
     final old = e.x;
     e.x += amount;
-    if (level.world == MzWorld.pirates &&
+    if (e.kind != MzEnemy.parrot &&
         water(e.row, 6) &&
         old < 7 &&
         e.x >= 6) {
@@ -643,7 +643,6 @@ class MzSimulation {
         if (time < e.lureUntil) {
           final distance = e.lureX - e.x;
           e.x += distance.sign * math.min(distance.abs(), 1.6 * dt);
-          if (water(e.row, e.x.floor())) e.hp = 0;
           continue;
         }
         e.lureUntil = 0;
@@ -689,7 +688,7 @@ class MzSimulation {
       } else {
         e.x -= e.kind.speed * dt * speed;
       }
-      if (water(e.row, e.x.floor())) e.hp = 0;
+      // Walking they wade across: only a push or a breaking plank sinks them.
     }
     _deaths();
     for (var row = 0; row < 5; row++) {
@@ -993,7 +992,11 @@ class MzSimulation {
         bridges.remove(warning.row * 9 + warning.col);
         at(warning.row, warning.col)?.hp = 0;
         for (final e in invaders.where(
-          (e) => e.row == warning.row && e.x.floor() == warning.col,
+          (e) =>
+              e.kind != MzEnemy.parrot &&
+              e.kind != MzEnemy.boss &&
+              e.row == warning.row &&
+              e.x.floor() == warning.col,
         )) {
           e.hp = 0;
         }

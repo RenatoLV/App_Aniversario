@@ -1,13 +1,7 @@
 import 'package:flutter/material.dart';
 
 class LuckyChipPack {
-  const LuckyChipPack(
-    this.id,
-    this.name,
-    this.chips,
-    this.coinCost,
-    this.icon,
-  );
+  const LuckyChipPack(this.id, this.name, this.chips, this.coinCost, this.icon);
   final String id, name;
   final int chips, coinCost;
   final IconData icon;
@@ -16,13 +10,7 @@ class LuckyChipPack {
 /// Buying chips with coins is intentionally priced higher in coins-per-chip
 /// (3.0 to 4.0 coins per chip) than the one-time chip-to-coin prizes.
 const luckyChipPacks = [
-  LuckyChipPack(
-    'pack_50',
-    'Bolsa de fichas',
-    50,
-    200,
-    Icons.toll_rounded,
-  ),
+  LuckyChipPack('pack_50', 'Bolsa de fichas', 50, 200, Icons.toll_rounded),
   LuckyChipPack(
     'pack_150',
     'Montón de fichas',
@@ -79,7 +67,7 @@ final luckyPrizes = [
   LuckyPrize(
     'suit',
     'Traje Royal Maru',
-    'Traje color vino con solapas doradas y pajarita. Exclusivo del casino.',
+    'Traje color vino con solapas doradas y corbatín. Exclusivo del casino.',
     300,
     20,
     Icons.checkroom_rounded,
@@ -105,7 +93,7 @@ final luckyPrizes = [
   ),
   LuckyPrize(
     'starlight',
-    'Gafas Estrella de la noche',
+    'Lentes Estrella de la noche',
     'Montura de estrellas doradas con pequeños rubíes. Exclusivas para tus monitos.',
     220,
     15,
@@ -124,7 +112,7 @@ final luckyPrizes = [
   LuckyPrize(
     'confetti',
     'Traje Noche de confeti',
-    'Traje violeta con estrellas, confeti de oro y pajarita rosa. Edición aniversario.',
+    'Traje violeta con estrellas, confeti de oro y corbatín rosado. Edición aniversario.',
     750,
     40,
     Icons.celebration_rounded,

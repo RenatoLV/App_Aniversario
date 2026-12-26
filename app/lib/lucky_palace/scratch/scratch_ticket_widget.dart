@@ -341,7 +341,7 @@ class _TicketText extends CustomPainter {
       c,
       ScratchTicketGeometry.caption,
       receipt?.revealed == true
-          ? 'Premio ${receipt!.gross} · Coste ${receipt!.cost}\nNeto ${receipt!.net >= 0 ? '+' : ''}${receipt!.net}'
+          ? 'Premio ${receipt!.gross} · Costo ${receipt!.cost}\nNeto ${receipt!.net >= 0 ? '+' : ''}${receipt!.net}'
           : (receipt?.rulesVersion ?? rulesVersion) ==
                 ScratchRules.enhancedVersion
           ? '3 iguales pagan · 6 ×3 · 9 ×20\n${theme.subtitle}'

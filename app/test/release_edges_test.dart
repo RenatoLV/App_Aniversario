@@ -80,7 +80,10 @@ void main() {
     await t.pump();
     await t.pump(const Duration(milliseconds: 500));
     Future<bool> enabled(String price) async {
-      final button = find.widgetWithText(FilledButton, price);
+      final button = find.ancestor(
+        of: find.textContaining(price),
+        matching: find.byType(FilledButton),
+      );
       await t.scrollUntilVisible(
         button,
         60,
@@ -94,8 +97,8 @@ void main() {
       return t.widget<FilledButton>(button).onPressed != null;
     }
 
-    expect(await enabled('600 🪙'), isTrue, reason: 'ya se pagó');
-    expect(await enabled('1200 🪙'), isFalse);
+    expect(await enabled('600'), isTrue, reason: 'ya se pagó');
+    expect(await enabled('1.200'), isFalse);
     await t.pumpWidget(const SizedBox());
     store.dispose();
   });
@@ -161,7 +164,7 @@ void main() {
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     expect(paused(), isTrue);
-    final resume = find.text('Seguir jugando');
+    final resume = find.text('Reanudar');
     await t.ensureVisible(resume);
     await t.pump(const Duration(milliseconds: 300));
     await t.tap(resume);

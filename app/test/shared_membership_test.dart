@@ -177,6 +177,83 @@ void main() {
     },
   );
 
+  for (final changedHere in [false, true]) {
+    test(
+      'After a trade ${changedHere ? 'a change here is never overwritten' : 'the new card comes in without asking'}',
+      () async {
+        Backend.configured = true;
+        addTearDown(() => Backend.configured = false);
+        String wrap(Map cards) => jsonEncode({
+          'rincon.v1': jsonEncode({'cards': cards}),
+        });
+        final local = jsonEncode({
+          'cards': {'6': 1, if (changedHere) '9': 1},
+        });
+        SharedPreferences.setMockInitialValues({
+          'firebase.owner': _uid,
+          'rincon.v1': local,
+          'firebase.base.$_uid': wrap({'6': 1}),
+        });
+        final prefs = await SharedPreferences.getInstance();
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        void mockHost(
+          String method,
+          Future<Object?> Function(Object?) handler,
+        ) {
+          final channel = BasicMessageChannel<Object?>(
+            'dev.flutter.pigeon.cloud_firestore_platform_interface.'
+            'FirebaseFirestoreHostApi.$method',
+            const _FirestoreHostCodec(),
+          );
+          messenger.setMockDecodedMessageHandler<Object?>(channel, handler);
+          addTearDown(
+            () => messenger.setMockDecodedMessageHandler(channel, null),
+          );
+        }
+
+        final name = 'trade-$changedHere';
+        final events = MethodChannel(
+          'plugins.flutter.io/firebase_firestore/document/$name',
+          const StandardMethodCodec(PigeonCodec()),
+        );
+        messenger.setMockMethodCallHandler(events, (_) async => null);
+        addTearDown(() => messenger.setMockMethodCallHandler(events, null));
+        mockHost('documentReferenceSnapshot', (_) async => [name]);
+        mockHost('documentReferenceGet', (message) async {
+          final request =
+              (message as List<Object?>).last as DocumentReferenceRequest;
+          return [
+            InternalDocumentSnapshot(
+              path: request.path,
+              data: {
+                'payload': wrap({'7': 1}),
+                'revision': 5,
+              },
+              metadata: InternalSnapshotMetadata(
+                hasPendingWrites: false,
+                isFromCache: false,
+              ),
+            ),
+          ];
+        });
+        mockHost('writeBatchCommit', (_) async => <Object?>[null]);
+        var restored = 0;
+        final sync = ProgressSync(prefs, () => restored++);
+        addTearDown(sync.dispose);
+        await sync.start();
+        expect(await sync.pullAfterTrade(), !changedHere, reason: sync.status);
+        expect(restored, changedHere ? 0 : 1);
+        expect(
+          (jsonDecode(prefs.getString('rincon.v1')!)['cards'] as Map).keys,
+          changedHere ? ['6', '9'] : ['7'],
+        );
+        expect(sync.review, changedHere ? isNotNull : isNull);
+        await sync.stop();
+      },
+    );
+  }
+
   testWidgets('La membresía pendiente se descarta al cambiar de cuenta', (
     t,
   ) async {

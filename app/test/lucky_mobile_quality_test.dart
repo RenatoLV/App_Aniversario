@@ -256,9 +256,9 @@ void main() {
           await tester.tap(find.byKey(const ValueKey('lucky-details')));
           await tester.pumpAndSettle();
           expect(find.text('Premio bruto: 20'), findsOneWidget);
-          expect(find.text('Coste cobrado: 25'), findsOneWidget);
+          expect(find.text('Costo cobrado: 25'), findsOneWidget);
           expect(find.text('Neto: -5'), findsOneWidget);
-          expect(find.text('Siguiente giro: gratis. Coste 0.'), findsOneWidget);
+          expect(find.text('Siguiente giro: gratis. Costo 0.'), findsOneWidget);
           expect(find.text('Giros gratis concedidos: 12'), findsOneWidget);
           expect(find.textContaining('Recibo:'), findsOneWidget);
           await tester.tap(find.text('Cerrar'));
@@ -391,7 +391,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('lucky-details')));
       await tester.pumpAndSettle();
       expect(find.text('Neto: -25'), findsOneWidget);
-      expect(find.text('Coste cobrado: 25'), findsOneWidget);
+      expect(find.text('Costo cobrado: 25'), findsOneWidget);
       await tester.tap(find.text('Cerrar'));
       await tester.pumpAndSettle();
       await tester.pumpWidget(const SizedBox());
@@ -541,7 +541,7 @@ void main() {
       expect((await tester.runAsync(base.history))!.length, 1);
       await tester.tap(find.byKey(const ValueKey('lucky-details')));
       await tester.pumpAndSettle();
-      expect(find.text('Coste cobrado: 25'), findsOneWidget);
+      expect(find.text('Costo cobrado: 25'), findsOneWidget);
       await snapshot(tester, 'state-details-360-200');
       await tester.tap(find.text('Cerrar'));
       await tester.pumpAndSettle();

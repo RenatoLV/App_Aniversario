@@ -82,6 +82,10 @@ class LeapGame {
   int _coinBurstCounter = 0;
   double x = 180, y = 80, vx = 0, vy = jumpSpeed;
   double camera = 0, maxHeight = 80, clock = 0, rocketTime = 0, alienTime = 0;
+
+  /// A moment to look around when the rocket runs out in front of a hazard.
+  static const rocketShield = .7;
+  double shieldTime = 0;
   double umbrellaTime = 0;
   double abductionTime = 0, ufoDepartureTime = 0, ufoX = 0, ufoY = 0;
   double _abductionFromX = 0, _abductionFromY = 0;
@@ -322,7 +326,9 @@ class LeapGame {
     if (boosting) {
       rocketTime = math.max(0, rocketTime - dt);
       vy = 760;
+      if (rocketTime == 0) shieldTime = rocketShield;
     } else {
+      shieldTime = math.max(0, shieldTime - dt);
       vy -= gravity * dt;
       if (umbrellaTime > 0 && vy < 0) vy = math.max(vy, -135);
     }
@@ -336,7 +342,7 @@ class LeapGame {
       if (bottom <= p.y + above &&
           top >= p.y - below &&
           (x - p.x).abs() < p.width / 2 + catWidth * .28) {
-        if (boosting) {
+        if (boosting || shieldTime > 0) {
           platforms.remove(p);
           stormsBroken++;
           stormBursts.add((p.x, p.y, clock));

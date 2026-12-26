@@ -23,6 +23,7 @@ Maru y Lady son **el mismo modelo en todos los juegos**: el de `lib/cat_characte
 - La palanca aparece donde se apoya el pulgar. En Opciones hay flechas fijas (>= 48 px) y modo zurdo. En PC/web se usan `WASD`/flechas, `Espacio` y `Esc` (opciones).
 - Las preferencias viven en `bomber.settings`, solo en ese teléfono.
 - `_PlayerCard` muestra también los poderes temporales activos (`paw`, `box`, `cake`) con su tiempo restante.
+- Salir de un duelo en curso pide confirmar, porque cuenta como rendirse. Contra la IA, las opciones detienen también la música.
 
 ## IA
 

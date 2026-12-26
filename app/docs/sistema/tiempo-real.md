@@ -27,3 +27,7 @@ El 25-12-2026 se decidió seguir solo con Firebase, también para los próximos 
 
 - A favor: evita el paso por el servidor, que es lo que más pesa cuando los jugadores están cerca.
 - En contra: agrega peso a la app, muestra la dirección IP al rival, exige cambiar reglas de Realtime Database y algunas redes móviles no permiten la conexión sin un servidor intermedio (TURN), que suele costar dinero.
+
+## Recoger un poder
+
+El teléfono lo recoge a 0,55 casillas (`pickupReach`), dentro del 0,6 del servidor, y envía su posición antes de pedirlo. `bomberMatch` responde `picked`; con `false` el poder vuelve al tablero y se reintenta a los 0,4 s. Un servidor antiguo no manda `picked` y se toma como aceptado.

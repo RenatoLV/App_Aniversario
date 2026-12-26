@@ -50,7 +50,6 @@ class MzCombatAudio {
     if (!_ready) return const [];
     _ready = false; // The same transaction cannot be replayed by a repaint.
     final cues = <GameSfx>[];
-    final patio = sim.level.world == MzWorld.patio;
     final fresh = sim.effects.where((f) => !_effects.contains(f)).toList();
     if (sim.time > _time || sim.ended) {
       final firing = !sim.ended && fresh.any((f) => f.type == 'laser');
@@ -61,7 +60,6 @@ class MzCombatAudio {
     for (final d in sim.defenders) {
       final old = _cats[d.id];
       if (old != null &&
-          patio &&
           old.$1 == MzCat.launcher &&
           (d.attack > old.$2 + .001 || d.burstLeft < old.$3)) {
         cues.add(GameSfx.marusLauncher);
@@ -107,9 +105,9 @@ class MzCombatAudio {
           })) {
         cues.add(GameSfx.marusCroquette);
       }
-      if (patio && f.type == 'bite') cues.add(GameSfx.marusBite);
+      if (f.type == 'bite') cues.add(GameSfx.marusBite);
       if (f.type == 'collect') collects++;
-      if (patio && (f.type == 'hit' || f.type == 'ice')) {
+      if (f.type == 'hit' || f.type == 'ice') {
         for (final entry in _armor.entries) {
           final old = entry.value;
           if (old.$2 != f.row || (old.$3 - f.x).abs() > .2) continue;
@@ -126,8 +124,8 @@ class MzCombatAudio {
     // Auto-collection creates the same real collect effects as manual tapping.
     // Tuna raises a separate counter and must never make a grass pickup sound.
     final grass = collects - (sim.tuna - _tuna).clamp(0, collects);
-    if (patio && grass > 0) cues.add(GameSfx.marusHarvest);
-    if (patio && sim.kills > _kills) cues.add(GameSfx.marusDefeat);
+    if (grass > 0) cues.add(GameSfx.marusHarvest);
+    if (sim.kills > _kills) cues.add(GameSfx.marusDefeat);
     return cues;
   }
 

@@ -12,6 +12,9 @@ import 'sweet_levels.dart';
 import 'store.dart';
 import 'game_audio.dart';
 import 'audio_settings_panel.dart';
+import 'coin_badge.dart';
+import 'game_pause_sheet.dart';
+import 'pc_controls.dart';
 import 'game_result.dart';
 import 'paw_background.dart';
 import 'tablet_board.dart';
@@ -412,7 +415,7 @@ class _SweetScreenState extends State<SweetScreen>
           ? 'Te faltó: $missing. Tus poderes restantes se conservan al reintentar.'
           : 'Te ${layers == 1 ? 'faltó 1 capa' : 'faltaron $layers capas'} en $cells ${cells == 1 ? 'casilla' : 'casillas'}. Tus poderes restantes se conservan al reintentar.',
       again: closing
-          ? 'Modo infinito'
+          ? 'Modo infinito${_highest > sweetLevels.length + 1 ? ' · nivel $_highest' : ''}'
           : _game.won
           ? 'Siguiente nivel'
           : 'Reintentar',
@@ -596,6 +599,15 @@ class _SweetScreenState extends State<SweetScreen>
     _play(i, (y + dy) * 9 + x + dx);
   }
 
+  void _options() => showGameOptions(
+    context,
+    message: 'Tu nivel se guarda solo.',
+    hint: 'Arrastra un dulce con el mouse, o haz clic en dos vecinos',
+    restartLabel: 'Reiniciar nivel',
+    onRestart: _busy ? null : _restart,
+    onExit: () => Navigator.pop(context),
+  );
+
   Future<void> _restart({bool next = false}) async {
     if (_busy) return;
     if (!next && !_game.lost && !_game.won) {
@@ -621,7 +633,12 @@ class _SweetScreenState extends State<SweetScreen>
       if (yes != true || !mounted) return;
     }
     await _start(
-      _game.level + (next ? 1 : 0),
+      // Level 20 again leads to the farthest turn, not to the first one.
+      !next
+          ? _game.level
+          : _game.level == sweetLevels.length
+          ? math.max(_highest, _game.level + 1)
+          : _game.level + 1,
       bonus: next && !_replaying ? 1 : 0,
     );
   }
@@ -767,473 +784,472 @@ class _SweetScreenState extends State<SweetScreen>
     final churusLeft = _frame.cells.any((c) => c.churu);
     final wide = canExpandBoard(context) && _wide;
     final ended = !_busy && (_game.won || _game.lost);
-    return Scaffold(
-      backgroundColor: const Color(0xfffff5ed),
-      appBar: AppBar(
+    return EscapeShortcut(
+      onEscape: _options,
+      child: Scaffold(
         backgroundColor: const Color(0xfffff5ed),
-        titleSpacing: 0,
-        title: FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Candy Churu Cat'),
-              AnimatedBuilder(
-                animation: widget.store,
-                builder: (context, _) => Semantics(
-                  label: 'Tu monedero: ${widget.store.coins} monedas',
-                  excludeSemantics: true,
-                  child: Row(
+        appBar: AppBar(
+          backgroundColor: const Color(0xfffff5ed),
+          titleSpacing: 0,
+          title: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Candy Churu Cat'),
+                AnimatedBuilder(
+                  animation: widget.store,
+                  builder: (context, _) => CoinBadge(
+                    widget.store.coins,
                     key: const ValueKey('sweet-wallet'),
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.monetization_on_rounded,
-                        color: Color(0xffa86a10),
-                        size: 18,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        '${widget.store.coins}',
-                        key: const ValueKey('sweet-wallet-balance'),
-                        style: const TextStyle(
-                          color: Color(0xff78512c),
-                          fontSize: 15,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                    ],
+                    framed: false,
+                    size: 15,
+                    label: 'Tu monedero: ${coinsText(widget.store.coins)}',
+                    textKey: const ValueKey('sweet-wallet-balance'),
                   ),
                 ),
+              ],
+            ),
+          ),
+          actions: [
+            if (canExpandBoard(context))
+              TabletBoardToggle(
+                expanded: _wide,
+                onToggle: () {
+                  setState(() => _wide = !_wide);
+                  widget.store.prefs.setBool('ui.sweet.wide', _wide);
+                },
               ),
-            ],
-          ),
-        ),
-        actions: [
-          if (canExpandBoard(context))
-            TabletBoardToggle(
-              expanded: _wide,
-              onToggle: () {
-                setState(() => _wide = !_wide);
-                widget.store.prefs.setBool('ui.sweet.wide', _wide);
-              },
-            ),
-          const AudioSettingsButton(),
-          if (_campaignDone)
+            const AudioSettingsButton(),
+            if (_campaignDone)
+              IconButton(
+                tooltip: 'Elegir nivel',
+                onPressed: _busy ? null : _pickLevel,
+                icon: const Icon(Icons.grid_view_rounded),
+              ),
             IconButton(
-              tooltip: 'Elegir nivel',
-              onPressed: _busy ? null : _pickLevel,
-              icon: const Icon(Icons.grid_view_rounded),
+              tooltip: 'Cómo jugar',
+              onPressed: _help,
+              icon: const Icon(Icons.help_outline),
             ),
-          IconButton(
-            tooltip: 'Cómo jugar',
-            onPressed: _help,
-            icon: const Icon(Icons.help_outline),
-          ),
-          IconButton(
-            tooltip: 'Reiniciar nivel',
-            onPressed: _busy ? null : () => _restart(),
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      body: PawBackground(
-        wallpaper: PawWallpaper.candy,
-        decoration: const _SweetBackground(),
-        child: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: wide ? 1180 : 500),
-              child: LayoutBuilder(
-                builder: (context, c) {
-                  final split =
-                      wide && c.maxWidth >= TabletBoardLayout.minimumSplitWidth;
-                  final available =
-                      c.maxWidth -
-                      24 -
-                      (split
-                          ? TabletBoardLayout.panelWidth + TabletBoardLayout.gap
-                          : 0);
-                  final boardSize = math.min(
-                    available,
-                    wide
-                        ? math.min(700.0, c.maxHeight - (split ? 24 : 230))
-                        : math.max(220.0, c.maxHeight - 290),
-                  );
-                  final moving = <int, Offset>{};
-                  if (!_reduceMotion) {
-                    for (var i = 0; i < _frame.cells.length; i++) {
-                      final offset = _tileOrigin(i);
-                      if (offset != Offset.zero) moving[i] = offset;
+            IconButton(
+              tooltip: 'Reiniciar nivel',
+              onPressed: _busy ? null : () => _restart(),
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
+        ),
+        body: PawBackground(
+          wallpaper: PawWallpaper.candy,
+          decoration: const _SweetBackground(),
+          child: SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: wide ? 1180 : 500),
+                child: LayoutBuilder(
+                  builder: (context, c) {
+                    final split =
+                        wide &&
+                        c.maxWidth >= TabletBoardLayout.minimumSplitWidth;
+                    final available =
+                        c.maxWidth -
+                        24 -
+                        (split
+                            ? TabletBoardLayout.panelWidth +
+                                  TabletBoardLayout.gap
+                            : 0);
+                    final boardSize = math.min(
+                      available,
+                      wide
+                          ? math.min(700.0, c.maxHeight - (split ? 24 : 230))
+                          : math.max(220.0, c.maxHeight - 290),
+                    );
+                    final moving = <int, Offset>{};
+                    if (!_reduceMotion) {
+                      for (var i = 0; i < _frame.cells.length; i++) {
+                        final offset = _tileOrigin(i);
+                        if (offset != Offset.zero) moving[i] = offset;
+                      }
                     }
-                  }
-                  final mascots =
-                      !_reduceMotion &&
-                          _frame.phase == SweetPhase.clear &&
-                          (_frame.chain > 1 ||
-                              _frame.effect != SweetEffect.match)
-                      ? <CatPainter>[
-                          MaruPainter(
-                            outfit: CatCareScope.outfitOf(
-                              context,
-                              CatKind.maru,
+                    final mascots =
+                        !_reduceMotion &&
+                            _frame.phase == SweetPhase.clear &&
+                            (_frame.chain > 1 ||
+                                _frame.effect != SweetEffect.match)
+                        ? <CatPainter>[
+                            MaruPainter(
+                              outfit: CatCareScope.outfitOf(
+                                context,
+                                CatKind.maru,
+                              ),
                             ),
-                          ),
-                          LadyPainter(
-                            outfit: CatCareScope.outfitOf(
-                              context,
-                              CatKind.lady,
+                            LadyPainter(
+                              outfit: CatCareScope.outfitOf(
+                                context,
+                                CatKind.lady,
+                              ),
                             ),
-                          ),
-                        ]
-                      : const <CatPainter>[];
-                  return TabletBoardLayout(
-                    padding: const EdgeInsets.all(12),
-                    split: split,
-                    header: [
-                      Row(
-                        children: [
-                          _mascot(CatKind.maru),
-                          Expanded(
-                            child: Column(
-                              children: [
-                                Text(
-                                  _game.level > sweetLevels.length
-                                      ? 'INFINITO · NIVEL ${_game.level}'
-                                      : 'NIVEL ${_game.level}',
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    letterSpacing: 2,
-                                    fontWeight: FontWeight.bold,
-                                    color: Color(0xff73435b),
-                                  ),
-                                ),
-                                Text(
-                                  _game.name,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: 18,
-                                  ),
-                                ),
-                                Text(
-                                  '${_frame.score} puntos',
-                                  style: const TextStyle(
-                                    color: Color(0xff805c74),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          _mascot(CatKind.lady),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              spacing: 6,
-                              children: [
-                                for (final goal in _game.goals) _goalStat(goal),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(child: _movementStat()),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                    board: Center(
-                      child: SizedBox(
-                        key: const ValueKey("sweet-board-area"),
-                        width: boardSize,
-                        height: boardSize,
-                        child: Stack(
-                          clipBehavior: Clip.none,
+                          ]
+                        : const <CatPainter>[];
+                    return TabletBoardLayout(
+                      padding: const EdgeInsets.all(12),
+                      split: split,
+                      header: [
+                        Row(
                           children: [
-                            Container(
-                              padding: const EdgeInsets.all(5),
-                              decoration: BoxDecoration(
-                                color: const Color(0xff573f66),
-                                borderRadius: BorderRadius.circular(20),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Color(0x30573f66),
-                                    blurRadius: 14,
-                                    offset: Offset(0, 6),
+                            _mascot(CatKind.maru),
+                            Expanded(
+                              child: Column(
+                                children: [
+                                  Text(
+                                    _game.level > sweetLevels.length
+                                        ? 'INFINITO · NIVEL ${_game.level}'
+                                        : 'NIVEL ${_game.level}',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      letterSpacing: 2,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xff73435b),
+                                    ),
+                                  ),
+                                  Text(
+                                    _game.name,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 18,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${_frame.score} puntos',
+                                    style: const TextStyle(
+                                      color: Color(0xff805c74),
+                                    ),
                                   ),
                                 ],
                               ),
-                              child: MediaQuery(
-                                data: MediaQuery.of(context).copyWith(
-                                  // Small tiles need a shorter drag threshold than page scrolling.
-                                  gestureSettings: const DeviceGestureSettings(
-                                    touchSlop: 6,
-                                  ),
+                            ),
+                            _mascot(CatKind.lady),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                spacing: 6,
+                                children: [
+                                  for (final goal in _game.goals)
+                                    _goalStat(goal),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(child: _movementStat()),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      board: Center(
+                        child: SizedBox(
+                          key: const ValueKey("sweet-board-area"),
+                          width: boardSize,
+                          height: boardSize,
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(5),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xff573f66),
+                                  borderRadius: BorderRadius.circular(20),
+                                  boxShadow: const [
+                                    BoxShadow(
+                                      color: Color(0x30573f66),
+                                      blurRadius: 14,
+                                      offset: Offset(0, 6),
+                                    ),
+                                  ],
                                 ),
-                                child: GridView.builder(
-                                  physics: const NeverScrollableScrollPhysics(),
-                                  itemCount: 81,
-                                  gridDelegate:
-                                      const SliverGridDelegateWithFixedCrossAxisCount(
-                                        crossAxisCount: 9,
-                                        crossAxisSpacing: 2,
-                                        mainAxisSpacing: 2,
-                                      ),
-                                  itemBuilder: (context, i) {
-                                    final cell = _frame.cells[i];
-                                    final clearing =
-                                        _frame.phase == SweetPhase.clear &&
-                                        _frame.affected.contains(i);
-                                    return Semantics(
-                                      label:
-                                          'Fila ${i ~/ 9 + 1}, columna ${i % 9 + 1}, ${cell.hole
-                                              ? 'hueco'
-                                              : cell.chocolate
-                                              ? 'chocolate'
-                                              : cell.frosting > 0
-                                              ? 'glaseado'
-                                              : _sweetNames[cell.color.clamp(0, 7)]}${_hint?.contains(i) ?? false ? ', pista' : ''}',
-                                      button: !cell.hole,
-                                      child: GestureDetector(
-                                        key: ValueKey('sweet-tile-$i'),
-                                        behavior: HitTestBehavior.opaque,
-                                        dragStartBehavior:
-                                            DragStartBehavior.down,
-                                        onTap: () => _tap(i),
-                                        onPanStart: (d) => _dragStart =
-                                            !_busy &&
-                                                !_game.won &&
-                                                !_game.lost &&
-                                                _booster != 'hammer'
-                                            ? d.globalPosition
-                                            : null,
-                                        onPanEnd: (_) => _dragStart = null,
-                                        onPanCancel: () => _dragStart = null,
-                                        onPanUpdate: (d) =>
-                                            _swipe(i, d.globalPosition),
-                                        child: AnimatedBuilder(
-                                          animation: _hintNudge,
-                                          builder: (_, child) =>
-                                              FractionalTranslation(
-                                                translation: _hintOffset(i),
-                                                child: child,
-                                              ),
-                                          child: AnimatedScale(
-                                            scale: clearing ? .78 : 1,
-                                            duration: _reduceMotion
-                                                ? Duration.zero
-                                                : const Duration(
-                                                    milliseconds: 170,
-                                                  ),
-                                            curve: Curves.easeInOutCubic,
-                                            child: AnimatedContainer(
+                                child: MediaQuery(
+                                  data: MediaQuery.of(context).copyWith(
+                                    // Small tiles need a shorter drag threshold than page scrolling.
+                                    gestureSettings:
+                                        const DeviceGestureSettings(
+                                          touchSlop: 6,
+                                        ),
+                                  ),
+                                  child: GridView.builder(
+                                    physics:
+                                        const NeverScrollableScrollPhysics(),
+                                    itemCount: 81,
+                                    gridDelegate:
+                                        const SliverGridDelegateWithFixedCrossAxisCount(
+                                          crossAxisCount: 9,
+                                          crossAxisSpacing: 2,
+                                          mainAxisSpacing: 2,
+                                        ),
+                                    itemBuilder: (context, i) {
+                                      final cell = _frame.cells[i];
+                                      final clearing =
+                                          _frame.phase == SweetPhase.clear &&
+                                          _frame.affected.contains(i);
+                                      return Semantics(
+                                        label:
+                                            'Fila ${i ~/ 9 + 1}, columna ${i % 9 + 1}, ${cell.hole
+                                                ? 'hueco'
+                                                : cell.chocolate
+                                                ? 'chocolate'
+                                                : cell.frosting > 0
+                                                ? 'glaseado'
+                                                : _sweetNames[cell.color.clamp(0, 7)]}${_hint?.contains(i) ?? false ? ', pista' : ''}',
+                                        button: !cell.hole,
+                                        child: GestureDetector(
+                                          key: ValueKey('sweet-tile-$i'),
+                                          behavior: HitTestBehavior.opaque,
+                                          dragStartBehavior:
+                                              DragStartBehavior.down,
+                                          onTap: () => _tap(i),
+                                          onPanStart: (d) => _dragStart =
+                                              !_busy &&
+                                                  !_game.won &&
+                                                  !_game.lost &&
+                                                  _booster != 'hammer'
+                                              ? d.globalPosition
+                                              : null,
+                                          onPanEnd: (_) => _dragStart = null,
+                                          onPanCancel: () => _dragStart = null,
+                                          onPanUpdate: (d) =>
+                                              _swipe(i, d.globalPosition),
+                                          child: AnimatedBuilder(
+                                            animation: _hintNudge,
+                                            builder: (_, child) =>
+                                                FractionalTranslation(
+                                                  translation: _hintOffset(i),
+                                                  child: child,
+                                                ),
+                                            child: AnimatedScale(
+                                              scale: clearing ? .78 : 1,
                                               duration: _reduceMotion
                                                   ? Duration.zero
                                                   : const Duration(
-                                                      milliseconds: 155,
+                                                      milliseconds: 170,
                                                     ),
-                                              decoration: BoxDecoration(
-                                                color: cell.hole
-                                                    ? Colors.transparent
-                                                    : clearing
-                                                    ? const Color(0xffffefaa)
-                                                    : cell.jelly == 2
-                                                    ? const Color(0xffc96fe0)
-                                                    : cell.jelly > 0
-                                                    ? const Color(0xff926ab0)
-                                                    : const Color(0xff74577e),
-                                                borderRadius:
-                                                    BorderRadius.circular(8),
-                                                border: Border.all(
-                                                  color: _selected == i
-                                                      ? Colors.white
-                                                      : _hint?.contains(i) ??
-                                                            false
-                                                      ? const Color(0xffffe28a)
-                                                      : cell.jelly == 2
-                                                      ? const Color(0xffffb1f4)
-                                                      : Colors.transparent,
-                                                  width: 2,
-                                                ),
-                                              ),
-                                              child: moving.containsKey(i)
-                                                  ? null
-                                                  : CustomPaint(
-                                                      painter: _SweetPainter(
-                                                        cell,
+                                              curve: Curves.easeInOutCubic,
+                                              child: AnimatedContainer(
+                                                duration: _reduceMotion
+                                                    ? Duration.zero
+                                                    : const Duration(
+                                                        milliseconds: 155,
                                                       ),
-                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color: cell.hole
+                                                      ? Colors.transparent
+                                                      : clearing
+                                                      ? const Color(0xffffefaa)
+                                                      : cell.jelly == 2
+                                                      ? const Color(0xffc96fe0)
+                                                      : cell.jelly > 0
+                                                      ? const Color(0xff926ab0)
+                                                      : const Color(0xff74577e),
+                                                  borderRadius:
+                                                      BorderRadius.circular(8),
+                                                  border: Border.all(
+                                                    color: _selected == i
+                                                        ? Colors.white
+                                                        : _hint?.contains(i) ??
+                                                              false
+                                                        ? const Color(
+                                                            0xffffe28a,
+                                                          )
+                                                        : cell.jelly == 2
+                                                        ? const Color(
+                                                            0xffffb1f4,
+                                                          )
+                                                        : Colors.transparent,
+                                                    width: 2,
+                                                  ),
+                                                ),
+                                                child: moving.containsKey(i)
+                                                    ? null
+                                                    : CustomPaint(
+                                                        painter: _SweetPainter(
+                                                          cell,
+                                                        ),
+                                                      ),
+                                              ),
                                             ),
                                           ),
                                         ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ),
-                            ),
-                            if (churusLeft)
-                              Positioned.fill(
-                                child: IgnorePointer(
-                                  child: CustomPaint(
-                                    key: const ValueKey('sweet-exits'),
-                                    painter: _SweetExits(_game.exits),
+                                      );
+                                    },
                                   ),
                                 ),
                               ),
-                            if (!_reduceMotion &&
-                                (moving.isNotEmpty ||
-                                    _hasSweetEffect(_frame.phase)))
-                              Positioned.fill(
-                                child: IgnorePointer(
-                                  child: RepaintBoundary(
-                                    child: CustomPaint(
-                                      key: const ValueKey('sweet-board-motion'),
-                                      painter: _SweetBoardMotion(
-                                        frame: _frame,
-                                        moving: moving,
-                                        progress: _effects,
-                                        variant: _effectVariant,
-                                        mascots: mascots,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            if (_powerEffect case final power?)
-                              Positioned.fill(
-                                child: IgnorePointer(
-                                  child: RepaintBoundary(
-                                    child: CustomPaint(
-                                      key: ValueKey(
-                                        'sweet-power-${power.action.name}',
-                                      ),
-                                      painter: _SweetPowerMotion(
-                                        effect: power,
-                                        progress: _power,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            if (!_reduceMotion &&
-                                _frame.phase == SweetPhase.clear &&
-                                _frame.chain > 1)
-                              Positioned.fill(
-                                child: ExcludeSemantics(
+                              if (churusLeft)
+                                Positioned.fill(
                                   child: IgnorePointer(
-                                    child: _SweetComboBadge(
-                                      chain: _frame.chain,
-                                      progress: _effects,
+                                    child: CustomPaint(
+                                      key: const ValueKey('sweet-exits'),
+                                      painter: _SweetExits(_game.exits),
                                     ),
                                   ),
                                 ),
-                              ),
-                          ],
+                              if (!_reduceMotion &&
+                                  (moving.isNotEmpty ||
+                                      _hasSweetEffect(_frame.phase)))
+                                Positioned.fill(
+                                  child: IgnorePointer(
+                                    child: RepaintBoundary(
+                                      child: CustomPaint(
+                                        key: const ValueKey(
+                                          'sweet-board-motion',
+                                        ),
+                                        painter: _SweetBoardMotion(
+                                          frame: _frame,
+                                          moving: moving,
+                                          progress: _effects,
+                                          variant: _effectVariant,
+                                          mascots: mascots,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              if (_powerEffect case final power?)
+                                Positioned.fill(
+                                  child: IgnorePointer(
+                                    child: RepaintBoundary(
+                                      child: CustomPaint(
+                                        key: ValueKey(
+                                          'sweet-power-${power.action.name}',
+                                        ),
+                                        painter: _SweetPowerMotion(
+                                          effect: power,
+                                          progress: _power,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              if (!_reduceMotion &&
+                                  _frame.phase == SweetPhase.clear &&
+                                  _frame.chain > 1)
+                                Positioned.fill(
+                                  child: ExcludeSemantics(
+                                    child: IgnorePointer(
+                                      child: _SweetComboBadge(
+                                        chain: _frame.chain,
+                                        progress: _effects,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                    controls: [
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 48),
-                        child: Center(
+                      controls: [
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 48),
+                          child: Center(
+                            child: Text(
+                              _booster == 'hammer'
+                                  ? 'Toca una casilla con el martillo'
+                                  : _booster == 'switch'
+                                  ? 'Desliza una ficha para un cambio libre'
+                                  : _hint != null
+                                  ? 'Pista: junta las dos fichas marcadas'
+                                  : _frame.caption,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xff69476d),
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (_partying)
+                          FilledButton.icon(
+                            key: const ValueKey('sweet-skip'),
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(96, 52),
+                            ),
+                            onPressed: () => setState(() => _skipParty = true),
+                            icon: const Icon(Icons.skip_next_rounded),
+                            label: const Text('Saltar'),
+                          )
+                        else
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              _tool(
+                                '🔨',
+                                '${_game.hammers}',
+                                'hammer',
+                                _game.hammers,
+                              ),
+                              _tool(
+                                '🔄',
+                                '${_game.switches}',
+                                'switch',
+                                _game.switches,
+                              ),
+                              Tooltip(
+                                message: 'Cinco movimientos más',
+                                child: OutlinedButton(
+                                  style: _toolStyle(false),
+                                  onPressed:
+                                      _busy ||
+                                          _game.won ||
+                                          _game.extraMoves == 0
+                                      ? null
+                                      : _askExtraMoves,
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text('+5 (${_game.extraMoves})'),
+                                      const Text('Turnos', style: _toolName),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        const SizedBox(height: 8),
+                        if (ended)
+                          FilledButton.icon(
+                            onPressed: () => _restart(next: _game.won),
+                            icon: Icon(
+                              _game.won ? Icons.arrow_forward : Icons.refresh,
+                            ),
+                            label: Text(
+                              _game.won
+                                  ? 'Siguiente nivel'
+                                  : 'Intentarlo de nuevo',
+                            ),
+                          ),
+                        const Padding(
+                          padding: EdgeInsets.only(top: 8),
                           child: Text(
-                            _booster == 'hammer'
-                                ? 'Toca una casilla con el martillo'
-                                : _booster == 'switch'
-                                ? 'Desliza una ficha para un cambio libre'
-                                : _hint != null
-                                ? 'Pista: junta las dos fichas marcadas'
-                                : _frame.caption,
+                            '3 iguales · 4 rayado · L/T regalo · 5 ovillo mágico',
                             textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
+                            style: TextStyle(
+                              fontSize: 11,
                               color: Color(0xff69476d),
                             ),
                           ),
                         ),
-                      ),
-                      if (_partying)
-                        FilledButton.icon(
-                          key: const ValueKey('sweet-skip'),
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size(96, 52),
-                          ),
-                          onPressed: () => setState(() => _skipParty = true),
-                          icon: const Icon(Icons.skip_next_rounded),
-                          label: const Text('Saltar'),
-                        )
-                      else
-                        Wrap(
-                          alignment: WrapAlignment.center,
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            _tool(
-                              '🔨',
-                              '${_game.hammers}',
-                              'hammer',
-                              _game.hammers,
-                            ),
-                            _tool(
-                              '🔄',
-                              '${_game.switches}',
-                              'switch',
-                              _game.switches,
-                            ),
-                            Tooltip(
-                              message: 'Cinco movimientos más',
-                              child: OutlinedButton(
-                                style: _toolStyle(false),
-                                onPressed:
-                                    _busy || _game.won || _game.extraMoves == 0
-                                    ? null
-                                    : _askExtraMoves,
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text('+5 (${_game.extraMoves})'),
-                                    const Text('Turnos', style: _toolName),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      const SizedBox(height: 8),
-                      if (ended)
-                        FilledButton.icon(
-                          onPressed: () => _restart(next: _game.won),
-                          icon: Icon(
-                            _game.won ? Icons.arrow_forward : Icons.refresh,
-                          ),
-                          label: Text(
-                            _game.won
-                                ? 'Siguiente nivel'
-                                : 'Intentarlo de nuevo',
-                          ),
-                        ),
-                      const Padding(
-                        padding: EdgeInsets.only(top: 8),
-                        child: Text(
-                          '3 iguales · 4 rayado · L/T regalo · 5 ovillo mágico',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: Color(0xff69476d),
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
-                },
+                      ],
+                    );
+                  },
+                ),
               ),
             ),
           ),
@@ -1650,7 +1666,8 @@ class _SweetPainter extends CustomPainter {
           oval(4, 4, 32, 32);
           for (var n = 0; n < 8; n++) {
             p.color = _sweetColors[n % 6];
-            oval(18 + math.cos(n) * 11, 18 + math.sin(n) * 11, 4, 4);
+            final turn = n * math.pi / 4;
+            oval(18 + math.cos(turn) * 11, 18 + math.sin(turn) * 11, 4, 4);
           }
       }
       p

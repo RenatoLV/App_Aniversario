@@ -123,6 +123,7 @@ exports.bomberMatch=onRequest({region:'us-central1',cors:true,maxInstances:4,mem
       return res.json({ok:true});}
     if(!validRoom(input.room)) throw Error('Sala inválida.');
     const ref=room(input.room),data=(await ref.get()).val();if(!data?.members?.[uid]) throw Error('No perteneces a esta partida.');
+    let picked; // Only a pickup answers it; the phone gives the power back on false.
     if(input.action==='ready') {
       await ref.child('state').transaction(s=>{
         if(!s||!['ready','waiting'].includes(s.status)) return s;s.ready||={};s.ready[uid]=true;
@@ -131,7 +132,7 @@ exports.bomberMatch=onRequest({region:'us-central1',cors:true,maxInstances:4,mem
     } else if(input.action==='bomb') {
       if(typeof input.id!=='string'||!/^[a-f0-9]{32}$/.test(input.id)) throw Error('Bomba inválida.');await settle(input.room,(s,m,n)=>E.place(s,uid,input.id,m,n,input.cell??null));
     } else if(input.action==='pickup') {
-      if(typeof input.cell!=='string'||!/^\d{1,2}_\d{1,2}$/.test(input.cell)) throw Error('Poder inválido.');await settle(input.room,(s,m,n)=>E.pickup(s,uid,input.cell,m,n));
+      if(typeof input.cell!=='string'||!/^\d{1,2}_\d{1,2}$/.test(input.cell)) throw Error('Poder inválido.');await settle(input.room,(s,m,n)=>{const was=!!s.powers?.[input.cell];E.pickup(s,uid,input.cell,m,n);picked=was&&!s.powers?.[input.cell];});
     } else if(input.action==='sync') {
       await settle(input.room,(s,_,now)=>{if(['waiting','ready'].includes(s.status)&&now-s.createdAt>WAIT) {s.status='abandoned';s.result={winner:'draw',at:now};}});
     } else if(input.action==='leave') {
@@ -139,7 +140,7 @@ exports.bomberMatch=onRequest({region:'us-central1',cors:true,maxInstances:4,mem
       await rtdb.ref('bomberLobby/all').transaction(slot=>slot?.uid===uid&&slot.room===input.room?null:slot);
       if(data.invitedUid) await rtdb.ref(`bomberInvites/${data.invitedUid}/${input.room}`).remove();
     } else throw Error('Acción inválida.');
-    return res.json({ok:true});
+    return res.json({ok:true,picked});
   } catch(error) {const answer=reply(error,e=>logger.error('bomberMatch',e));return res.status(answer.status).json(answer.body);}
 });
 /** Retries help a short outage, not a match that ended long ago. */
