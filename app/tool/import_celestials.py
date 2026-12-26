@@ -32,6 +32,10 @@ def reactions(name):
         return '¡La oferta más celestial!', '¡Wow! Esta sí es un tesoro.'
     return f'¡{name}! ¡Qué carta más increíble!', '¡Wow! ¡Llegó desde las estrellas!'
 
+# Art that was replaced on purpose: never copied back.
+RETIRED = {'3518f2864b0b011e0a3d4965bdd62153a1b59ad42614fe136f05486400226575'}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', type=Path, default=Path.home() / 'Downloads' / 'CARTAS CELESTIALES')
@@ -43,6 +47,8 @@ def main():
     imported = 0
     for source in sorted(args.source.glob('*.gif'), key=lambda f: f.name.casefold()):
         digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        if digest in RETIRED:
+            continue
         existing = next((e for e in entries if e['sha256'] == digest), None)
         if existing:
             if not (ROOT / existing['asset']).is_file():
@@ -62,7 +68,7 @@ def main():
         if not existing:
             card_id = max([9999] + [e['id'] for e in entries]) + 1
             volume = 1 if sum(e['volume'] == 1 for e in entries) <= sum(e['volume'] == 2 for e in entries) else 2
-            name = {'robot dice nigga': 'Robot parlante', 'sin SEMEEEEN': 'El grito inesperado'}.get(source.stem, source.stem[:1].upper() + source.stem[1:])
+            name = source.stem[:1].upper() + source.stem[1:]
             maru, lady = reactions(name)
             existing = dict(id=card_id, volume=volume, name=name,
                             asset=f'assets/celestials/celestial_{card_id}.gif',

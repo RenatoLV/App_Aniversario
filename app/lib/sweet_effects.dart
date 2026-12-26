@@ -454,7 +454,7 @@ class _SweetComboBadge extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
             child: Text(
-              'Combo ×$chain',
+              '${sweetPraise(chain)} ×$chain',
               style: const TextStyle(
                 color: Colors.white,
                 fontSize: 21,
@@ -481,3 +481,11 @@ class _SweetComboBadge extends StatelessWidget {
     },
   );
 }
+
+/// What Maru and Lady shout at each step of a cascade.
+String sweetPraise(int chain) => switch (chain) {
+  < 3 => '¡Rico!',
+  3 => '¡Wena!',
+  4 => '¡Pulento!',
+  _ => '¡Bacán!',
+};

@@ -5,6 +5,8 @@ import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../pc_controls.dart';
+import '../audio_settings_panel.dart';
 import '../backend.dart';
 import '../bloc_people.dart';
 import '../cat_care.dart';
@@ -39,6 +41,15 @@ class _BomberScreenState extends State<BomberScreen> {
   bool busy = false, online = false;
   String error = '', search = '';
 
+  /// Takes an invitation away when its time ends, not at the next tap.
+  Timer? _expire;
+
+  @override
+  void dispose() {
+    _expire?.cancel();
+    super.dispose();
+  }
+
   CatOutfit _outfit(BomberCat cat) => switch (cat) {
     BomberCat.maru => widget.store.catCare.outfit(CatKind.maru),
     BomberCat.lady => widget.store.catCare.outfit(CatKind.lady),
@@ -70,6 +81,9 @@ class _BomberScreenState extends State<BomberScreen> {
             mapId: settings.mapId,
             cat: settings.cat,
             outfit: _outfit(settings.cat).toJson(),
+            rivalOutfit: _outfit(
+              settings.cat == BomberCat.lady ? BomberCat.maru : BomberCat.lady,
+            ).toJson(),
             level: settings.level,
             seed: DateTime.now().millisecondsSinceEpoch & 0x7fffffff,
           ),
@@ -137,74 +151,80 @@ class _BomberScreenState extends State<BomberScreen> {
   @override
   Widget build(BuildContext context) {
     final arena = bomberArenas[settings.mapId];
-    return Scaffold(
-      backgroundColor: arena.background,
-      appBar: AppBar(
+    return EscapeToLeave(
+      child: Scaffold(
         backgroundColor: arena.background,
-        scrolledUnderElevation: 0,
-        foregroundColor: Colors.white,
-        title: const Text('Bomber Miau'),
-        actions: [
-          IconButton(
-            tooltip: 'Opciones y cómo jugar',
-            icon: const Icon(Icons.tune_rounded),
-            onPressed: () => showModalBottomSheet<void>(
-              context: context,
-              isScrollControlled: true,
-              useSafeArea: true,
-              showDragHandle: true,
-              builder: (_) => BomberOptionsSheet(settings: settings),
+        appBar: AppBar(
+          backgroundColor: arena.background,
+          scrolledUnderElevation: 0,
+          foregroundColor: Colors.white,
+          title: const Text('Bomber Miau'),
+          actions: [
+            const AudioSettingsButton(color: Colors.white),
+            IconButton(
+              tooltip: 'Opciones y cómo jugar',
+              icon: const Icon(Icons.tune_rounded),
+              onPressed: () => showModalBottomSheet<void>(
+                context: context,
+                isScrollControlled: true,
+                useSafeArea: true,
+                showDragHandle: true,
+                builder: (_) => BomberOptionsSheet(settings: settings),
+              ),
             ),
-          ),
-        ],
-      ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: ListView(
-            padding:
-                MediaQuery.paddingOf(context).copyWith(top: 0) +
-                const EdgeInsets.fromLTRB(16, 4, 16, 24),
-            children: [
-              if (_invites != null) _inviteList(),
-              _Preview(
-                key: ValueKey('${settings.mapId} ${settings.cat}'),
-                mapId: settings.mapId,
-                cat: settings.cat,
-                outfit: _outfit(settings.cat),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                arena.name,
-                style: TextStyle(
-                  fontFamily: 'Fredoka',
-                  color: arena.accent,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              Text(arena.subtitle, style: const TextStyle(color: Colors.white)),
-              const SizedBox(height: 10),
-              _arenas(arena),
-              const SizedBox(height: 18),
-              _cats(arena),
-              const SizedBox(height: 18),
-              _modes(arena),
-              const SizedBox(height: 12),
-              if (online) ...[
-                const Text(
-                  'Si tu rival eligió otra arena, se sortea entre las dos.',
-                  style: TextStyle(color: Colors.white),
+          ],
+        ),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: ListView(
+              padding:
+                  MediaQuery.paddingOf(context).copyWith(top: 0) +
+                  const EdgeInsets.fromLTRB(16, 4, 16, 24),
+              children: [
+                if (_invites != null) _inviteList(),
+                _Preview(
+                  key: ValueKey('${settings.mapId} ${settings.cat}'),
+                  mapId: settings.mapId,
+                  cat: settings.cat,
+                  outfit: _outfit(settings.cat),
                 ),
                 const SizedBox(height: 10),
-                ..._people(arena),
-              ] else
-                _levels(arena),
-            ],
+                Text(
+                  arena.name,
+                  style: TextStyle(
+                    fontFamily: 'Fredoka',
+                    color: arena.accent,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  arena.subtitle,
+                  style: const TextStyle(color: Colors.white),
+                ),
+                const SizedBox(height: 10),
+                _arenas(arena),
+                const SizedBox(height: 18),
+                _cats(arena),
+                const SizedBox(height: 18),
+                _modes(arena),
+                const SizedBox(height: 12),
+                if (online) ...[
+                  const Text(
+                    'Si tu rival eligió otra arena, se sortea entre las dos.',
+                    style: TextStyle(color: Colors.white),
+                  ),
+                  const SizedBox(height: 10),
+                  ..._people(arena),
+                ] else
+                  _levels(arena),
+              ],
+            ),
           ),
         ),
+        bottomNavigationBar: _start(arena),
       ),
-      bottomNavigationBar: _start(arena),
     );
   }
 
@@ -459,6 +479,15 @@ class _BomberScreenState extends State<BomberScreen> {
       final invites = objectMap(s.data?.snapshot.value).entries
           .where((e) => valueNum(objectMap(e.value)['until']) > now)
           .toList();
+      _expire?.cancel();
+      if (invites.isNotEmpty) {
+        final next = invites
+            .map((e) => valueNum(objectMap(e.value)['until']).toInt())
+            .reduce(math.min);
+        _expire = Timer(Duration(milliseconds: next - now + 50), () {
+          if (mounted) setState(() {});
+        });
+      }
       if (s.hasError) {
         return const Padding(
           padding: EdgeInsets.only(bottom: 10),

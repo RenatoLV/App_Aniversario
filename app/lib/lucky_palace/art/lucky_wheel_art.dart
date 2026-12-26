@@ -11,9 +11,11 @@ class LuckyWheelPainter extends CustomPainter {
     this.lights = 0,
     this.winner,
     this.glow = 0,
+    this.turning = false,
   });
   final List<int> values;
   final double angle, glow;
+  final bool turning;
   final int lights;
   final int? winner;
 
@@ -105,9 +107,10 @@ class LuckyWheelPainter extends CustomPainter {
     c.drawCircle(center, radius * .2, LuckyDrawing.fill(LuckyPalette.goldDark));
     c.drawCircle(center, radius * .17, LuckyDrawing.fill(LuckyPalette.gold));
     LuckyDrawing.paw(c, center, radius * .0052, const Color(0xff592b30));
-    // The pointer flicks against every slice border while the wheel turns.
+    // Every slice border pushes the tip along with the wheel, and it springs
+    // back. At rest it hangs straight.
     final border = ((angle + slice / 2) % slice) / slice;
-    final flick = winner == null ? (1 - border) * .22 : 0.0;
+    final flick = turning ? -(1 - border) * .3 : 0.0;
     c.save();
     c.translate(center.dx, center.dy - radius - 6);
     c.rotate(flick);
@@ -125,5 +128,6 @@ class LuckyWheelPainter extends CustomPainter {
       old.angle != angle ||
       old.lights != lights ||
       old.winner != winner ||
-      old.glow != glow;
+      old.glow != glow ||
+      old.turning != turning;
 }

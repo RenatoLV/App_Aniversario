@@ -1206,7 +1206,7 @@ class PatioBackdrop extends CustomPainter {
     }
 
     // Soft winter snow crystals even on clear evenings/days, plus full snow/rain precipitation.
-    if (!wet && sky != PatioSky.snow && !field) {
+    if (isChristmasSeason && !wet && sky != PatioSky.snow && !field) {
       for (var i = 0; i < 14; i++) {
         final fx = ((i * 79 + phase * 36) % 416) - 8;
         final fy = (i * 53 + phase * 120) % 580;

@@ -520,10 +520,39 @@ class _WordleScreenState extends State<WordleScreen>
 
   /// Turns the squares of the last guess, one after another.
   late final AnimationController _flip;
+
+  /// What the color says, in words, for whoever cannot see it.
+  String _tileLabel(int row, int col, {required bool turned}) {
+    final place = 'Fila ${row + 1}, letra ${col + 1}';
+    if (row < _guesses.length) {
+      final letter = _guesses[row][col];
+      if (!turned) return '$place: $letter';
+      return '$place: $letter, ${const ['no está', 'está en otro lugar', 'correcta'][wordleMarks(_guesses[row], _answer)[col]]}';
+    }
+    if (row > _guesses.length) return '$place: vacía';
+    final letter = _entry.cells[col];
+    if (letter.isEmpty) return '$place: vacía';
+    return _entry.locked.contains(col)
+        ? '$place: $letter, fijada por Lady'
+        : '$place: $letter';
+  }
+
   double _turn(int row, int col) =>
       row != _guesses.length - 1 || !_flip.isAnimating
       ? 1
       : (_flip.value * 9 - col * 1.25).clamp(0.0, 4.0) / 4;
+
+  /// The letter just written grows for an instant; the answer passes a wave
+  /// along its row once it has turned over.
+  Matrix4 _joy(int row, int col) {
+    if (MediaQuery.disableAnimationsOf(context)) return Matrix4.identity();
+    if (row == _guesses.length - 1 && _won && _reaction.isAnimating) {
+      final t = ((_reaction.value - .1 - col * .1) / .3).clamp(0.0, 1.0);
+      return Matrix4.translationValues(0, -sin(t * pi) * 13, 0);
+    }
+    return Matrix4.identity();
+  }
+
   bool get _won => _guesses.contains(_answer);
   bool get _finished => _won || _guesses.length == 6;
 
@@ -643,6 +672,7 @@ class _WordleScreenState extends State<WordleScreen>
   }
 
   void _startFree() {
+    _flip.value = 1;
     final parked = _parked;
     _parked = null;
     if (parked != null && _restoreRound(parked) && !_finished) return;
@@ -669,6 +699,7 @@ class _WordleScreenState extends State<WordleScreen>
   /// Leaves the free round waiting and brings today's word.
   void _playDaily() {
     if (_loading || _hintBusy || !_dailyPending) return;
+    _flip.value = 1;
     setState(() {
       _parked = _finished ? null : _round;
       _dailyDay = _dayKey(widget.store.clock());
@@ -717,6 +748,8 @@ class _WordleScreenState extends State<WordleScreen>
   void _key(String key) {
     _focus.requestFocus();
     if (_finished || _loading || _hintBusy) return;
+    // Writing goes on while the last row turns; sending first settles it.
+    if (key == 'ENVIAR' && _flip.isAnimating) _flip.value = 1;
     _showRow();
     setState(() {
       if (key == '⌫') {
@@ -740,14 +773,20 @@ class _WordleScreenState extends State<WordleScreen>
         final marks = wordleMarks(_entry.word, _answer);
         _guesses.add(_entry.word);
         if (!MediaQuery.disableAnimationsOf(context)) _flip.forward(from: 0);
-        if (_chileanWords.containsKey(_entry.word)) _notebook.add(_entry.word);
+        final noted = [
+          if (_chileanWords.containsKey(_entry.word) &&
+              _notebook.add(_entry.word))
+            _entry.word,
+        ];
         _entry.clear();
         if (_won) {
           _wins++;
           widget.store.rewardWordle(_roundId, daily: _dailyDay != null);
         }
         if (_finished) {
-          if (_chileanWords.containsKey(_answer)) _notebook.add(_answer);
+          if (_chileanWords.containsKey(_answer) && _notebook.add(_answer)) {
+            noted.add(_answer);
+          }
           _stats.add(won: _won, tries: _guesses.length);
           _dailyDone = _dailyDay ?? _dailyDone;
         }
@@ -758,7 +797,12 @@ class _WordleScreenState extends State<WordleScreen>
               ? 'close'
               : 'wrong',
         );
-        _message = _finished ? _result : '¡Sigue las pistas de colores!';
+        final note = noted.isEmpty
+            ? null
+            : '📖 ¡Lady anotó ${noted.join(' y ')}!';
+        _message = _finished
+            ? [_result, ?note].join('\n')
+            : note ?? '¡Sigue las pistas de colores!';
         GameAudio.instance.play(_won ? GameSfx.reveal : GameSfx.place);
         if (_won) GameAudio.instance.play(GameSfx.kitten);
         HapticFeedback.lightImpact();
@@ -783,17 +827,24 @@ class _WordleScreenState extends State<WordleScreen>
   }
 
   /// On a small screen the board scrolls: it follows the row you write.
-  void _showRow() => WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (!mounted || _finished) return;
+  void _showRow() =>
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToRow());
+
+  /// True when it had to move to show the row being written.
+  bool _scrollToRow() {
+    if (!mounted || _finished) return false;
     final tile = _tiles[_guesses.length * 5].currentContext;
-    if (tile == null) return;
+    if (tile == null) return false;
+    final position = Scrollable.maybeOf(tile)?.position;
+    final before = position?.pixels;
     for (final policy in [
       ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
       ScrollPositionAlignmentPolicy.keepVisibleAtStart,
     ]) {
       Scrollable.ensureVisible(tile, alignmentPolicy: policy);
     }
-  });
+    return position?.pixels != before;
+  }
 
   /// Side to side while the guess is not valid.
   double get _shake => _mood == 'invalid' && _reaction.value < .3
@@ -832,6 +883,11 @@ class _WordleScreenState extends State<WordleScreen>
           : _won
           ? 'Tu recompensa está guardada. ¿Buscamos otra?'
           : 'Maru y Lady te acompañan en la próxima ronda.',
+      onKeep: _won
+          ? () => widget.store.keepMoment(
+              '🔤 Encontramos $_answer en ${_guesses.length} de 6 intentos.',
+            )
+          : null,
       again: 'Otra palabra',
       word: _answer,
       objective: _CopyResult(copy: _copyResult),
@@ -886,6 +942,9 @@ class _WordleScreenState extends State<WordleScreen>
     await widget.store.prefs.setString('wordle.hintDay', _hintDay);
     await widget.store.prefs.setInt('wordle.hintsUsed', _hintsUsed);
     await _save();
+    if (!mounted) return;
+    // Lady flies to where the row ends up, not to where it was scrolled away.
+    if (_scrollToRow()) await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
     final stage = _stageKey.currentContext?.findRenderObject() as RenderBox?;
     final tile =
@@ -1035,6 +1094,49 @@ class _WordleScreenState extends State<WordleScreen>
     if (mounted) _focus.requestFocus();
   }
 
+  /// The daily word, once it is no longer waiting.
+  Widget _streakPill() => Container(
+    key: const ValueKey('wordle-streak'),
+    margin: const EdgeInsets.symmetric(vertical: 4),
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+    decoration: BoxDecoration(
+      color: const Color(0xffffe3d3),
+      borderRadius: BorderRadius.circular(18),
+    ),
+    child: Text(
+      '🔥 Racha de ${_stats.streak}',
+      style: const TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w800,
+        color: Color(0xff8a3410),
+      ),
+    ),
+  );
+
+  Widget _dailyState() {
+    final done = _dailyDone == _dayKey(widget.store.clock());
+    return Container(
+      key: const ValueKey('wordle-daily-state'),
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: done ? const Color(0xffdcefe3) : const Color(0xfffff0cf),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Text(
+        done
+            ? 'Palabra del día lista · vuelve mañana'
+            : 'Jugando la palabra del día',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w800,
+          color: done ? const Color(0xff1f5a43) : const Color(0xff6b4a00),
+        ),
+      ),
+    );
+  }
+
   Future<void> _showNotebook(BuildContext context) => showDialog<void>(
     context: context,
     builder: (dialog) {
@@ -1077,6 +1179,40 @@ class _WordleScreenState extends State<WordleScreen>
                           color: Color(0xff293f39),
                         ),
                       ),
+                    ],
+                  ),
+                ),
+              ),
+            if (words.length < chileanWordCount)
+              Semantics(
+                label: 'Faltan ${chileanWordCount - words.length} palabras',
+                excludeSemantics: true,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 16),
+                  child: Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (var i = words.length; i < chileanWordCount; i++)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xffeef2ea),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Text(
+                            '?????',
+                            style: TextStyle(
+                              color: Color(0xff6f8178),
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 2,
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -1261,6 +1397,32 @@ class _WordleScreenState extends State<WordleScreen>
         title: const Text('Wordlady'),
         actions: [
           IconButton(
+            key: const ValueKey('wordle-notebook-bar'),
+            tooltip:
+                'Cuaderno chileno: ${_notebook.length} de $chileanWordCount',
+            onPressed: _loading
+                ? null
+                : () async {
+                    await _showNotebook(context);
+                    if (mounted) _focus.requestFocus();
+                  },
+            icon: Badge(
+              isLabelVisible: _notebook.isNotEmpty,
+              backgroundColor: const Color(0xff24694f),
+              label: Text(
+                '${_notebook.length}',
+                textScaler: TextScaler.noScaling,
+              ),
+              child: const Icon(Icons.menu_book_rounded),
+            ),
+          ),
+          IconButton(
+            key: const ValueKey('wordle-options'),
+            tooltip: 'Opciones',
+            onPressed: _loading ? null : _options,
+            icon: const Icon(Icons.pause_circle_outline_rounded),
+          ),
+          IconButton(
             key: const ValueKey('wordle-stats'),
             tooltip: 'Tus estadísticas',
             onPressed: _showStats,
@@ -1348,12 +1510,15 @@ class _WordleScreenState extends State<WordleScreen>
                                       children: [
                                         _animatedCat(CatKind.maru),
                                         Expanded(
-                                          child: CoinLabel(
-                                            '${_dailyDay == null ? '5 letras · 6 intentos' : 'Palabra del día · +$_reward'}\n${_wins == 1 ? '1 victoria' : '$_wins victorias'} · ',
-                                            widget.store.coins,
-                                            align: TextAlign.center,
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.bold,
+                                          child: ListenableBuilder(
+                                            listenable: widget.store,
+                                            builder: (context, _) => CoinLabel(
+                                              '${_dailyDay == null ? '5 letras · 6 intentos' : 'Palabra del día · +$_reward'}\n${_wins == 1 ? '1 victoria' : '$_wins victorias'} · ',
+                                              widget.store.coins,
+                                              align: TextAlign.center,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                              ),
                                             ),
                                           ),
                                         ),
@@ -1409,7 +1574,10 @@ class _WordleScreenState extends State<WordleScreen>
                                             label: const Text(
                                               'Palabra del día · +${GameStore.wordleDailyCoins}',
                                             ),
-                                          ),
+                                          )
+                                        else
+                                          _dailyState(),
+                                        if (_stats.streak >= 2) _streakPill(),
                                         if (_remainingHints > 0)
                                           TextButton.icon(
                                             onPressed: _finished || _hintBusy
@@ -1456,145 +1624,169 @@ class _WordleScreenState extends State<WordleScreen>
                                             for (var col = 0; col < 5; col++)
                                               Flexible(
                                                 child: AnimatedBuilder(
-                                                  animation: _flip,
+                                                  animation:
+                                                      row ==
+                                                              _guesses.length -
+                                                                  1 &&
+                                                          _won
+                                                      ? Listenable.merge([
+                                                          _flip,
+                                                          _reaction,
+                                                        ])
+                                                      : _flip,
                                                   builder: (context, _) {
                                                     final turn = _turn(
                                                           row,
                                                           col,
                                                         ),
                                                         turned = turn >= .5;
-                                                    return Transform(
-                                                      key: ValueKey(
-                                                        'wordle-turn-$row-$col',
+                                                    return Semantics(
+                                                      label: _tileLabel(
+                                                        row,
+                                                        col,
+                                                        turned: turned,
                                                       ),
-                                                      alignment:
-                                                          Alignment.center,
-                                                      transform:
-                                                          Matrix4.identity()
-                                                            ..setEntry(
-                                                              3,
-                                                              2,
-                                                              .0015,
-                                                            )
-                                                            ..rotateX(
-                                                              (turned
-                                                                      ? turn - 1
-                                                                      : turn) *
-                                                                  pi,
-                                                            ),
-                                                      child: AnimatedContainer(
-                                                        key:
-                                                            _tiles[row * 5 +
-                                                                col],
-                                                        duration:
-                                                            row ==
-                                                                    _guesses.length -
-                                                                        1 ||
-                                                                MediaQuery.disableAnimationsOf(
-                                                                  context,
-                                                                )
-                                                            ? Duration.zero
-                                                            : Duration(
-                                                                milliseconds:
-                                                                    250 +
-                                                                    col * 75,
-                                                              ),
-                                                        margin:
-                                                            const EdgeInsets.symmetric(
-                                                              horizontal: 3,
-                                                            ),
-                                                        constraints:
-                                                            BoxConstraints(
-                                                              maxWidth:
-                                                                  tileSize,
-                                                            ),
-                                                        decoration: BoxDecoration(
-                                                          color:
-                                                              row <
-                                                                      _guesses
-                                                                          .length &&
-                                                                  turned
-                                                              ? colors[wordleMarks(
-                                                                  _guesses[row],
-                                                                  _answer,
-                                                                )[col]]
-                                                              : row ==
-                                                                        _guesses
-                                                                            .length &&
-                                                                    _entry
-                                                                        .locked
-                                                                        .contains(
-                                                                          col,
-                                                                        )
-                                                              ? colors[2]
-                                                              : Theme.of(
-                                                                      context,
-                                                                    )
-                                                                    .colorScheme
-                                                                    .surface,
-                                                          borderRadius:
-                                                              BorderRadius.circular(
-                                                                10,
-                                                              ),
-                                                          // The next letter goes here.
-                                                          border:
-                                                              !_finished &&
-                                                                  row ==
-                                                                      _guesses
-                                                                          .length &&
-                                                                  col ==
-                                                                      _entry
-                                                                          .cells
-                                                                          .indexOf(
-                                                                            '',
-                                                                          )
-                                                              ? Border.all(
-                                                                  color: const Color(
-                                                                    0xff348767,
-                                                                  ),
-                                                                  width: 3,
-                                                                )
-                                                              : Border.all(
-                                                                  color: const Color(
-                                                                    0xffb5bdb6,
-                                                                  ),
-                                                                ),
+                                                      excludeSemantics: true,
+                                                      child: Transform(
+                                                        transform: _joy(
+                                                          row,
+                                                          col,
                                                         ),
-                                                        child: AspectRatio(
-                                                          aspectRatio: 1,
-                                                          // Large text shrinks to its square
-                                                          // instead of being cut.
-                                                          child: FittedBox(
-                                                            fit: BoxFit
-                                                                .scaleDown,
-                                                            child: Text(
-                                                              row <
-                                                                      _guesses
-                                                                          .length
-                                                                  ? _guesses[row][col]
-                                                                  : row ==
-                                                                        _guesses
-                                                                            .length
-                                                                  ? _entry
-                                                                        .cells[col]
-                                                                  : '',
-                                                              style: TextStyle(
-                                                                fontSize: 24,
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .w900,
+                                                        child: _LetterPop(
+                                                          letter:
+                                                              row ==
+                                                                  _guesses
+                                                                      .length
+                                                              ? _entry
+                                                                    .cells[col]
+                                                              : '',
+                                                          child: Transform(
+                                                            key: ValueKey(
+                                                              'wordle-turn-$row-$col',
+                                                            ),
+                                                            alignment: Alignment
+                                                                .center,
+                                                            transform: Matrix4.identity()
+                                                              ..setEntry(
+                                                                3,
+                                                                2,
+                                                                .0015,
+                                                              )
+                                                              ..rotateX(
+                                                                (turned
+                                                                        ? turn -
+                                                                              1
+                                                                        : turn) *
+                                                                    pi,
+                                                              ),
+                                                            child: AnimatedContainer(
+                                                              key:
+                                                                  _tiles[row *
+                                                                          5 +
+                                                                      col],
+                                                              duration:
+                                                                  row ==
+                                                                          _guesses.length -
+                                                                              1 ||
+                                                                      MediaQuery.disableAnimationsOf(
+                                                                        context,
+                                                                      )
+                                                                  ? Duration
+                                                                        .zero
+                                                                  : Duration(
+                                                                      milliseconds:
+                                                                          250 +
+                                                                          col *
+                                                                              75,
+                                                                    ),
+                                                              margin:
+                                                                  const EdgeInsets.symmetric(
+                                                                    horizontal:
+                                                                        3,
+                                                                  ),
+                                                              constraints:
+                                                                  BoxConstraints(
+                                                                    maxWidth:
+                                                                        tileSize,
+                                                                  ),
+                                                              decoration: BoxDecoration(
                                                                 color:
                                                                     row <
-                                                                                _guesses.length &&
-                                                                            turned ||
+                                                                            _guesses.length &&
+                                                                        turned
+                                                                    ? colors[wordleMarks(
+                                                                        _guesses[row],
+                                                                        _answer,
+                                                                      )[col]]
+                                                                    : row ==
+                                                                              _guesses.length &&
+                                                                          _entry.locked.contains(
+                                                                            col,
+                                                                          )
+                                                                    ? colors[2]
+                                                                    : Theme.of(
+                                                                        context,
+                                                                      ).colorScheme.surface,
+                                                                borderRadius:
+                                                                    BorderRadius.circular(
+                                                                      10,
+                                                                    ),
+                                                                // The next letter goes here.
+                                                                border:
+                                                                    !_finished &&
                                                                         row ==
-                                                                                _guesses.length &&
-                                                                            _entry.locked.contains(
-                                                                              col,
+                                                                            _guesses.length &&
+                                                                        col ==
+                                                                            _entry.cells.indexOf(
+                                                                              '',
                                                                             )
-                                                                    ? Colors
-                                                                          .white
-                                                                    : null,
+                                                                    ? Border.all(
+                                                                        color: const Color(
+                                                                          0xff348767,
+                                                                        ),
+                                                                        width:
+                                                                            3,
+                                                                      )
+                                                                    : Border.all(
+                                                                        color: const Color(
+                                                                          0xffb5bdb6,
+                                                                        ),
+                                                                      ),
+                                                              ),
+                                                              child: AspectRatio(
+                                                                aspectRatio: 1,
+                                                                // Large text shrinks to its square
+                                                                // instead of being cut.
+                                                                child: FittedBox(
+                                                                  fit: BoxFit
+                                                                      .scaleDown,
+                                                                  child: Text(
+                                                                    row <
+                                                                            _guesses.length
+                                                                        ? _guesses[row][col]
+                                                                        : row ==
+                                                                              _guesses.length
+                                                                        ? _entry
+                                                                              .cells[col]
+                                                                        : '',
+                                                                    style: TextStyle(
+                                                                      fontSize:
+                                                                          24,
+                                                                      fontWeight:
+                                                                          FontWeight
+                                                                              .w900,
+                                                                      color:
+                                                                          row <
+                                                                                      _guesses.length &&
+                                                                                  turned ||
+                                                                              row ==
+                                                                                      _guesses.length &&
+                                                                                  _entry.locked.contains(col)
+                                                                          ? Colors.white
+                                                                          : null,
+                                                                    ),
+                                                                  ),
+                                                                ),
                                                               ),
                                                             ),
                                                           ),
@@ -1809,4 +2001,49 @@ class _GuessRow extends StatelessWidget {
             child: row,
           );
   }
+}
+
+/// A letter that was just written.
+class _LetterPop extends StatefulWidget {
+  const _LetterPop({required this.letter, required this.child});
+  final String letter;
+  final Widget child;
+  @override
+  State<_LetterPop> createState() => _LetterPopState();
+}
+
+class _LetterPopState extends State<_LetterPop>
+    with SingleTickerProviderStateMixin {
+  late final _pop = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 150),
+    value: 1,
+  );
+
+  @override
+  void didUpdateWidget(_LetterPop old) {
+    super.didUpdateWidget(old);
+    if (widget.letter != old.letter &&
+        widget.letter.trim().isNotEmpty &&
+        !MediaQuery.disableAnimationsOf(context)) {
+      _pop.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pop.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ScaleTransition(
+    scale: _pop.drive(
+      TweenSequence([
+        TweenSequenceItem(tween: Tween(begin: 1.0, end: 1.13), weight: 1),
+        TweenSequenceItem(tween: Tween(begin: 1.13, end: 1.0), weight: 1),
+      ]),
+    ),
+    child: widget.child,
+  );
 }

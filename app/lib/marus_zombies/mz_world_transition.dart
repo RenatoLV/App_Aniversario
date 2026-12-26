@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../bloc_stickers.dart';
 import '../cat_care.dart';
 import '../cat_character.dart';
 import 'mz_art_style.dart';
@@ -15,7 +16,9 @@ class MzWorldTransition extends StatefulWidget {
     this.to,
     required this.reducedMotion,
     required this.onContinue,
+    this.onKeep,
   });
+  final Future<void> Function()? onKeep;
   final MzWorld from;
   final MzWorld? to;
   final bool reducedMotion;
@@ -154,6 +157,8 @@ class _MzWorldTransitionState extends State<MzWorldTransition>
               spacing: 12,
               runSpacing: 8,
               children: [
+                if (widget.onKeep case final keep?)
+                  KeepMemoryButton(onKeep: keep),
                 TextButton(
                   onPressed: widget.onContinue,
                   style: TextButton.styleFrom(minimumSize: const Size(96, 48)),

@@ -52,21 +52,35 @@ class MzInvader {
   final int id;
   final MzEnemy kind;
   int row;
-  double x,
-      hp,
-      armor,
-      attack,
-      special = 12,
-      slowUntil = 0,
-      frozenUntil = 0,
-      immuneUntil = 0;
+  double
+  x,
+  hp,
+  armor,
+  attack,
+  special = 12,
+  slowUntil = 0,
+  frozenUntil = 0,
+  immuneUntil = 0,
+      /// Still finding its feet after a jump, a tunnel or a throw. It is not ice.
+      landingUntil =
+      0;
   bool shiny;
+
+  /// Only for the drawing: where a push found it, and when.
+  double slidFrom = 0, slidAt = -9;
+
+  /// The place to draw it: a push slides instead of jumping.
+  double shownX(double now) {
+    final t = ((now - slidAt) / .28).clamp(0.0, 1.0);
+    return x + (slidFrom - x) * (1 - t) * (1 - t);
+  }
 
   /// The giant already threw its little one.
   bool thrown = false;
   double lureUntil = 0, lureX = 0;
   int? captive;
   bool get alive => hp > 0;
+  bool still(double time) => frozenUntil > time || landingUntil > time;
   Map<String, dynamic> toJson() => {
     'id': id,
     'kind': kind.index,
@@ -84,6 +98,7 @@ class MzInvader {
     'lureUntil': lureUntil,
     'lureX': lureX,
     if (thrown) 'thrown': true,
+    if (landingUntil > 0) 'landing': landingUntil,
   };
   factory MzInvader.fromJson(Map<String, dynamic> j) =>
       MzInvader(
@@ -103,6 +118,7 @@ class MzInvader {
         ..lureUntil = mzNum(j, 'lureUntil')
         ..lureX = mzNum(j, 'lureX')
         ..thrown = j['thrown'] == true
+        ..landingUntil = j['landing'] == null ? 0 : mzNum(j, 'landing')
         ..captive = j['captive'] as int?;
 }
 

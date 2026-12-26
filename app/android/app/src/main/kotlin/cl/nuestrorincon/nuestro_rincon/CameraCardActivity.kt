@@ -47,9 +47,12 @@ class CameraCardActivity : Activity(), TextureView.SurfaceTextureListener {
         val front = BitmapFactory.decodeFile(intent.getStringExtra("texturePath"))
         if (front == null) { fail("No pudimos preparar la carta."); return }
         val back = intent.getStringExtra("backTexturePath")?.let { BitmapFactory.decodeFile(it) } ?: front
-        val root = FrameLayout(this).apply { setBackgroundColor(0xff171321.toInt()) }
+        // One under the other: with large text the bars grow and the camera yields.
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xff171321.toInt())
+        }
         val stage = FrameLayout(this).apply { clipChildren = true; clipToPadding = true }
-        root.addView(stage, FrameLayout.LayoutParams(-1, -1).apply { topMargin = dp(62); bottomMargin = dp(94) })
         preview = TextureView(this).apply { surfaceTextureListener = this@CameraCardActivity }
         stage.addView(preview, FrameLayout.LayoutParams(-1, -1))
         try {
@@ -66,14 +69,16 @@ class CameraCardActivity : Activity(), TextureView.SurfaceTextureListener {
             setTextColor(0xffe5ddf4.toInt())
             setPadding(dp(12), dp(8), dp(12), dp(8))
         }
-        root.addView(instructions, FrameLayout.LayoutParams(-1, dp(62), Gravity.TOP))
+        instructions.minHeight = dp(62)
+        root.addView(instructions, LinearLayout.LayoutParams(-1, -2))
+        root.addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(10), dp(16), dp(12))
         }
         fun row() = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; panel.addView(this) }
         fun button(row: LinearLayout, label: String, action: () -> Unit): Button = Button(this).apply {
-            text = label; textSize = 12f; isAllCaps = false; minWidth = 0
+            text = label; textSize = 12f; isAllCaps = false; minWidth = 0; minHeight = dp(66)
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
                 setColor(0xff443859.toInt()); cornerRadius = dp(18).toFloat()
@@ -83,7 +88,7 @@ class CameraCardActivity : Activity(), TextureView.SurfaceTextureListener {
             elevation = dp(2).toFloat()
             contentDescription = label
             setOnClickListener { action() }
-            row.addView(this, LinearLayout.LayoutParams(0, dp(66), 1f).apply { setMargins(dp(6), 0, dp(6), 0) })
+            row.addView(this, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(6), 0, dp(6), 0) })
         }
         val first = row()
         fun icon(button: Button, kind: String) {
@@ -112,13 +117,15 @@ class CameraCardActivity : Activity(), TextureView.SurfaceTextureListener {
                 show()
             }
         }
-        root.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        root.addView(panel, LinearLayout.LayoutParams(-1, -2))
         root.setOnApplyWindowInsetsListener { _, insets ->
             val bars = if (Build.VERSION.SDK_INT >= 30)
                 insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()) else null
             @Suppress("DEPRECATION") val top = bars?.top ?: insets.systemWindowInsetTop
             @Suppress("DEPRECATION") val bottom = bars?.bottom ?: insets.systemWindowInsetBottom
-            root.setPadding(0, top, 0, bottom)
+            @Suppress("DEPRECATION") val left = bars?.left ?: insets.systemWindowInsetLeft
+            @Suppress("DEPRECATION") val right = bars?.right ?: insets.systemWindowInsetRight
+            root.setPadding(left, top, right, bottom)
             insets
         }
         setContentView(root); root.requestApplyInsets()

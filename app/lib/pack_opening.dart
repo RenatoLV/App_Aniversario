@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'juice.dart';
 import 'paw_art.dart';
 import 'cat_character.dart';
 import 'pack_props.dart';
@@ -67,10 +68,13 @@ class PackOpeningStage extends StatelessWidget {
                 child: AnimatedBuilder(
                   animation: animation,
                   child: RepaintBoundary(
-                    child: _PackFace(
-                      volume: volume,
-                      colors: colors,
-                      celestial: celestial,
+                    child: WanderingGlint(
+                      on: !opening,
+                      child: _PackFace(
+                        volume: volume,
+                        colors: colors,
+                        celestial: celestial,
+                      ),
                     ),
                   ),
                   builder: (context, face) {

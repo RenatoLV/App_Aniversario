@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'cat_bedroom_model.dart';
 import 'house_decor.dart';
+import 'house_items.dart';
 export 'cat_bedroom_model.dart';
 export 'house_decor.dart';
 
@@ -793,17 +794,37 @@ class CatCare extends ChangeNotifier {
   /// Rooms both cats share. The bedroom stays in each cat's profile.
   final Map<HouseRoom, RoomDecor> _decor = {};
   RoomDecor decor(HouseRoom room) => _decor[room] ?? RoomDecor.defaults(room);
-  Future<void> decorate(HouseRoom room, RoomDecor next) async {
-    _decor[room] = RoomDecor.fromJson(next.toJson(), room);
+
+  /// Decorations won in Lucky Palace.
+  final Set<String> _ownedDecor = {};
+  bool ownsDecor(String id) => _ownedDecor.contains(id);
+  Future<void> unlockDecor(String id) async {
+    if (houseItemById(id)?.exclusive != true || !_ownedDecor.add(id)) return;
     await _changed();
   }
 
-  Future<void> decorateBedroom(CatKind cat, CatBedroom room) async {
+  /// Without [save] the scene follows a finger and nothing is written yet.
+  Future<void> decorate(
+    HouseRoom room,
+    RoomDecor next, {
+    bool save = true,
+  }) async {
+    _decor[room] = RoomDecor.fromJson(next.toJson(), room);
+    if (!save) return notifyListeners();
+    await _changed();
+  }
+
+  Future<void> decorateBedroom(
+    CatKind cat,
+    CatBedroom room, {
+    bool save = true,
+  }) async {
     if (room.lamp != bedroom(cat).lamp) _settle(cat);
     _profiles[cat]!.bedroom = CatBedroom.fromJson(
       room.toJson(),
       lady: cat == CatKind.lady,
     );
+    if (!save) return notifyListeners();
     await _changed();
   }
 
@@ -889,6 +910,7 @@ class CatCare extends ChangeNotifier {
           entry.key.name: entry.value.toJson(),
       },
     'ownedClothes': _ownedClothes.toList()..sort(),
+    if (_ownedDecor.isNotEmpty) 'ownedDecor': _ownedDecor.toList()..sort(),
     'foodInventory': {
       for (final food in CatFood.values) food.name: stock(food),
     },
@@ -912,6 +934,14 @@ class CatCare extends ChangeNotifier {
         owned.whereType<String>().where((id) => clothingById(id) != null),
       );
     }
+    final won = data is Map ? data['ownedDecor'] : null;
+    _ownedDecor
+      ..clear()
+      ..addAll([
+        if (won is List)
+          for (final id in won)
+            if (houseItemById(id)?.exclusive ?? false) id as String,
+      ]);
     _decor.clear();
     final house = data is Map ? data['house'] : null;
     if (house is Map) {

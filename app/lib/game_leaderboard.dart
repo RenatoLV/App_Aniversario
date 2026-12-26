@@ -35,7 +35,12 @@ List<int> leaderboardPlaces(List<Map<String, dynamic>> ranked) {
   return places;
 }
 
-String leaderboardUnit(String gameId) => switch (gameId) {
+/// The word next to a score: «1 victoria», «2 victorias».
+String leaderboardUnit(String gameId, [int score = 2]) => switch (gameId) {
+  'wordlady' || 'bomber-miau' when score == 1 => 'victoria',
+  'marus-zombies' when score == 1 => 'estrella',
+  'football' when score == 1 => 'gol seguido',
+  _ when score == 1 => 'punto',
   'wordlady' || 'bomber-miau' => 'victorias',
   'marus-zombies' => 'estrellas',
   'football' => 'goles seguidos',
@@ -191,7 +196,7 @@ class _GameLeaderboardDialogState extends State<GameLeaderboardDialog> {
                         builder: (_, score) => score.data == null
                             ? const SizedBox.shrink()
                             : Text(
-                                'Tu puesto: ${score.data!.place} · ${chileanNumber(score.data!.score)} ${leaderboardUnit(widget.gameId)}',
+                                'Tu puesto: ${score.data!.place} · ${chileanNumber(score.data!.score)} ${leaderboardUnit(widget.gameId, score.data!.score)}',
                                 textAlign: TextAlign.center,
                               ),
                       ),
@@ -199,15 +204,12 @@ class _GameLeaderboardDialogState extends State<GameLeaderboardDialog> {
                     for (final (index, row) in rows.indexed) ...[
                       if (index > 0) const Divider(height: 1),
                       ListTile(
-                        leading: Text(
-                          '${places[index]}',
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
+                        leading: LeaderboardPlace(places[index]),
                         title: Text(
                           '${_name(row)}${row['user_id'] == Backend.uid ? ' · tú' : ''}',
                         ),
                         subtitle: Text(
-                          '${chileanNumber((row['score'] as num).toInt())} ${leaderboardUnit(widget.gameId)}',
+                          '${chileanNumber((row['score'] as num).toInt())} ${leaderboardUnit(widget.gameId, (row['score'] as num).toInt())}',
                         ),
                         tileColor: row['user_id'] == Backend.uid
                             ? const Color(0xffe1eee7)
@@ -220,10 +222,59 @@ class _GameLeaderboardDialogState extends State<GameLeaderboardDialog> {
             ),
     ),
     actions: [
+      if (_scores != null)
+        TextButton.icon(
+          key: const ValueKey('leaderboard-refresh'),
+          onPressed: _retry,
+          icon: const Icon(Icons.refresh_rounded, size: 20),
+          label: const Text('Actualizar'),
+        ),
       TextButton(
         onPressed: () => Navigator.pop(context),
         child: const Text('Cerrar'),
       ),
     ],
   );
+}
+
+/// Gold, silver and bronze for the podium; a plain number for the rest.
+class LeaderboardPlace extends StatelessWidget {
+  const LeaderboardPlace(this.place, {super.key});
+  final int place;
+
+  @override
+  Widget build(BuildContext context) {
+    final medal = switch (place) {
+      1 => const Color(0xffffcf4a),
+      2 => const Color(0xffcfd6dd),
+      3 => const Color(0xffe0a06a),
+      _ => null,
+    };
+    return Semantics(
+      label: 'Puesto $place',
+      excludeSemantics: true,
+      child: Container(
+        width: 34,
+        height: 34,
+        alignment: Alignment.center,
+        decoration: medal == null
+            ? null
+            : BoxDecoration(
+                color: medal,
+                shape: BoxShape.circle,
+                border: Border.all(color: const Color(0x33000000), width: 2),
+              ),
+        child: FittedBox(
+          child: Text(
+            '$place',
+            style: const TextStyle(
+              fontWeight: FontWeight.w900,
+              fontSize: 16,
+              color: Color(0xff33291b),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -13,6 +13,9 @@ class BlocDrawingDialog extends StatefulWidget {
 class _BlocDrawingDialogState extends State<BlocDrawingDialog> {
   final key = GlobalKey();
   final strokes = <BlocStroke>[], redo = <BlocStroke>[];
+
+  /// The one under the finger: another may undo meanwhile.
+  BlocStroke? _line;
   ui.Image? initial;
   Color color = const Color(0xff36534b);
   double width = 5;
@@ -157,23 +160,21 @@ class _BlocDrawingDialogState extends State<BlocDrawingDialog> {
                                 if (_pen != null || saving) return;
                                 _pen = d.pointer;
                                 redo.clear();
-                                strokes.add(
-                                  BlocStroke(
-                                    color,
-                                    width,
-                                    [point(d.localPosition)],
-                                    erase: tool == 'Goma',
-                                    marker: tool == 'Marcador',
-                                  ),
+                                final line = BlocStroke(
+                                  color,
+                                  width,
+                                  [point(d.localPosition)],
+                                  erase: tool == 'Goma',
+                                  marker: tool == 'Marcador',
                                 );
+                                strokes.add(_line = line);
                               }),
                               onPointerMove: (d) {
                                 // A second finger or the palm draws nothing.
                                 if (d.pointer != _pen) return;
                                 setState(
-                                  () => strokes.last.points.add(
-                                    point(d.localPosition),
-                                  ),
+                                  () =>
+                                      _line?.points.add(point(d.localPosition)),
                                 );
                               },
                               onPointerUp: (d) {

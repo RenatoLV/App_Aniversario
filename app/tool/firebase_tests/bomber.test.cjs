@@ -121,6 +121,11 @@ async function main(){
   assert.equal((await rt(a,'bomberRooms/'+again.room)).state.board.mapId,room.state.board.mapId);
   assert.equal(await rt(c,'bomberInvites/'+c.id+'/'+again.room),null);
   await api(a,'leave',{room:again.room});await api(c,'leave',{room:again.room});
+  // Cancelling an offer takes it back: the rival opens a new one instead of waiting in an empty room.
+  const lonely=await api(a,'rematch',{room:roof.room,cat:'maru'});await api(a,'leave',{room:lonely.room});
+  assert.equal(await rt(c,'bomberRooms/'+roof.room+'/rematch'),null);
+  const refused=await api(a,'rematch',{room:roof.room,cat:'maru'});await api(c,'decline',{room:refused.room});
+  assert.equal(await rt(c,'bomberRooms/'+roof.room+'/rematch'),null);
   // The daily cleaning removes old matches and their leftovers, nothing else.
   const fresh=await api(a,'find',{mapId:0}),stale='stale-room-000000',ago=Date.now()-7200000;
   await rt('admin','bomberRooms/'+stale,'PUT',{state:{status:'finished',createdAt:ago}});

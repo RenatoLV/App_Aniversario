@@ -13,6 +13,9 @@ Todo está en `lib/wordle.dart`.
 - **Giro:** al enviar, las letras giran de izquierda a derecha y el teclado se colorea después, para no adelantar la pista. El panel final espera ese giro solo si la fila se acaba de jugar.
 - **Cuaderno chileno de Lady:** en Estadísticas. Junta los chilenismos que salieron como respuesta o que escribió el jugador, con su significado.
 
+- **Racha:** `wordle-streak` aparece desde dos victorias seguidas.
+- **Logros del cuaderno:** 15, 40 y todos los chilenismos.
+
 ## Guardado
 
 `wordle.v1` guarda la ronda, `wins`, `stats` (racha e intentos desde la 1.17), `dailyDone`, `parked` y `notebook`. Una versión anterior ignora las claves nuevas y las descarta al guardar; las victorias se mantienen.

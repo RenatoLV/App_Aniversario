@@ -43,6 +43,7 @@ class TenPackSummary extends StatelessWidget {
     super.key,
     required this.results,
     required this.copies,
+    this.fresh,
     required this.colorOf,
     required this.nextPrice,
     required this.canRepeat,
@@ -52,6 +53,10 @@ class TenPackSummary extends StatelessWidget {
   });
   final List<PackResult> results;
   final List<int> copies;
+
+  /// Which ones are the first of their rarity and foil.
+  final List<bool>? fresh;
+  bool _isNew(int i) => fresh?[i] ?? copies[i] == 1;
   final Color Function(CardRarity) colorOf;
   final int nextPrice;
   final bool canRepeat;
@@ -60,7 +65,11 @@ class TenPackSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fresh = copies.where((n) => n == 1).length;
+    final news = [
+      for (var i = 0; i < results.length; i++)
+        if (_isNew(i)) i,
+    ].length;
+    final repeated = results.length - news;
     final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
     return SafeArea(
       child: SizedBox(
@@ -74,7 +83,7 @@ class TenPackSummary extends StatelessWidget {
               style: AppTheme.heading(24),
             ),
             Text(
-              '$fresh nuevas · ${results.length - fresh} repetidas',
+              '$news ${news == 1 ? 'nueva' : 'nuevas'} · $repeated ${repeated == 1 ? 'repetida' : 'repetidas'}',
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 12),
@@ -138,7 +147,7 @@ class TenPackSummary extends StatelessWidget {
   }
 
   Widget _card(int i, double width) {
-    final result = results[i], fresh = copies[i] == 1;
+    final result = results[i], fresh = _isNew(i);
     final color = colorOf(result.rarity);
     return Material(
       color: AppColors.surface,

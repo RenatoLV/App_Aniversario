@@ -4,23 +4,24 @@ import 'cat_character.dart';
 import 'cat_room.dart';
 import 'christmas_decor.dart';
 import 'house_decor_art.dart';
+import 'house_items.dart';
+import 'house_items_layer.dart';
 import 'store.dart';
 import 'house_day_cycle.dart';
 import 'patio_weather.dart';
 import 'paw_background.dart';
 
-Color bedroomColor(String palette) => switch (palette) {
-  'rose' => const Color(0xffd791a5),
-  'lavender' => const Color(0xffa296cd),
-  'sunset' => const Color(0xffdda967),
-  _ => const Color(0xff83ad98),
-};
+Color bedroomColor(String palette) =>
+    decorAccent(palette) ?? const Color(0xff83ad98);
 
 class CatBedroomScene extends StatelessWidget {
   final GameStore store;
   final CatKind cat;
   final DateTime Function()? clock;
   final Widget? overlay;
+
+  /// Lets the objects be dragged, like in the living room.
+  final Widget Function(Map<DecorSlot, Rect> fixed)? itemsEditor;
   final PatioWeather? weather;
   const CatBedroomScene({
     super.key,
@@ -28,6 +29,7 @@ class CatBedroomScene extends StatelessWidget {
     required this.cat,
     this.clock,
     this.overlay,
+    this.itemsEditor,
     this.weather,
   });
 
@@ -43,6 +45,17 @@ class CatBedroomScene extends StatelessWidget {
           final width = bounds.maxWidth;
           final height = (width * .85).clamp(310.0, 430.0);
           final catSize = math.min(224.0, width * .56);
+          final scene = Size(width, height);
+          final cornerAt = shifted(
+            Rect.fromLTWH(8, height * .56, width * .2, height * .34),
+            room.moved[DecorSlot.corner],
+            scene,
+          );
+          final pictureAt = shifted(
+            Rect.fromLTWH(width * .09, height * .23, width * .21, height * .30),
+            room.moved[DecorSlot.wall],
+            scene,
+          );
           return ClipRRect(
             borderRadius: BorderRadius.circular(28),
             child: SizedBox(
@@ -83,9 +96,8 @@ class CatBedroomScene extends StatelessWidget {
                       ),
                     ),
                   ),
-                  Positioned(
-                    left: 8,
-                    bottom: height * .10,
+                  Positioned.fromRect(
+                    rect: cornerAt,
                     child: HouseCorner(
                       kind: room.decoration,
                       accent: bedroomColor(room.palette),
@@ -107,15 +119,19 @@ class CatBedroomScene extends StatelessWidget {
                       ),
                     ),
                   ),
-                  Positioned(
-                    left: width * .09,
-                    top: height * .23,
-                    width: width * .21,
-                    height: height * .30,
+                  Positioned.fromRect(
+                    rect: pictureAt,
                     child: HouseWallArt(
                       kind: poster == null ? 'paw' : 'card',
                       poster: poster,
                       ownsPoster: (store.cards[poster] ?? 0) > 0,
+                    ),
+                  ),
+                  Positioned.fill(
+                    child: HouseItemsView(
+                      room.items,
+                      accent: bedroomColor(room.palette),
+                      night: math.max(light.night, room.lamp ? 0 : .9),
                     ),
                   ),
                   Positioned(
@@ -168,7 +184,16 @@ class CatBedroomScene extends StatelessWidget {
                       label: Text(room.lamp ? 'Apagar luz' : 'Encender luz'),
                     ),
                   ),
-                  if (overlay != null) Positioned.fill(child: overlay!),
+                  if (itemsEditor != null)
+                    Positioned.fill(
+                      child: itemsEditor!({
+                        DecorSlot.wall: pictureAt,
+                        if (room.decoration != 'none')
+                          DecorSlot.corner: cornerAt,
+                      }),
+                    )
+                  else if (overlay != null)
+                    Positioned.fill(child: overlay!),
                 ],
               ),
             ),
@@ -203,11 +228,21 @@ class _BedroomPainter extends CustomPainter {
           colors: [wall, Color.lerp(wall, accent, .2)!],
         ).createShader(bounds),
     );
-    const PawPatternPainter(
-      spacing: 90,
-      opacity: .08,
-      pawScale: .8,
-    ).paint(c, const Size(400, 250));
+    if (room.paper == 'plain') {
+      const PawPatternPainter(
+        spacing: 90,
+        opacity: .08,
+        pawScale: .8,
+      ).paint(c, const Size(400, 250));
+    } else {
+      paintWallpaper(
+        c,
+        const Rect.fromLTWH(0, 0, 400, 250),
+        room.paper,
+        accent,
+        night: light.night,
+      );
+    }
     Paint ink(Color color, [double? width]) => Paint()
       ..color = color
       ..style = width == null ? PaintingStyle.fill : PaintingStyle.stroke
@@ -233,6 +268,13 @@ class _BedroomPainter extends CustomPainter {
         ink(const Color(0xff987962).withValues(alpha: .25), 1),
       );
     }
+    paintHouseFloor(
+      c,
+      const Rect.fromLTWH(0, 250, 400, 90),
+      room.floor,
+      accent,
+      night: light.night,
+    );
     box(const Rect.fromLTWH(270, 62, 98, 128), const Color(0xfff4e4cd), 14);
     box(
       const Rect.fromLTWH(278, 70, 82, 110),
@@ -242,7 +284,9 @@ class _BedroomPainter extends CustomPainter {
     for (final x in [263.0, 359.0]) {
       box(Rect.fromLTWH(x, 58, 13, 137), accent, 5);
     }
-    if (room.rug != 'none') {
+    if (room.rug != 'round' && room.rug != 'paw') {
+      paintRug(c, const Rect.fromLTWH(74, 269, 252, 59), room.rug, accent);
+    } else {
       c.drawOval(
         const Rect.fromLTWH(74, 269, 252, 59),
         ink(Color.lerp(accent, Colors.white, .4)!),
@@ -262,7 +306,9 @@ class _BedroomPainter extends CustomPainter {
       if (room.rug == 'paw') c.restore();
     }
     final bed = const Rect.fromLTWH(116, 244, 174, 65);
-    if (room.bed == 'basket') {
+    if (!const ['basket', 'cloud', 'star'].contains(room.bed)) {
+      paintSeat(c, bed.inflate(6), room.bed, accent);
+    } else if (room.bed == 'basket') {
       box(bed, const Color(0xffb68c63), 24);
       for (var y = 254.0; y < 305; y += 9) {
         c.drawLine(

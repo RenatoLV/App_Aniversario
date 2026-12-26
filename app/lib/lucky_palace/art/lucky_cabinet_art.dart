@@ -335,6 +335,9 @@ class LuckyCabinetPainter extends CustomPainter {
           : frame.bigWin
           ? '¡GRAN PREMIO!'
           : '¡PREMIO!',
+      extra: frame.amount > 0 && free > 0
+          ? '+ $free ${free == 1 ? 'giro' : 'giros'} gratis'
+          : null,
       grand: profit > 0 && frame.bigWin || free > 0,
     );
   }
@@ -427,7 +430,7 @@ class LuckyCabinetPainter extends CustomPainter {
         width: w,
         height: r.height * .55,
       ),
-      frame.referenceCost == null ? 'MODO' : 'COSTE',
+      frame.referenceCost == null ? 'MODO' : 'COSTO',
       frame.referenceCost == null
           ? 'TALLER'
           : frame.referenceCost == 0
@@ -489,22 +492,29 @@ class LuckyCabinetPainter extends CustomPainter {
         elbow * (2 * (1 - t) * t) +
         wrist * (t * t);
     if (maru) {
-      // A short tuxedo cuff joins the body; tabby bands belong to the fur.
-      LuckyDrawing.line(
-        c,
-        shoulder,
-        along(.17),
-        const Color(0xff383e40),
-        thickness,
-      );
-      final seam = along(.18);
-      LuckyDrawing.line(
-        c,
-        seam + Offset(0, -5 * unit),
-        seam + Offset(1 * unit, 5 * unit),
-        const Color(0xffb6b9a4),
-        unit,
-      );
+      // A short sleeve of whatever he is wearing; the bands belong to the fur.
+      final body = this.maru.body;
+      final cloth = body == null ? null : clothingById(body);
+      if (cloth != null) {
+        final tux = cloth.id == 'shirt_tux';
+        LuckyDrawing.line(
+          c,
+          shoulder,
+          along(.17),
+          tux ? const Color(0xff383e40) : cloth.color,
+          thickness,
+        );
+        final seam = along(.18);
+        LuckyDrawing.line(
+          c,
+          seam + Offset(0, -5 * unit),
+          seam + Offset(1 * unit, 5 * unit),
+          tux
+              ? const Color(0xffb6b9a4)
+              : Color.lerp(cloth.color, Colors.white, .45)!,
+          unit,
+        );
+      }
       for (final t in [.42, .62]) {
         final band = along(t);
         final tangent = (elbow - shoulder) * (1 - t) + (wrist - elbow) * t;

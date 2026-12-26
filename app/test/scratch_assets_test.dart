@@ -13,9 +13,9 @@ void main() {
     () async {
       final manifest =
           jsonDecode(
-                await rootBundle.loadString(
+                File(
                   '$scratchAssetRoot/asset_manifest.json',
-                ),
+                ).readAsStringSync(),
               )
               as Map;
       final anchors = manifest['anchors'] as Map;
@@ -65,9 +65,9 @@ void main() {
     () async {
       final manifest =
           jsonDecode(
-                await rootBundle.loadString(
+                File(
                   '$scratchAssetRoot/asset_manifest.json',
-                ),
+                ).readAsStringSync(),
               )
               as Map;
       for (final id in manifest['symbolIds'] as List) {
@@ -78,7 +78,10 @@ void main() {
           greaterThan(0),
         );
         // SVGs are source files, deliberately not loaded by Flutter rendering.
-        expect(File('$scratchAssetRoot/symbols/svg/$id.svg').existsSync(), true);
+        expect(
+          File('$scratchAssetRoot/symbols/svg/$id.svg').existsSync(),
+          true,
+        );
       }
     },
   );

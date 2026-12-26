@@ -58,6 +58,28 @@ class MzLevel {
       : number >= 5
       ? 2
       : 1;
+
+  /// Ghosts that every full moon of the cemetery wakes up.
+  int get moonSize => world != MzWorld.cemetery || number < 5
+      ? 0
+      : number >= 8
+      ? 2
+      : 1;
+
+  /// Column of the track in the West: it moves closer to the horde.
+  int get rail => const [1, 1, 2, 1, 2, 1, 3, 2, 3, 2][number - 1];
+
+  /// The giant that closes each of the first five worlds is a small boss.
+  bool get chief => finale && id != 49 && mode != MzMode.survival;
+  String get chiefName =>
+      'Gatantúar ${switch (world) {
+        MzWorld.patio => 'del Patio',
+        MzWorld.cemetery => 'Sepulturero',
+        MzWorld.egypt => 'Faraón',
+        MzWorld.pirates => 'Capitán',
+        _ => 'Forajido',
+      }}';
+  static const chiefHealth = 3900.0;
   List<MzEnemy> get enemies => [
     MzEnemy.common,
     if (id >= 2) MzEnemy.cone,
@@ -65,7 +87,7 @@ class MzLevel {
     if (id >= 8) MzEnemy.flag,
     ...switch (world) {
       MzWorld.patio => <MzEnemy>[],
-      MzWorld.cemetery => <MzEnemy>[],
+      MzWorld.cemetery => [if (number >= 5) MzEnemy.ghost],
       MzWorld.egypt => [
         MzEnemy.mummy,
         if (number >= 3) MzEnemy.pharaoh,

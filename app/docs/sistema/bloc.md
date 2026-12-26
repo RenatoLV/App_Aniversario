@@ -33,6 +33,10 @@
 
 `lib/bloc_stickers.dart` pega una carta de la Colección con su foil. Viaja como referencia dentro de `mediaKind`, sin subir una imagen. Una versión anterior de la app no sabe dibujarla. `KeepMemoryButton` guarda un salto de Ascenso o una celestial en el bloc.
 
+## Guardar un momento
+
+`GameStore.keepMoment(texto)` pega una nota desde el resultado de un juego, una carta o un premio. Pásalo como `onKeep` a `GameResultCard` y aparece `KeepMemoryButton`. Úsalo solo en resultados que valga la pena recordar: una victoria o un récord.
+
 ## Espacio y dibujo
 
 - Al guardar el mural se borran del dispositivo las imágenes que ninguna nota usa, conservando solo las referenciadas por copias de recuperación (`rincon.bloc.v1.recovery`) o cuentas archivadas (`firebase.account.*`). En Storage, las versiones antiguas permanecen: las reglas no permiten borrarlas desde la app.

@@ -69,6 +69,45 @@ Map<String, dynamic> makeBomberBoard(
   };
 }
 
+/// The plan of sudden death. It must give the same as `closing` in
+/// functions/bomber_engine.cjs: both tests hold the same samples.
+Map<String, int> bomberClosing(
+  int startsAt, {
+  int mapId = 0,
+  int columns = BomberConfig.columns,
+  int rows = BomberConfig.rows,
+}) {
+  final walls = objectMap(
+    makeBomberBoard(0, columns: columns, rows: rows, mapId: mapId)['walls'],
+  );
+  final pairs = <(String, String)>[];
+  for (var ring = 1; ring < math.min(columns, rows) ~/ 2 - 1; ring++) {
+    final right = columns - 1 - ring, bottom = rows - 1 - ring;
+    final path = [
+      for (var x = ring; x < right; x++) (x, ring),
+      for (var y = ring; y < bottom; y++) (right, y),
+      for (var x = right; x > ring; x--) (x, bottom),
+      for (var y = bottom; y > ring; y--) (ring, y),
+    ];
+    for (var i = 0; i < path.length ~/ 2; i++) {
+      final a = path[i], b = path[i + path.length ~/ 2];
+      if (walls.containsKey(cellKey(a.$1, a.$2))) continue;
+      pairs.add((cellKey(a.$1, a.$2), cellKey(b.$1, b.$2)));
+    }
+  }
+  final first =
+      startsAt +
+      BomberConfig.duration -
+      BomberConfig.suddenDeath +
+      BomberConfig.closeWarning;
+  int at(int i) =>
+      first +
+      i * BomberConfig.closeBatches ~/ pairs.length * BomberConfig.closeEvery;
+  return {
+    for (final (i, pair) in pairs.indexed) ...{pair.$1: at(i), pair.$2: at(i)},
+  };
+}
+
 /// Logical positions and collisions are independent from the cats' visual poses.
 class BomberSimulation extends ChangeNotifier {
   BomberSimulation.training({
@@ -78,6 +117,7 @@ class BomberSimulation extends ChangeNotifier {
     int rows = BomberConfig.rows,
     BomberCat cat = BomberCat.maru,
     Map<String, dynamic> outfit = const {},
+    Map<String, dynamic> rivalOutfit = const {},
     BomberLevel level = BomberLevel.normal,
     List<BomberAi>? bots,
   }) : localId = 'maru',
@@ -103,6 +143,7 @@ class BomberSimulation extends ChangeNotifier {
       'lady': {
         'cat': cat == BomberCat.lady ? 'maru' : 'lady',
         'name': 'Michi ${level.label}',
+        'outfit': rivalOutfit,
       },
     };
   }
@@ -143,6 +184,10 @@ class BomberSimulation extends ChangeNotifier {
     _boardRef = ref;
     _walls = objectMap(board['walls']).keys.toSet();
     _crates = objectMap(board['crates']).keys.toSet();
+    if (_shut.isNotEmpty) {
+      _shut = _shut.difference(_walls);
+      _allWalls = {..._walls, ..._shut};
+    }
     if (known) {
       for (final k in before.difference(_crates)) {
         brokenCrates[k] = now;
@@ -152,41 +197,46 @@ class BomberSimulation extends ChangeNotifier {
 
   /// Sudden death: when each square becomes a wall. Opposite squares fall
   /// together so neither corner is worse, and the middle stays open. Online the
-  /// server owns the arena and does not know this rule, so it stays empty.
-  late final Map<String, int> closing = online ? const {} : _closingPlan();
-
-  Map<String, int> _closingPlan() {
-    final pairs = <(String, String)>[];
-    for (var ring = 1; ring < math.min(columns, rows) ~/ 2 - 1; ring++) {
-      final right = columns - 1 - ring, bottom = rows - 1 - ring;
-      final path = [
-        for (var x = ring; x < right; x++) (x, ring),
-        for (var y = ring; y < bottom; y++) (right, y),
-        for (var x = right; x > ring; x--) (x, bottom),
-        for (var y = bottom; y > ring; y--) (ring, y),
-      ];
-      for (var i = 0; i < path.length ~/ 2; i++) {
-        final a = path[i], b = path[i + path.length ~/ 2];
-        if (walls.contains(cellKey(a.$1, a.$2))) continue;
-        pairs.add((cellKey(a.$1, a.$2), cellKey(b.$1, b.$2)));
-      }
+  /// server makes the same plan and marks the match; older ones stay empty.
+  Map<String, int> get closing {
+    if (online && state['suddenDeath'] != true) return const {};
+    final starts = valueNum(state['startsAt']).toInt(),
+        key = (starts, valueNum(board['mapId']).toInt(), columns, rows);
+    if (key != _planKey) {
+      _planKey = key;
+      _plan = bomberClosing(
+        starts,
+        mapId: key.$2,
+        columns: key.$3,
+        rows: key.$4,
+      );
     }
-    final first =
-        valueNum(state['startsAt']).toInt() +
-        BomberConfig.duration -
-        BomberConfig.suddenDeath +
-        BomberConfig.closeWarning;
-    const span = BomberConfig.suddenDeath - 4000;
-    return {
-      for (final (i, pair) in pairs.indexed) ...{
-        pair.$1: first + span * i ~/ pairs.length,
-        pair.$2: first + span * i ~/ pairs.length,
-      },
-    };
+    return _plan;
   }
 
+  Object? _planKey;
+  Map<String, int> _plan = const {};
+
   bool get sudden =>
-      !online && playing && remaining * 1000 <= BomberConfig.suddenDeath;
+      closing.isNotEmpty &&
+      playing &&
+      remaining * 1000 <= BomberConfig.suddenDeath;
+
+  /// Online: walls due by the clock that the server has not written yet.
+  Set<String> _shut = const {};
+  Set<String> _allWalls = const {};
+  void _closeLocally(int time) {
+    if (!sudden) return;
+    final due = {
+      for (final e in closing.entries)
+        if (e.value <= time && !walls.contains(e.key)) e.key,
+    };
+    if (due.isEmpty) return;
+    _shut = {..._shut, ...due};
+    _allWalls = {..._walls, ..._shut};
+    if (alive(localId)) _stepOff(localId, due);
+    onEffect?.call('wall');
+  }
 
   void _close(int time) {
     if (!sudden) return;
@@ -226,26 +276,36 @@ class BomberSimulation extends ChangeNotifier {
         _fall(uid);
         continue;
       }
-      // Beside a new wall: step off it, or the cat would be stuck.
-      const room = BomberConfig.radius + .001;
-      positions[uid] = Offset(
-        p.dx.clamp(
-          x + (due.contains(cellKey(x - 1, y)) ? room : 0),
-          x + 1 - (due.contains(cellKey(x + 1, y)) ? room : 0),
-        ),
-        p.dy.clamp(
-          y + (due.contains(cellKey(x, y - 1)) ? room : 0),
-          y + 1 - (due.contains(cellKey(x, y + 1)) ? room : 0),
-        ),
-      );
+      _stepOff(uid, due);
     }
     state['players'] = cats;
-    onEffect?.call('place');
+    onEffect?.call('wall');
+  }
+
+  /// Beside a new wall, even by a corner: step off it or the cat is stuck.
+  void _stepOff(String uid, Iterable<String> due) {
+    const room = BomberConfig.radius + .001;
+    var p = positions[uid]!;
+    final x = p.dx.floor(), y = p.dy.floor();
+    bool shut(int dx, int dy) => due.contains(cellKey(x + dx, y + dy));
+    p = Offset(
+      p.dx.clamp(x + (shut(-1, 0) ? room : 0), x + 1 - (shut(1, 0) ? room : 0)),
+      p.dy.clamp(y + (shut(0, -1) ? room : 0), y + 1 - (shut(0, 1) ? room : 0)),
+    );
+    for (final (dx, dy) in const [(-1, -1), (1, -1), (-1, 1), (1, 1)]) {
+      if (!shut(dx, dy)) continue;
+      // How far the body reaches into the corner tile, on each axis.
+      final inX = room - (dx < 0 ? p.dx - x : x + 1 - p.dx),
+          inY = room - (dy < 0 ? p.dy - y : y + 1 - p.dy);
+      if (inX <= 0 || inY <= 0) continue;
+      p = inX < inY ? p.translate(-dx * inX, 0) : p.translate(0, -dy * inY);
+    }
+    positions[uid] = p;
   }
 
   Set<String> get walls {
     _readBoard();
-    return _walls;
+    return _shut.isEmpty ? _walls : _allWalls;
   }
 
   Set<String> get crates {
@@ -262,10 +322,12 @@ class BomberSimulation extends ChangeNotifier {
   /// Personal pickups in the open spawn corridors, also for online arenas.
   Set<String> get coinCells {
     final walls = this.walls, crates = this.crates;
+    final starts = {(1, rows - 2), (columns - 2, 1)};
     return {
       for (var y = 1; y < rows - 1; y++)
         for (var x = 1; x < columns - 1; x++)
           if (((x <= 2 && y >= rows - 3) || (x >= columns - 3 && y <= 2)) &&
+              !starts.contains((x, y)) &&
               !walls.contains(cellKey(x, y)) &&
               !crates.contains(cellKey(x, y)) &&
               !collectedCoins.contains(cellKey(x, y)))
@@ -453,9 +515,24 @@ class BomberSimulation extends ChangeNotifier {
   bool overdue(int time) =>
       status == 'settling' ||
       playing && time - valueNum(state['startsAt']) > BomberConfig.duration ||
+      _lateWall(time) ||
       objectMap(
         state['bombs'],
       ).values.any((v) => valueNum(objectMap(v)['explodeAt']) + 150 < time);
+
+  /// A wall the server has not raised, or a cat under one it has not judged.
+  bool _lateWall(int time) {
+    if (!online || !sudden) return false;
+    bool under(String uid) {
+      final p = positions[uid];
+      return p != null &&
+          alive(uid) &&
+          walls.contains(cellKey(p.dx.floor(), p.dy.floor()));
+    }
+
+    return _shut.any((k) => (closing[k] ?? time) + 300 < time) ||
+        positions.keys.any(under);
+  }
 
   /// Draws the fire on schedule; damage and prizes still wait for the server.
   void _blastLocally(int time) {
@@ -758,7 +835,10 @@ class BomberSimulation extends ChangeNotifier {
             ? target
             : Offset.lerp(p, predicted, 1 - math.exp(-dt * 14))!;
       }
-      if (online) _blastLocally(time);
+      if (online) {
+        _closeLocally(time);
+        _blastLocally(time);
+      }
       for (final uid in positions.keys) {
         final moved = positions[uid]! - (before[uid] ?? positions[uid]!);
         // By speed, not by frame: at 120 Hz each step is half as long.

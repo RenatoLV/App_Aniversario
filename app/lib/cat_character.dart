@@ -43,6 +43,10 @@ class CatActor extends StatefulWidget {
   final bool crying;
   final double packProgress;
   final VoidCallback? onPet;
+
+  /// Too many quick caresses only annoy the cat. Set it when the tap is not a
+  /// caress, like soaping or feeding.
+  final bool petWhenAngry;
   final String? tapLabel;
   final CatOutfit? outfit;
   final double? cleanliness;
@@ -70,6 +74,7 @@ class CatActor extends StatefulWidget {
     this.crying = false,
     this.packProgress = 0,
     this.onPet,
+    this.petWhenAngry = false,
     this.tapLabel,
     this.outfit,
     this.cleanliness,
@@ -168,7 +173,7 @@ class _CatActorState extends State<CatActor> with TickerProviderStateMixin {
       _pet.forward(from: 0);
     }
     _scheduleNap();
-    widget.onPet?.call();
+    if (nextStreak < 6 || widget.petWhenAngry) widget.onPet?.call();
   }
 
   @override

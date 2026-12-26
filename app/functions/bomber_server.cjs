@@ -49,6 +49,10 @@ async function meet(slotRef,uid,mine,kitten,mapId) {
   catch (_) {await slotRef.transaction(slot=>slot||ticket());return mine.key;}
 }
 const WAIT=60000,TICKET=60000;
+/** Takes back an offer to play again, so nobody meets an empty room. */
+async function withdraw(id,data) {
+  if(validRoom(data?.rematchOf)) await room(data.rematchOf).child('rematch').transaction(slot=>slot?.room===id?null:slot);
+}
 /** A room worth returning to: nobody can join one after its waiting time. */
 const open=(s,now=Date.now())=>['waiting','ready'].includes(s?.status)?now-s.createdAt<WAIT
   :['playing','settling'].includes(s?.status)&&now-s.startsAt<E.config.match+E.config.grace;
@@ -105,7 +109,7 @@ exports.bomberMatch=onRequest({region:'us-central1',cors:true,maxInstances:4,mem
       if(!Number.isInteger(mapId)||mapId<0||mapId>3) throw Error('Arena inválida.');
       if(input.action==='invite'&&(typeof input.target!=='string'||input.target===uid||!/^[\w-]{1,128}$/.test(input.target)||(await getFirestore().doc(`user_directory/${input.target}`).get()).exists===false)) throw Error('Jugador no disponible.');
       const myRoom=room(rtdb.ref('bomberRooms').push().key),seed=crypto.randomInt(0,2147483647);
-      await myRoom.set({members:{[uid]:kitten},state:E.create(seed,uid,mapId),motion:{[uid]:motion(true,E.board(seed,E.config.columns,E.config.rows,mapId))},presence:{[uid]:{online:true,at:Date.now()}},...(target?{invitedUid:target}:{})});
+      await myRoom.set({members:{[uid]:kitten},state:E.create(seed,uid,mapId),motion:{[uid]:motion(true,E.board(seed,E.config.columns,E.config.rows,mapId))},presence:{[uid]:{online:true,at:Date.now()}},...(target?{invitedUid:target}:{}),...(input.action==='rematch'?{rematchOf:input.room}:{})});
       let chosen=myRoom.key;
       if(input.action==='find') chosen=await meet(rtdb.ref('bomberLobby/all'),uid,myRoom,kitten,mapId);
       if(input.action==='rematch') chosen=await meet(room(input.room).child('rematch'),uid,myRoom,kitten);
@@ -120,6 +124,7 @@ exports.bomberMatch=onRequest({region:'us-central1',cors:true,maxInstances:4,mem
         if(s?.status!=='waiting') return s;
         s.status='abandoned';s.declined=true;s.result={winner:'draw',at:Date.now()};return s;
       });
+      await withdraw(input.room,{rematchOf:(await wanted.child('rematchOf').get()).val()});
       return res.json({ok:true});}
     if(!validRoom(input.room)) throw Error('Sala inválida.');
     const ref=room(input.room),data=(await ref.get()).val();if(!data?.members?.[uid]) throw Error('No perteneces a esta partida.');
@@ -139,6 +144,7 @@ exports.bomberMatch=onRequest({region:'us-central1',cors:true,maxInstances:4,mem
       await ref.child('state').transaction(s=>{if(!s||['finished','abandoned'].includes(s.status)) return s;s.status='abandoned';s.result={winner:Object.keys(s.players).find(u=>u!==uid)||'draw',at:Date.now()};return s;});
       await rtdb.ref('bomberLobby/all').transaction(slot=>slot?.uid===uid&&slot.room===input.room?null:slot);
       if(data.invitedUid) await rtdb.ref(`bomberInvites/${data.invitedUid}/${input.room}`).remove();
+      await withdraw(input.room,data);
     } else throw Error('Acción inválida.');
     return res.json({ok:true,picked});
   } catch(error) {const answer=reply(error,e=>logger.error('bomberMatch',e));return res.status(answer.status).json(answer.body);}

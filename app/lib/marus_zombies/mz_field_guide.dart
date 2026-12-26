@@ -36,13 +36,13 @@ class MzFieldGuide extends StatelessWidget {
         level.world.rule,
         switch (level.world) {
           MzWorld.cemetery =>
-            'Las lápidas bloquean casillas y ovillos. La Catapulta puede disparar por encima. Bumerán ya está disponible al terminar Patio.',
+            'Las lápidas bloquean casillas y ovillos. La Catapulta puede disparar por encima. Bumerán ya está disponible al terminar Patio. Desde la quinta misión, con la luna llena brillan algunas lápidas: si no las rompes en cuatro segundos, sale un Michi Fantasma, que atraviesa a Maru Wuatón.',
           MzWorld.egypt =>
             'Cada cierto rato, una tormenta de arena avisa durante cuatro segundos y deja momias en la casilla 7: ten defensas listas en esa fila. El Faraón tiene protección. El Ladrón, desde la quinta misión de Egipto, roba hierba que aún no recogiste.',
           MzWorld.pirates =>
             'El Corsario puede aterrizar dentro del jardín; el Loro puede llevarse gatos. Resorte empuja al contacto, pero no mueve al jefe.',
           MzWorld.west =>
-            'Toca un carro en la columna de vías y después su nueva fila libre. Vigila al Minero que aparece detrás.',
+            'En la vía solo se planta sobre un carrito, y la vía cambia de columna según la misión. Toca un carrito y después su nueva fila libre. Vigila al Minero que aparece detrás.',
           MzWorld.future =>
             'Los nodos comparten el atún entre gatos del mismo símbolo. Láser atraviesa la protección. El jefe llega en la última misión.',
           MzWorld.patio =>

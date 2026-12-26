@@ -93,8 +93,9 @@ class AlienCatPainter extends CustomPainter {
           outline..color = dark.withValues(alpha: .45),
         );
       }
+      // Before the other paw, which came out with a faded edge.
+      outline.color = const Color(0xff33623e);
     }
-    outline.color = const Color(0xff33623e);
 
     // Small swept-back ears, a broad cranium and the long feline muzzle.
     final head = Path()

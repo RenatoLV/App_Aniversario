@@ -108,10 +108,11 @@ class BomberNetwork {
             .onValue
             .listen(
               (event) {
-                if (closed || !event.snapshot.exists) return;
+                if (closed) return;
                 if (branch == 'rematch') {
-                  final asked = objectMap(event.snapshot.value);
-                  rematch.value = asked['uid'] == sim.rival;
+                  _rematch(objectMap(event.snapshot.value));
+                } else if (!event.snapshot.exists) {
+                  return;
                 } else if (branch == 'presence') {
                   _presence(objectMap(event.snapshot.value));
                 } else {
@@ -127,6 +128,23 @@ class BomberNetwork {
       );
     }
     timer = Timer.periodic(const Duration(milliseconds: 40), (_) => pump());
+  }
+
+  Timer? _rematchEnd;
+
+  /// The offer lasts as long as its ticket, and goes if the rival cancels.
+  void _rematch(Map<String, dynamic> asked) {
+    _rematchEnd?.cancel();
+    final left =
+        valueNum(asked['until']).toInt() -
+        DateTime.now().millisecondsSinceEpoch -
+        sim.clockOffset;
+    rematch.value = asked['uid'] == sim.rival && left > 0;
+    if (rematch.value) {
+      _rematchEnd = Timer(Duration(milliseconds: left), () {
+        if (!closed) rematch.value = false;
+      });
+    }
   }
 
   void _presence(Map<String, dynamic> presence) {
@@ -277,7 +295,8 @@ class BomberNetwork {
           (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
         ).join();
     if (!sim.predictBomb(nonce)) return;
-    unawaited(sendMotion());
+    // The server checks the tile against the last step it knows.
+    unawaited(sendMotion(force: true));
     try {
       await request('bomb', room: id, extra: {'id': nonce, 'cell': cell});
     } catch (_) {
@@ -291,6 +310,7 @@ class BomberNetwork {
   Future<void> _close() async {
     closed = true;
     timer?.cancel();
+    _rematchEnd?.cancel();
     for (final s in subscriptions) {
       await s.cancel();
     }

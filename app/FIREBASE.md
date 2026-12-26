@@ -16,7 +16,7 @@ Storage: `gs://cumplemes.firebasestorage.app`.
 
 ## Uso
 
-1. En Inicio, pulsa **Continuar con Google**.
+1. En Inicio, toca **Continuar con Google**.
 2. El progreso de invitado se vincula a esa cuenta. Se conserva el guardado local cuando no hay conexión.
 3. En **Nuestro bloc**, abre **Compartir / unirme al bloc** y envía el código solo a la persona invitada. Conocer ese código aleatorio de 20 caracteres permite unirse. No existe listado público de espacios.
 4. Otra persona inicia sesión con su propio Google y pega el código para compartir el mural. Las cartas y monedas son personales; los rankings no dependen de esa invitación.

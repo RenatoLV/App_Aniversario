@@ -13,6 +13,7 @@ abstract final class LuckyRewardBurst {
     required Color accent,
     required int amount,
     required String heading,
+    String? extra,
     bool grand = false,
   }) {
     if (progress <= 0 || progress >= 1 || bounds.isEmpty) return;
@@ -138,19 +139,28 @@ abstract final class LuckyRewardBurst {
     LuckyDrawing.text(
       c,
       heading,
-      Offset(0, -font * .95),
+      Offset(0, -font * (extra == null ? .95 : 1.2)),
       font * .78,
       color: LuckyPalette.goldLight.withValues(alpha: fade),
     );
     LuckyDrawing.text(
       c,
       '+$amount',
-      Offset(0, font * .5),
+      Offset(0, font * (extra == null ? .5 : .12)),
       font * 1.7,
       color: LuckyPalette.cream.withValues(alpha: fade),
       outline: LuckyPalette.ink.withValues(alpha: fade),
       width: 2,
     );
+    if (extra != null) {
+      LuckyDrawing.text(
+        c,
+        extra,
+        Offset(0, font * 1.4),
+        font * .74,
+        color: LuckyPalette.mint.withValues(alpha: fade),
+      );
+    }
     c.restore();
   }
 

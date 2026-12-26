@@ -1,4 +1,6 @@
-# Dulces & bigotes
+# Candy Churu Cat
+
+> Los 20 niveles, sus objetivos y las estrellas están en [docs/sistema/candy-churu-cat.md](docs/sistema/candy-churu-cat.md).
 
 Cada oleada que explota dulces entrega 5 monedas, incluidas las cascadas y
 los especiales. Completar un nivel entrega 100. Llegar a los niveles 5 y 10
@@ -28,7 +30,7 @@ actores de Maru y Lady usados en el resto de la aplicación.
 
 ## Reglas y niveles
 
-26 movimientos por nivel. Objetivo: quitar toda la gelatina. Un intercambio
+Los movimientos y el objetivo dependen del nivel (`sweet_levels.dart`). Un intercambio
 inválido revierte; los especiales pueden combinarse sin formar una línea.
 Al ganar, los movimientos restantes crean rayados y los especiales explotan.
 Al perder se puede usar el +5 disponible o reiniciar.

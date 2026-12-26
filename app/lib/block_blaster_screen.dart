@@ -65,10 +65,10 @@ class _BlockScreenState extends State<BlockScreen>
   final _boardKey = GlobalKey();
   GameStore get store => widget.store;
 
-  void _playBlockSound(int lines) {
+  void _playBlockSound(int lines, {bool clean = false}) {
     GameAudio.instance.play(lines > 0 ? GameSfx.clear : GameSfx.place);
     if (lines > 0) GameAudio.instance.play(GameSfx.kitten);
-    if (lines > 1 || lines > 0 && store.game.combo > 2) {
+    if (clean || lines > 1 || lines > 0 && store.game.combo > 2) {
       GameAudio.instance.play(GameSfx.combo);
     }
   }
@@ -91,7 +91,7 @@ class _BlockScreenState extends State<BlockScreen>
     final g = store.game;
     final slot = g.selected;
     final shape = slot == null ? null : g.tray[slot];
-    final before = g.score, record = store.best;
+    final before = g.score, record = store.best, beaten = g.beaten;
     if (shape == null || !store.place(x, y)) {
       HapticFeedback.lightImpact();
       return;
@@ -116,12 +116,12 @@ class _BlockScreenState extends State<BlockScreen>
       cat: _clearCat,
       shout: stage > blockStageOf(before)
           ? blockStages[stage].name
-          : record > 0 && before < record && g.score > record
+          : record > 0 && !beaten && g.beaten
           ? '¡Nuevo récord!'
           : null,
     );
     _fx.add(move);
-    _playBlockSound(lines);
+    _playBlockSound(lines, clean: g.lastCleanBoard);
     if (lines > 1) {
       HapticFeedback.heavyImpact();
     } else if (lines == 1) {
@@ -155,6 +155,11 @@ class _BlockScreenState extends State<BlockScreen>
         best: store.best,
         record: store.game.beaten,
         coins: store.coins,
+        onKeep: store.game.beaten
+            ? () => store.keepMoment(
+                '🧩 ¡Nuevo récord en Block Blaster: ${store.game.score} puntos!',
+              )
+            : null,
         onAgain: () => Navigator.pop(dialogContext, 1),
         onHome: () => Navigator.pop(dialogContext, 2),
       ),
@@ -318,6 +323,12 @@ class _BlockScreenState extends State<BlockScreen>
                     store.prefs.setBool('ui.blocks.wide', _wideChoice!);
                   },
                 ),
+              IconButton(
+                key: const ValueKey('blocks-options'),
+                tooltip: 'Opciones',
+                onPressed: _options,
+                icon: const Icon(Icons.pause_circle_outline_rounded),
+              ),
               const AudioSettingsButton(color: Colors.white),
             ],
             backgroundColor: const Color(0xff38206c),
@@ -401,7 +412,16 @@ class _BlockScreenState extends State<BlockScreen>
                                 height: trayHeight,
                                 child: g.tray[t] == null
                                     ? null
-                                    : _trayPiece(g, t, boardStep, trayHeight),
+                                    : g.over || g.hasRoom(g.tray[t]!)
+                                    ? _trayPiece(g, t, boardStep, trayHeight)
+                                    : _NoRoom(
+                                        child: _trayPiece(
+                                          g,
+                                          t,
+                                          boardStep,
+                                          trayHeight,
+                                        ),
+                                      ),
                               ),
                             ),
                         ],
@@ -676,7 +696,7 @@ class _BlockScreenState extends State<BlockScreen>
             childWhenDragging: const SizedBox.expand(),
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () => store.selectPiece(t),
+              onTap: usable ? () => store.selectPiece(t) : null,
               child: TweenAnimationBuilder<double>(
                 key: ValueKey('$_deal-$t'),
                 tween: Tween(begin: still ? 1 : 0, end: 1),
@@ -692,6 +712,45 @@ class _BlockScreenState extends State<BlockScreen>
       ),
     );
   }
+}
+
+/// A piece that has nowhere to go right now.
+class _NoRoom extends StatelessWidget {
+  const _NoRoom({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    alignment: Alignment.center,
+    children: [
+      Opacity(opacity: .45, child: child),
+      Positioned(
+        left: 2,
+        right: 2,
+        bottom: 0,
+        child: IgnorePointer(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: const Color(0xff452261),
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: const Text(
+                'Sin espacio',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
 }
 
 class _PiecePainter extends CustomPainter {
@@ -726,7 +785,9 @@ class _GameOverDialog extends StatelessWidget {
     required this.coins,
     required this.onAgain,
     required this.onHome,
+    this.onKeep,
   });
+  final Future<void> Function()? onKeep;
 
   @override
   Widget build(BuildContext context) => Dialog(
@@ -734,11 +795,13 @@ class _GameOverDialog extends StatelessWidget {
     insetPadding: const EdgeInsets.all(18),
     child: GameResultCard(
       game: ResultTheme.blocks,
+      victory: record,
       title: '¡Otra pieza, michi!',
       detail: 'Block Blaster · No quedan espacios para estas piezas',
       stat: '$score puntos',
       caption:
           '${record ? '¡Nuevo récord!' : 'Récord: $best'}\n${coinsText(coins)} para tus premios.',
+      onKeep: onKeep,
       again: 'Otra partida',
       onAgain: onAgain,
       onHome: onHome,

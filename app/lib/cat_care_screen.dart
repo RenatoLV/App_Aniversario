@@ -20,6 +20,8 @@ import 'cat_room.dart';
 import 'christmas_decor.dart';
 import 'house_decor_art.dart';
 import 'house_decor_tray.dart';
+import 'house_items.dart';
+import 'house_items_layer.dart';
 import 'patio_screen.dart';
 import 'sleeping_cat_notice.dart';
 import 'patio_weather.dart';
@@ -53,6 +55,19 @@ class _CatCareScreenState extends State<CatCareScreen>
   late DecorSlot? _slot = widget.startDecorating ? DecorSlot.palette : null;
   final _tabsKey = GlobalKey();
   bool get _decorating => _slot != null;
+
+  /// The object being arranged. Each room and each cat starts with none.
+  final _pick = ValueNotifier<HousePick?>(null);
+  HouseArranger get _arranger => HouseArranger(care, _room, _cat);
+  Widget Function(Map<DecorSlot, Rect>)? get _itemsEditor =>
+      _slot != DecorSlot.items
+      ? null
+      : (fixed) => HouseItemsEditor(
+          key: ValueKey('arrange-${_room.name}-${_cat.name}'),
+          arranger: _arranger,
+          pick: _pick,
+          fixed: fixed,
+        );
   CatFood _food = CatFood.kibble;
   FeedingStyle _feedingStyle = FeedingStyle.bowl;
   bool _busy = false;
@@ -153,10 +168,13 @@ class _CatCareScreenState extends State<CatCareScreen>
     HouseRoom.wardrobe => '',
   };
 
-  void _toggleDecor() =>
-      setState(() => _slot = _decorating ? null : roomSlots[_room]!.first);
+  void _toggleDecor() {
+    _pick.value = null;
+    setState(() => _slot = _decorating ? null : roomSlots[_room]!.first);
+  }
 
   void _pickSlot(DecorSlot slot) {
+    _pick.value = null;
     setState(() => _slot = slot);
     // On short screens, bring the part being changed above the tray.
     final scene = _sceneKey.currentContext;
@@ -177,6 +195,7 @@ class _CatCareScreenState extends State<CatCareScreen>
 
   /// Keeps the chosen object when the next room also has it.
   void _fitSlot() {
+    _pick.value = null;
     if (_slot != null && !roomSlots[_room]!.contains(_slot)) {
       _slot = roomSlots[_room]!.first;
     }
@@ -275,7 +294,9 @@ class _CatCareScreenState extends State<CatCareScreen>
     final from = _cat,
         other = from == CatKind.maru ? CatKind.lady : CatKind.maru,
         outfit = care.outfit(from),
-        before = care.outfit(other);
+        before = care.outfit(other),
+        trial = _liveTryOutfits[other],
+        baseline = _wardrobeBaseline[other];
     await care.applyOutfit(other, outfit);
     if (!mounted) return;
     setState(() {
@@ -329,7 +350,8 @@ class _CatCareScreenState extends State<CatCareScreen>
     await care.applyOutfit(other, before);
     if (!mounted) return;
     setState(() {
-      _wardrobeBaseline[other] = care.outfit(other);
+      if (baseline != null) _wardrobeBaseline[other] = baseline;
+      if (trial != null) _liveTryOutfits[other] = trial;
       _message = 'Cada uno volvió a su ropa.';
     });
   }
@@ -560,6 +582,12 @@ class _CatCareScreenState extends State<CatCareScreen>
         _applyTool(seconds.clamp(0.0, .1) / 3.5);
       }
     });
+    if (_room == HouseRoom.wardrobe) {
+      for (final kind in CatKind.values) {
+        _wardrobeBaseline[kind] = care.outfit(kind);
+      }
+      _selectedWardrobeItem = _initialSelectedFor(_cat);
+    }
     // The shower keeps rinsing while held still, also when opening here.
     _syncBath();
     _needsRefresh = Timer.periodic(const Duration(minutes: 1), (_) {
@@ -573,6 +601,8 @@ class _CatCareScreenState extends State<CatCareScreen>
     _dress.dispose();
     _bathGlow.dispose();
     _needsRefresh.cancel();
+    _pick.dispose();
+    _lift?.cancel();
     super.dispose();
   }
 
@@ -622,6 +652,15 @@ class _CatCareScreenState extends State<CatCareScreen>
     if (mounted) {
       setState(() {
         _busy = false;
+        if (care.stock(meal) == 0) {
+          // Ready for the next plate without looking for another food.
+          for (final other in CatFood.values) {
+            if (care.stock(other) > 0) {
+              _food = other;
+              break;
+            }
+          }
+        }
         _message =
             '¡Barriguita contenta! Saciedad de $name: ${care.needs(target).food}/100.';
       });
@@ -690,6 +729,22 @@ class _CatCareScreenState extends State<CatCareScreen>
     moving ? _action.repeat() : _action.stop();
   }
 
+  Timer? _lift;
+
+  /// A tap or a drop: the tool touches the cat and lifts again, or the shower
+  /// would go on by itself.
+  void _dab(double amount, double size) {
+    _bathSize = size;
+    _hand = Offset(size * .5, size * .55);
+    _applyTool(amount);
+    _lift?.cancel();
+    _lift = Timer(const Duration(milliseconds: 500), () {
+      if (!mounted || _lastScrub != null) return;
+      setState(() => _hand = null);
+      _syncBath();
+    });
+  }
+
   void _applyTool(double amount) {
     if (_busy || _letSleep()) return;
     setState(() {
@@ -697,6 +752,7 @@ class _CatCareScreenState extends State<CatCareScreen>
         final mult = _tool == BathTool.sponge ? 1.55 : 1.0;
         if (_hand != null) _foam.soap(_hand! / _bathSize, amount * mult);
         _scrub = (_scrub + amount * mult).clamp(0.0, 1.0);
+        _rinse = _foam.progress;
         _message = _scrub >= .8
             ? '¡Qué espuma! Ahora usa la regadera o la toalla para terminar.'
             : _tool == BathTool.sponge
@@ -716,13 +772,26 @@ class _CatCareScreenState extends State<CatCareScreen>
         _rinse = _foam.progress;
         _message = 'Enjuaga a $name hasta quitar toda la espuma y el lodo';
       } else {
-        _message = 'Primero frota con el jabón o la esponja para hacer espuma';
+        // Still holding the shower: the hint about the soap has to last.
+        _message = _scrub > 0 && _scrub < .8
+            ? 'Quedan manchitas: ponle más jabón a $name y enjuaga.'
+            : 'Primero frota con el jabón o la esponja para hacer espuma';
       }
     });
     _syncBath();
     if (_foam.finished &&
         (_tool == BathTool.shower || _tool == BathTool.towel)) {
-      _finishBath();
+      if (_scrub >= .8) {
+        _finishBath();
+      } else {
+        // The foam is gone, but a bit of soap is not a whole bath.
+        setState(() {
+          _foam.clear();
+          _rinse = 0;
+          _message = 'Quedan manchitas: ponle más jabón a $name y enjuaga.';
+        });
+        _syncBath();
+      }
     }
   }
 
@@ -844,11 +913,13 @@ class _CatCareScreenState extends State<CatCareScreen>
     room: _room,
     cat: _cat,
     slot: _slot!,
+    pick: _pick,
     onSlot: _pickSlot,
     onDone: _toggleDecor,
   );
 
-  Widget? _spots(Map<DecorSlot, Alignment> spots) => _decorating
+  Widget? _spots(Map<DecorSlot, Alignment> spots) =>
+      _decorating && _slot != DecorSlot.items
       ? DecorHotspots(spots: spots, selected: _slot, onTap: _pickSlot)
       : null;
 
@@ -865,6 +936,7 @@ class _CatCareScreenState extends State<CatCareScreen>
         widget.store.prefs.setInt('home.windowScene', i),
     decorSlot: _slot,
     onDecorSlot: _decorating ? _pickSlot : null,
+    itemsEditor: _itemsEditor,
     onOpenPatio: () => Navigator.of(context).push(
       MaterialPageRoute<void>(
         settings: const RouteSettings(name: '/patio'),
@@ -884,6 +956,7 @@ class _CatCareScreenState extends State<CatCareScreen>
         : (cat) => setState(() {
             _dress.reset();
             _cat = cat;
+            _pick.value = null;
             _liveTryOutfits.clear();
             _liveTryItem = null;
             _scrub = 0;
@@ -927,6 +1000,7 @@ class _CatCareScreenState extends State<CatCareScreen>
         onTap: _busy
             ? null
             : () {
+                if (_letSleep()) return;
                 care.pet(_cat);
                 GameAudio.instance.play(GameSfx.kitten);
                 setState(() => _message = 'A $name le encantó el cariño');
@@ -968,6 +1042,7 @@ class _CatCareScreenState extends State<CatCareScreen>
               embedInOuterScroll: embedInOuterScroll,
               onBackToHouse: _exitWardrobe,
               onDecorate: _toggleDecor,
+              itemsEditor: _itemsEditor,
               overlay: _spots(const {
                 DecorSlot.palette: Alignment(.86, -.9),
                 DecorSlot.corner: Alignment(-.92, .8),
@@ -1156,6 +1231,7 @@ class _CatCareScreenState extends State<CatCareScreen>
                                                   cat: _cat,
                                                   clock: widget.clock,
                                                   weather: widget.weather,
+                                                  itemsEditor: _itemsEditor,
                                                   overlay: _spots(const {
                                                     DecorSlot.wall: Alignment(
                                                       -.7,
@@ -1183,10 +1259,12 @@ class _CatCareScreenState extends State<CatCareScreen>
                                         ),
                                         const SizedBox(height: 10),
                                         if (_decorating)
-                                          const Text(
-                                            'Toca un objeto de la escena o elige abajo. Se guarda solo.',
+                                          Text(
+                                            _slot == DecorSlot.items
+                                                ? 'Agrega objetos abajo y arrástralos en la escena. Se guarda solo.'
+                                                : 'Toca un objeto de la escena o elige abajo. Se guarda solo.',
                                             textAlign: TextAlign.center,
-                                            style: TextStyle(
+                                            style: const TextStyle(
                                               color: Color(0xff4c6457),
                                             ),
                                           )
@@ -1288,6 +1366,22 @@ class _CatCareScreenState extends State<CatCareScreen>
         final decor = care.decor(_room);
         final size = math.min(240.0, constraints.maxWidth * .63);
         final spaceHeight = math.max(310.0, size + 94);
+        final scene = Size(constraints.maxWidth, spaceHeight);
+        final cornerAt = shifted(
+          Rect.fromLTWH(6, spaceHeight - 128, 72, 98),
+          decor.moved[DecorSlot.corner],
+          scene,
+        );
+        final pictureAt = shifted(
+          Rect.fromLTWH(
+            scene.width * .77,
+            spaceHeight * .16,
+            scene.width * .17,
+            spaceHeight * .2,
+          ),
+          decor.moved[DecorSlot.wall],
+          scene,
+        );
         return Container(
           key: _stageKey,
           height: spaceHeight,
@@ -1390,9 +1484,8 @@ class _CatCareScreenState extends State<CatCareScreen>
                     ),
                   ),
                 ),
-                Positioned(
-                  left: 6,
-                  bottom: 30,
+                Positioned.fromRect(
+                  rect: cornerAt,
                   child: HouseCorner(
                     kind: decor.corner,
                     accent: decorAccent(decor.palette),
@@ -1402,16 +1495,20 @@ class _CatCareScreenState extends State<CatCareScreen>
                     treeKey: const ValueKey('care-christmas-tree'),
                   ),
                 ),
-                Positioned(
-                  left: constraints.maxWidth * .77,
-                  top: spaceHeight * .16,
-                  width: constraints.maxWidth * .17,
-                  height: spaceHeight * .2,
+                Positioned.fromRect(
+                  rect: pictureAt,
                   child: HouseWallArt(
                     kind: decor.wall,
                     poster: decor.poster,
                     ownsPoster: (widget.store.cards[decor.poster] ?? 0) > 0,
                     accent: decorAccent(decor.palette),
+                  ),
+                ),
+                Positioned.fill(
+                  child: HouseItemsView(
+                    decor.items,
+                    accent: decorAccent(decor.palette),
+                    night: light.night,
                   ),
                 ),
                 Positioned(
@@ -1465,9 +1562,7 @@ class _CatCareScreenState extends State<CatCareScreen>
                         !_busy && _room == HouseRoom.bath,
                     onAcceptWithDetails: (details) {
                       _selectTool(details.data);
-                      _bathSize = size;
-                      _hand = Offset(size * .5, size * .55);
-                      _applyTool(.18);
+                      _dab(.18, size);
                     },
                     builder: (context, tools, rejectedTools) => DragTarget<CatFood>(
                       onWillAcceptWithDetails: (_) =>
@@ -1578,12 +1673,11 @@ class _CatCareScreenState extends State<CatCareScreen>
                                     (_feedingStyle != FeedingStyle.bowl ||
                                         (_food != CatFood.churu &&
                                             _food != CatFood.broth)),
+                                petWhenAngry: _room == HouseRoom.bath,
                                 onPet: () {
                                   if (!_busy) {
                                     if (_room == HouseRoom.bath) {
-                                      _bathSize = size;
-                                      _hand = Offset(size * .5, size * .55);
-                                      _applyTool(.2);
+                                      _dab(.2, size);
                                     } else {
                                       care.pet(_cat);
                                     }
@@ -1599,6 +1693,14 @@ class _CatCareScreenState extends State<CatCareScreen>
                                   painter: DressingSparklesPainter(
                                     _dress.value,
                                   ),
+                                ),
+                              ),
+                            if (_room == HouseRoom.bath &&
+                                _bathGlow.isAnimating)
+                              IgnorePointer(
+                                child: CustomPaint(
+                                  size: Size.square(size),
+                                  painter: BathBubblesPainter(_bathGlow.value),
                                 ),
                               ),
                             if (_room == HouseRoom.bath)
@@ -1621,15 +1723,13 @@ class _CatCareScreenState extends State<CatCareScreen>
                               ),
                             if (_busy && _room == HouseRoom.food)
                               IgnorePointer(
-                                child: Transform.translate(
-                                  offset: _mealMovement(_action.value),
-                                  child: CustomPaint(
-                                    size: Size.square(size),
-                                    painter: FeedingScenePainter(
-                                      food: _food,
-                                      phase: _action.value,
-                                      style: _feedingStyle,
-                                    ),
+                                // The plate stays put while the cat hops.
+                                child: CustomPaint(
+                                  size: Size.square(size),
+                                  painter: FeedingScenePainter(
+                                    food: _food,
+                                    phase: _action.value,
+                                    style: _feedingStyle,
                                   ),
                                 ),
                               ),
@@ -1723,7 +1823,14 @@ class _CatCareScreenState extends State<CatCareScreen>
                           : FoodIcon(food: _food, size: 34),
                     ),
                   ),
-                if (_decorating)
+                if (_itemsEditor case final editor?)
+                  Positioned.fill(
+                    child: editor({
+                      if (decor.wall != 'none') DecorSlot.wall: pictureAt,
+                      if (decor.corner != 'none') DecorSlot.corner: cornerAt,
+                    }),
+                  )
+                else if (_decorating)
                   Positioned.fill(
                     child: _spots(const {
                       DecorSlot.palette: Alignment(0, -.86),
@@ -1913,54 +2020,65 @@ class _CatCareScreenState extends State<CatCareScreen>
         selected: selected,
         label: '${food.label}, quedan ${care.stock(food)}',
         excludeSemantics: true,
-        child: InkWell(
-          key: ValueKey('shelf-${food.name}'),
-          borderRadius: BorderRadius.circular(18),
-          onTap: _busy
-              ? null
-              : () => setState(() {
-                  _food = food;
-                  _message = '${food.label}: ${food.reaction}';
-                }),
-          child: AnimatedContainer(
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 180),
-            constraints: const BoxConstraints(minWidth: 78),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-            decoration: BoxDecoration(
-              color: selected ? const Color(0xffe3f1e9) : Colors.white,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: selected ? AppColors.green : const Color(0xffe2dccd),
-                width: selected ? 2.4 : 1,
+        child: Draggable<CatFood>(
+          data: food,
+          // Sideways it still scrolls the shelf.
+          affinity: Axis.vertical,
+          maxSimultaneousDrags: _busy ? 0 : 1,
+          onDragStarted: _showStage,
+          feedback: Material(
+            color: Colors.transparent,
+            child: FoodIcon(food: food, size: 58),
+          ),
+          child: InkWell(
+            key: ValueKey('shelf-${food.name}'),
+            borderRadius: BorderRadius.circular(18),
+            onTap: _busy
+                ? null
+                : () => setState(() {
+                    _food = food;
+                    _message = '${food.label}: ${food.reaction}';
+                  }),
+            child: AnimatedContainer(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 180),
+              constraints: const BoxConstraints(minWidth: 78),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: selected ? const Color(0xffe3f1e9) : Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: selected ? AppColors.green : const Color(0xffe2dccd),
+                  width: selected ? 2.4 : 1,
+                ),
               ),
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Badge(
-                  label: Text(
-                    '${care.stock(food)}',
-                    textScaler: TextScaler.noScaling,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Badge(
+                    label: Text(
+                      '${care.stock(food)}',
+                      textScaler: TextScaler.noScaling,
+                    ),
+                    backgroundColor: AppColors.green,
+                    child: AnimatedScale(
+                      scale: selected ? 1.12 : 1,
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 180),
+                      child: FoodIcon(food: food, size: 42),
+                    ),
                   ),
-                  backgroundColor: AppColors.green,
-                  child: AnimatedScale(
-                    scale: selected ? 1.12 : 1,
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : const Duration(milliseconds: 180),
-                    child: FoodIcon(food: food, size: 42),
+                  Text(
+                    food.label,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
-                Text(
-                  food.label,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

@@ -1,6 +1,6 @@
 'use strict';
 const config = {columns:11,rows:13,speed:2.6,fuse:2800,fire:650,match:180000,grace:10000,resultGrace:650,tieWindow:250,heartbeat:1500,
-  maxRange:5,maxBombs:3,maxSpeed:1.5,drop:30};
+  maxRange:5,maxBombs:3,maxSpeed:1.5,drop:30,suddenDeath:45000,closeWarning:1500,closeEvery:2500,closeBatches:16,closeGrace:500};
 const key=(x,y)=>`${x}_${y}`;
 function hash(seed,x,y) { return ((seed ^ Math.imul(x+17,73856093) ^ Math.imul(y+31,19349663)) >>> 0); }
 function board(seed, columns=config.columns, rows=config.rows, mapId=0) {
@@ -17,7 +17,48 @@ function board(seed, columns=config.columns, rows=config.rows, mapId=0) {
   return {columns,rows,seed,mapId,walls,crates};
 }
 function player() { return {alive:true,range:2,maxBombs:1,speed:1,paw:false,shieldUntil:0,immuneUntil:0,boxUntil:0,stunUntil:0}; }
-function create(seed,uid,mapId=0) { return {status:'waiting',createdAt:Date.now(),board:board(seed,config.columns,config.rows,mapId),players:{[uid]:player()},bombs:{},powers:{},events:{}}; }
+function create(seed,uid,mapId=0) { return {status:'waiting',suddenDeath:true,createdAt:Date.now(),board:board(seed,config.columns,config.rows,mapId),players:{[uid]:player()},bombs:{},powers:{},events:{}}; }
+const plans={};
+/** Sudden death: [square, ms after the start], in mirrored pairs. It must give
+ * the same as `bomberClosing` in bomber_simulation.dart. Phones that do not
+ * know it still see the walls, which are part of the arena. */
+function closing(columns=config.columns,rows=config.rows,mapId=0) {
+  const id=`${columns}_${rows}_${mapId}`;if(plans[id]) return plans[id];
+  const {walls}=board(0,columns,rows,mapId),pairs=[];
+  for(let ring=1;ring<Math.floor(Math.min(columns,rows)/2)-1;ring++) {
+    const right=columns-1-ring,bottom=rows-1-ring,path=[];
+    for(let x=ring;x<right;x++) path.push([x,ring]);
+    for(let y=ring;y<bottom;y++) path.push([right,y]);
+    for(let x=right;x>ring;x--) path.push([x,bottom]);
+    for(let y=bottom;y>ring;y--) path.push([ring,y]);
+    const half=Math.floor(path.length/2);
+    for(let i=0;i<half;i++) if(!walls[key(...path[i])]) pairs.push([key(...path[i]),key(...path[i+half])]);
+  }
+  const first=config.match-config.suddenDeath+config.closeWarning;
+  return plans[id]=pairs.flatMap((pair,i)=>pair.map(k=>[k,first+Math.floor(i*config.closeBatches/pairs.length)*config.closeEvery]));
+}
+/** Raises the walls due at [time], with what was on those squares. */
+function shut(s,time) {
+  if(!s.suddenDeath||time-s.startsAt<config.match-config.suddenDeath) return;
+  for(const [k,after] of closing(s.board.columns,s.board.rows,s.board.mapId||0)) {
+    if(s.startsAt+after>time||s.board.walls[k]) continue;
+    s.board.walls[k]=true;delete s.board.crates[k];delete s.powers[k];
+    for(const [id,b] of Object.entries(s.bombs)) if(key(b.x,b.y)===k) delete s.bombs[id];
+  }
+}
+/** A report from before the wall may be of a cat that was leaving: it has a
+ * moment to say so. The rules refuse any step into a wall. */
+function crush(s,motions,now) {
+  if(!s.suddenDeath) return;
+  for(const [k,after] of closing(s.board.columns,s.board.rows,s.board.mapId||0)) {
+    const at=s.startsAt+after;if(at>now) continue;
+    for(const [uid,p] of Object.entries(s.players)) {
+      const m=motions[uid];if(!p.alive||!m) continue;
+      const p2=motionOf(m);
+      if(key(Math.floor(p2.x),Math.floor(p2.y))===k&&(m.at>=at||now-at>=config.closeGrace)) p.alive=false;
+    }
+  }
+}
 function blast(s,x,y,range) {
   const cells=[key(x,y)];
   for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]) for(let n=1;n<=range;n++) {
@@ -69,7 +110,7 @@ function advance(s,motions={},now=Date.now()) {
   const processed=new Set(),lit=[];
   while(due.length) {
     due.sort((a,b)=>a.at-b.at);
-    const {id,at}=due.shift(); if(processed.has(id) || !s.bombs[id]) continue;
+    const {id,at}=due.shift();shut(s,at); if(processed.has(id) || !s.bombs[id]) continue;
     processed.add(id); const b=s.bombs[id],cells=blast(s,b.x,b.y,b.range);
     for(const k of cells) {
       if(s.board.crates[k]) { delete s.board.crates[k]; const [x,y]=k.split('_').map(Number);
@@ -80,6 +121,7 @@ function advance(s,motions={},now=Date.now()) {
     delete s.bombs[id];
     s.events[id]={cells,at,until:at+config.fire,owner:b.owner};lit.push(s.events[id]);
   }
+  shut(s,now);
   // A late server can find the flame already over: a report made inside it counts.
   for(const e of lit) for(const [uid,m] of Object.entries(motions))
     if(m.at>=e.at && m.at<e.until) hit(s,{[uid]:m},new Set(e.cells),m.at);
@@ -87,7 +129,7 @@ function advance(s,motions={},now=Date.now()) {
   // Old motion can describe a tile the cat has already left during a network stall.
   // A cat standing still only reports once per second, and it is still there.
   const fresh=Object.fromEntries(Object.entries(motions).filter(([,m])=>!Number.isFinite(m.at)||now-m.at<=(still(m)?config.heartbeat:250)));
-  hit(s,fresh,flames,now); finish(s,now);
+  hit(s,fresh,flames,now); crush(s,motions,now); finish(s,now);
   for(const [id,e] of Object.entries(s.events)) if(e.until<now-30000) delete s.events[id];
   return s;
 }
@@ -134,4 +176,4 @@ function contact(s,uid,motion,now=Date.now(),finalize=true,before=null) {
     if(before.at<e.until && at>=e.until && e.at>=s.startsAt) hit(s,{[uid]:motion},new Set(e.cells),Math.max(e.at,before.at));
   if(finalize) finish(s,now,at);return s;
 }
-module.exports={config,key,hash,board,player,create,blast,advance,place,pickup,drop,contact};
+module.exports={config,key,hash,board,player,create,blast,advance,place,pickup,drop,contact,closing};

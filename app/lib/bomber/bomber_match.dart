@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
+import '../juice.dart';
+import '../bloc_stickers.dart';
 import '../cat_care.dart';
 import '../game_audio.dart';
 import '../game_pause_sheet.dart';
@@ -88,6 +90,8 @@ class _BomberGameScreenState extends State<BomberGameScreen>
         'explosion' => GameSfx.bomberBlast,
         'power' => GameSfx.bomberPower,
         'hit' => GameSfx.bomberHit,
+        'shield' => GameSfx.marusArmor,
+        'wall' => GameSfx.clear,
         _ => GameSfx.bomberDrop,
       });
       if (effect == 'explosion') HapticFeedback.mediumImpact();
@@ -114,6 +118,8 @@ class _BomberGameScreenState extends State<BomberGameScreen>
           ? DateTime.now().millisecondsSinceEpoch + sim.clockOffset
           : localTime,
     );
+    _countdown();
+    _shields();
     if (sim.online && sim.status == 'ready' && !readySent) {
       readySent = true;
       unawaited(_ready());
@@ -134,6 +140,28 @@ class _BomberGameScreenState extends State<BomberGameScreen>
       if (mounted) setState(() => _showResult = show);
       if (show) ticker.stop();
     }
+  }
+
+  final Map<String, double> _immune = {};
+
+  /// A blow that a paw or a cake took instead of the cat.
+  void _shields() {
+    for (final uid in sim.players.keys) {
+      final until = valueNum(sim.stats(uid)['immuneUntil']);
+      if (until > (_immune[uid] ?? 0)) sim.onEffect?.call('shield');
+      _immune[uid] = until;
+    }
+  }
+
+  int _count = 0;
+
+  /// One beep for each number and a brighter one to start.
+  void _countdown() {
+    final left = sim.status == 'playing' ? sim.countdown : 0;
+    if (left == _count) return;
+    if (left > 0 && left <= 3) GameAudio.instance.play(GameSfx.casinoStop);
+    if (left == 0 && sim.playing) GameAudio.instance.play(GameSfx.reveal);
+    _count = left;
   }
 
   Future<void> _ready() async {
@@ -195,6 +223,9 @@ class _BomberGameScreenState extends State<BomberGameScreen>
             mapId: valueNum(sim.board['mapId']).toInt().clamp(0, 3),
             cat: cat,
             outfit: _outfitOf(sim, sim.localId).toJson(),
+            rivalOutfit: widget.store.catCare
+                .outfit(cat == BomberCat.lady ? CatKind.maru : CatKind.lady)
+                .toJson(),
             level: settings.level,
             seed: DateTime.now().millisecondsSinceEpoch & 0x7fffffff,
           ),
@@ -241,8 +272,11 @@ class _BomberGameScreenState extends State<BomberGameScreen>
     _pay(); // Coins from the last moment, before leaving.
     if (network != null) {
       try {
-        // Release the server assignment before the menu can start another match.
-        await BomberNetwork.request('leave', room: widget.room);
+        // A finished match is already released. Otherwise, release the server
+        // assignment before the menu can start another match.
+        if (!sim.finished) {
+          await BomberNetwork.request('leave', room: widget.room);
+        }
       } catch (_) {
         if (!mounted) return;
         setState(() => _leaving = false);
@@ -699,6 +733,24 @@ class _BomberGameScreenState extends State<BomberGameScreen>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (counting && network != null)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    '¡Rival encontrado!',
+                    key: ValueKey('bomber-rival-found'),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontFamily: 'Fredoka',
+                      fontSize: 26,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                      shadows: [
+                        Shadow(color: Color(0xff2a2430), blurRadius: 8),
+                      ],
+                    ),
+                  ),
+                ),
               if (counting)
                 TweenAnimationBuilder(
                   key: ValueKey(sim.countdown),
@@ -821,195 +873,212 @@ class _BomberGameScreenState extends State<BomberGameScreen>
         : won
         ? ('¡Miau victoria!', 'Tu rival quedó hecho humito.')
         : ('Te pilló el ¡pum!', 'Antes de poner una bomba, busca tu salida.');
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(18),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                height: 150,
-                child: Center(
-                  child: AspectRatio(
-                    aspectRatio: 1,
-                    child: CustomPaint(
-                      painter: BomberKittenPainter(
-                        _catOf(sim, sim.localId),
-                        outfit: _outfitOf(sim, sim.localId),
-                        mood: won
-                            ? CatMood.happy
-                            : started
-                            ? CatMood.dizzy
-                            : CatMood.calm,
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(18),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    height: 150,
+                    child: Center(
+                      child: AspectRatio(
+                        aspectRatio: 1,
+                        child: CustomPaint(
+                          painter: BomberKittenPainter(
+                            _catOf(sim, sim.localId),
+                            outfit: _outfitOf(sim, sim.localId),
+                            mood: won
+                                ? CatMood.happy
+                                : started
+                                ? CatMood.dizzy
+                                : CatMood.calm,
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'Fredoka',
-                  color: arena.accent,
-                  fontSize: 30,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                detail,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white, fontSize: 15),
-              ),
-              const SizedBox(height: 14),
-              if (total > 0)
-                Text(
-                  'Ganaste $total monedas',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Color(0xffffd45c),
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
+                  const SizedBox(height: 8),
+                  Text(
+                    title,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontFamily: 'Fredoka',
+                      color: arena.accent,
+                      fontSize: 30,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
-              if (started) ...[
-                const SizedBox(height: 14),
-                Wrap(
-                  key: const ValueKey('bomber-stats'),
-                  alignment: WrapAlignment.center,
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final (icon, name, value) in [
-                      (
-                        Icons.brightness_1_rounded,
-                        'Bombas',
-                        '${sim.bombsPlaced}',
+                  const SizedBox(height: 4),
+                  Text(
+                    detail,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white, fontSize: 15),
+                  ),
+                  const SizedBox(height: 14),
+                  if (total > 0)
+                    Text(
+                      'Ganaste $total monedas',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Color(0xffffd45c),
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
                       ),
-                      (
-                        Icons.inventory_2_rounded,
-                        'Cajas rotas',
-                        '${sim.cratesBroken}',
-                      ),
-                      (Icons.bolt_rounded, 'Poderes', '${sim.powersTaken}'),
-                      (Icons.timer_rounded, 'Tiempo', _played(result)),
-                    ])
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white12,
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Text.rich(
-                          TextSpan(
-                            children: [
-                              WidgetSpan(
-                                alignment: PlaceholderAlignment.middle,
-                                child: Icon(
-                                  icon,
-                                  size: 16,
-                                  color: arena.accent,
-                                ),
-                              ),
-                              TextSpan(text: ' $name: '),
-                              TextSpan(
-                                text: value,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ],
+                    ),
+                  if (started) ...[
+                    const SizedBox(height: 14),
+                    Wrap(
+                      key: const ValueKey('bomber-stats'),
+                      alignment: WrapAlignment.center,
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final (icon, name, value) in [
+                          (
+                            Icons.brightness_1_rounded,
+                            'Bombas',
+                            '${sim.bombsPlaced}',
                           ),
-                          style: const TextStyle(color: Colors.white),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-              if (message.isNotEmpty) _notices(),
-              const SizedBox(height: 18),
-              if (network != null && started && sim.rival != null) ...[
-                ValueListenableBuilder(
-                  valueListenable: network!.rematch,
-                  builder: (context, asked, _) => Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (asked)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Semantics(
-                            liveRegion: true,
-                            child: Text(
-                              '${objectMap(sim.members[sim.rival])['name'] ?? 'Tu rival'} quiere la revancha',
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                color: Color(0xffffe3a3),
-                                fontWeight: FontWeight.w800,
+                          (
+                            Icons.inventory_2_rounded,
+                            'Cajas rotas',
+                            '${sim.cratesBroken}',
+                          ),
+                          (Icons.bolt_rounded, 'Poderes', '${sim.powersTaken}'),
+                          (Icons.timer_rounded, 'Tiempo', _played(result)),
+                        ])
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white12,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Text.rich(
+                              TextSpan(
+                                children: [
+                                  WidgetSpan(
+                                    alignment: PlaceholderAlignment.middle,
+                                    child: Icon(
+                                      icon,
+                                      size: 16,
+                                      color: arena.accent,
+                                    ),
+                                  ),
+                                  TextSpan(text: ' $name: '),
+                                  TextSpan(
+                                    text: value,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
                               ),
+                              style: const TextStyle(color: Colors.white),
                             ),
                           ),
-                        ),
-                      FilledButton(
-                        style: _primary(arena),
-                        onPressed: _leaving
-                            ? null
-                            : () => _exit(BomberNext.rematch),
-                        child: Text(
-                          asked ? 'Aceptar revancha' : 'Pedir revancha',
-                          textAlign: TextAlign.center,
-                        ),
+                      ],
+                    ),
+                  ],
+                  if (message.isNotEmpty) _notices(),
+                  const SizedBox(height: 18),
+                  if (network != null && started && sim.rival != null) ...[
+                    ValueListenableBuilder(
+                      valueListenable: network!.rematch,
+                      builder: (context, asked, _) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (asked)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Semantics(
+                                liveRegion: true,
+                                child: Text(
+                                  '${objectMap(sim.members[sim.rival])['name'] ?? 'Tu rival'} quiere la revancha',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: Color(0xffffe3a3),
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          FilledButton(
+                            style: _primary(arena),
+                            onPressed: _leaving
+                                ? null
+                                : () => _exit(BomberNext.rematch),
+                            child: Text(
+                              asked ? 'Aceptar revancha' : 'Pedir revancha',
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  FilledButton(
+                    style: network != null && started
+                        ? FilledButton.styleFrom(
+                            backgroundColor: Colors.white24,
+                            foregroundColor: Colors.white,
+                            minimumSize: const Size(48, 52),
+                          )
+                        : _primary(arena),
+                    onPressed: _leaving ? null : () => _exit(BomberNext.again),
+                    child: Text(
+                      network == null
+                          ? 'Jugar de nuevo'
+                          : 'Buscar otra partida',
+                      textAlign: TextAlign.center,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-              ],
-              FilledButton(
-                style: network != null && started
-                    ? FilledButton.styleFrom(
-                        backgroundColor: Colors.white24,
+                  if (harder != null) ...[
+                    const SizedBox(height: 10),
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(
                         foregroundColor: Colors.white,
+                        side: const BorderSide(color: Colors.white),
                         minimumSize: const Size(48, 52),
-                      )
-                    : _primary(arena),
-                onPressed: _leaving ? null : () => _exit(BomberNext.again),
-                child: Text(
-                  network == null ? 'Jugar de nuevo' : 'Buscar otra partida',
-                  textAlign: TextAlign.center,
-                ),
-              ),
-              if (harder != null) ...[
-                const SizedBox(height: 10),
-                OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    side: const BorderSide(color: Colors.white),
-                    minimumSize: const Size(48, 52),
+                      ),
+                      onPressed: _leaving
+                          ? null
+                          : () => _exit(BomberNext.harder),
+                      child: Text('Subir a ${harder.label}'),
+                    ),
+                  ],
+                  const SizedBox(height: 6),
+                  if (won)
+                    KeepMemoryButton(
+                      dark: true,
+                      onKeep: () => widget.store.keepMoment(
+                        '💣 ¡Ganamos una partida de Bomber Miau!',
+                      ),
+                    ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: _leaving ? null : _exit,
+                    child: const Text('Volver al menú'),
                   ),
-                  onPressed: _leaving ? null : () => _exit(BomberNext.harder),
-                  child: Text('Subir a ${harder.label}'),
-                ),
-              ],
-              const SizedBox(height: 6),
-              TextButton(
-                style: TextButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size(48, 48),
-                ),
-                onPressed: _leaving ? null : _exit,
-                child: const Text('Volver al menú'),
+                ],
               ),
-            ],
+            ),
           ),
         ),
-      ),
+        if (won) const ConfettiOnce(),
+      ],
     );
   }
 }

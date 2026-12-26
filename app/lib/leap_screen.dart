@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'patio_weather.dart';
 import 'bloc_stickers.dart';
 import 'cat_character.dart';
 import 'christmas_season.dart';
@@ -36,7 +37,10 @@ const leapHudColor = Color(0xc217234d);
 
 class LeapScreen extends StatefulWidget {
   final GameStore store;
-  const LeapScreen({super.key, required this.store});
+
+  /// The sky outside, which is also the one of the climb.
+  final PatioWeather? weather;
+  const LeapScreen({super.key, required this.store, this.weather});
   @override
   State<LeapScreen> createState() => _LeapScreenState();
 }
@@ -55,7 +59,6 @@ class _LeapScreenState extends State<LeapScreen>
       _blink,
       _bounce,
       _joy,
-      _fall,
       _rocketFlash;
   bool _springLanding = false;
   Timer? _blinkTimer;
@@ -90,9 +93,12 @@ class _LeapScreenState extends State<LeapScreen>
 
   /// The sensor only works while the cat is climbing.
   void _syncTilt() {
-    final tilt = _tiltSubscription;
-    if (tilt == null || tilt.isPaused != _running) return;
-    _running ? tilt.resume() : tilt.pause();
+    if (!_tiltEnabled) return;
+    if (_running) return _listenTilt();
+    // A paused subscription keeps the sensor awake and saves every reading.
+    _tiltSubscription?.cancel();
+    _tiltSubscription = null;
+    _tiltDirection = 0;
   }
 
   Future<void> _toggleTilt() async {
@@ -109,6 +115,11 @@ class _LeapScreenState extends State<LeapScreen>
     }
     _tiltNeutral = null;
     setState(() => _tiltEnabled = true);
+    _syncTilt();
+  }
+
+  void _listenTilt() {
+    if (_tiltSubscription != null) return;
     _tiltSubscription = const EventChannel('anivermaru/tilt')
         .receiveBroadcastStream()
         .listen(
@@ -144,7 +155,6 @@ class _LeapScreenState extends State<LeapScreen>
             );
           },
         );
-    _syncTilt();
   }
 
   bool _left = false,
@@ -153,6 +163,7 @@ class _LeapScreenState extends State<LeapScreen>
       _paused = false,
       _capturing = false;
   Duration? _lastTick;
+  Offset _landing = Offset.zero;
   double _height = 640;
   int _best = 0;
   LeapWorldZone _lastZone = LeapWorldZone.underground;
@@ -204,10 +215,6 @@ class _LeapScreenState extends State<LeapScreen>
     _joy = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 750),
-    );
-    _fall = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1100),
     );
     _rocketFlash = AnimationController(
       vsync: this,
@@ -297,6 +304,7 @@ class _LeapScreenState extends State<LeapScreen>
     if (_game.umbrellas > umbrellas) GameAudio.instance.play(GameSfx.paper);
     if (_game.landings > landings) {
       _springLanding = _game.springJumps > springs;
+      _landing = Offset(_game.x, _game.y);
       GameAudio.instance.play(_springLanding ? GameSfx.spring : GameSfx.jump);
       if (!MediaQuery.disableAnimationsOf(context)) _bounce.forward(from: 0);
       HapticFeedback.lightImpact();
@@ -310,9 +318,10 @@ class _LeapScreenState extends State<LeapScreen>
       HapticFeedback.mediumImpact();
     }
     if (_game.over) {
+      GameAudio.instance.play(GameSfx.marusDefeat);
+      HapticFeedback.heavyImpact();
       _syncTilt();
       _physics.stop();
-      _fall.forward(from: 0);
       _record();
       _touches.clear();
       _dragOrigins.clear();
@@ -388,7 +397,6 @@ class _LeapScreenState extends State<LeapScreen>
       _syncIdle();
       _lastZone = LeapWorldZone.underground;
       _zoneMessageUntil = 2.8;
-      _fall.reset();
       _rocketFlash.reset();
       _touches.clear();
       _dragOrigins.clear();
@@ -695,7 +703,6 @@ class _LeapScreenState extends State<LeapScreen>
       _blink,
       _bounce,
       _joy,
-      _fall,
       _rocketFlash,
     ]) {
       controller.dispose();
@@ -745,89 +752,6 @@ class _LeapScreenState extends State<LeapScreen>
           size: 38,
         ),
       ),
-    ),
-  );
-
-  Widget _fallingCat() => SizedBox(
-    width: 110,
-    height: 105,
-    child: AnimatedBuilder(
-      animation: _fall,
-      builder: (context, _) {
-        final fall = Curves.easeIn.transform(_fall.value);
-        final wobble =
-            math.sin(_fall.value * math.pi * 4) * (1 - _fall.value) * .18;
-        return Stack(
-          alignment: Alignment.topCenter,
-          children: [
-            Positioned(
-              top: 78,
-              child: Opacity(
-                opacity: fall * .35,
-                child: Transform.scale(
-                  scaleX: .45 + fall * .55,
-                  child: Container(
-                    width: 65,
-                    height: 10,
-                    decoration: const BoxDecoration(
-                      color: Color(0xff253c61),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            Transform.translate(
-              offset: Offset(0, -24 + fall * 52),
-              child: Transform.rotate(
-                angle: wobble + fall * .72,
-                child: Transform.scale(
-                  scale: 1 - fall * .08,
-                  child: SizedBox.square(
-                    dimension: 76,
-                    child: Stack(
-                      children: [
-                        CustomPaint(
-                          size: const Size(76, 76),
-                          painter: _cat == CatKind.maru
-                              ? MaruPainter(
-                                  outfit: widget.store.catCare.outfit(_cat),
-                                  cleanliness: widget.store.catCare
-                                      .needs(_cat)
-                                      .clean
-                                      .toDouble(),
-                                  phase: _tail.value,
-                                  blink: _blink.value,
-                                )
-                              : LadyPainter(
-                                  outfit: widget.store.catCare.outfit(_cat),
-                                  cleanliness: widget.store.catCare
-                                      .needs(_cat)
-                                      .clean
-                                      .toDouble(),
-                                  phase: _tail.value,
-                                  blink: _blink.value,
-                                ),
-                        ),
-                        if (_fall.value > .38)
-                          CustomPaint(
-                            size: const Size(76, 76),
-                            painter: _CryingFacePainter(
-                              progress: ((_fall.value - .38) / .62).clamp(
-                                0.0,
-                                1.0,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        );
-      },
     ),
   );
 
@@ -902,6 +826,9 @@ class _LeapScreenState extends State<LeapScreen>
                   );
                   _height = c.maxHeight / scale;
                   final catSize = 60 * scale;
+                  // What the painter fills, so everything shares one scale.
+                  final worldWidth = LeapGame.width * scale,
+                      side = (c.maxWidth - worldWidth) / 2;
                   return RepaintBoundary(
                     key: _captureKey,
                     child: ClipRect(
@@ -962,12 +889,16 @@ class _LeapScreenState extends State<LeapScreen>
                                 _dragging.remove(e.pointer);
                                 _dragOrigins.remove(e.pointer);
                               }),
-                              child: CustomPaint(
-                                painter: LeapWorldPainter(
-                                  _game,
-                                  _cat,
-                                  trail: _trail,
-                                  repaint: _worldFrames,
+                              child: Center(
+                                child: CustomPaint(
+                                  size: Size(worldWidth, c.maxHeight),
+                                  painter: LeapWorldPainter(
+                                    _game,
+                                    _cat,
+                                    trail: _trail,
+                                    sky: widget.weather?.conditions?.sky,
+                                    repaint: _worldFrames,
+                                  ),
                                 ),
                               ),
                             ),
@@ -1012,6 +943,7 @@ class _LeapScreenState extends State<LeapScreen>
                                         1,
                                       ),
                                       child: SizedBox.square(
+                                        key: const ValueKey('leap-cat'),
                                         dimension: catSize,
                                         child: CustomPaint(
                                           size: Size.square(catSize),
@@ -1067,10 +999,17 @@ class _LeapScreenState extends State<LeapScreen>
                                 },
                               ),
                             ),
-                            builder: (context, child) => Positioned.fill(
+                            builder: (context, child) => Positioned(
+                              left: side,
+                              width: worldWidth,
+                              top: 0,
+                              bottom: 0,
                               child: IgnorePointer(
                                 child: Stack(
-                                  clipBehavior: Clip.none,
+                                  // In a short window the sides are not sky.
+                                  clipBehavior: side > 0
+                                      ? Clip.hardEdge
+                                      : Clip.none,
                                   children: [
                                     // Crossing a side shows half on each one.
                                     for (final x in leapCatSpots(
@@ -1094,9 +1033,10 @@ class _LeapScreenState extends State<LeapScreen>
                           AnimatedBuilder(
                             animation: _bounce,
                             builder: (context, _) => Positioned(
-                              left: _game.x * scale - 32,
+                              left: side + _landing.dx * scale - 32,
                               top:
-                                  (_height - (_game.y - _game.camera)) * scale -
+                                  (_height - (_landing.dy - _game.camera)) *
+                                      scale -
                                   26,
                               width: 64,
                               height: 42,
@@ -1499,6 +1439,13 @@ class _LeapScreenState extends State<LeapScreen>
                                                 '${_game.points} puntos · ${coinsText(_game.coins)}',
                                             caption:
                                                 '${_game.endReason}\nTus monedas ya están guardadas.',
+                                            onKeep:
+                                                _game.points > 0 &&
+                                                    _game.points >= _best
+                                                ? () => widget.store.keepMoment(
+                                                    '🚀 Subimos ${_game.points} puntos en Ascenso Maruzon.',
+                                                  )
+                                                : null,
                                             again: 'Otra subida',
                                             onAgain: _start,
                                             onHome: () {
@@ -1589,72 +1536,17 @@ class _LeapScreenState extends State<LeapScreen>
                                                       color: Color(0xff59657a),
                                                     ),
                                                   ),
-                                                ] else if (_game.over) ...[
-                                                  _fallingCat(),
-                                                  Text(
-                                                    _game.endReason,
-                                                    textAlign: TextAlign.center,
-                                                  ),
-                                                  Text(
-                                                    '${_game.points} puntos · ${coinsText(_game.coins)}',
-                                                    style: const TextStyle(
-                                                      fontSize: 18,
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                    ),
-                                                  ),
-                                                  const Text(
-                                                    'Las monedas ya están guardadas para tus sobres.',
-                                                    textAlign: TextAlign.center,
-                                                    style: TextStyle(
-                                                      fontSize: 12,
-                                                    ),
-                                                  ),
                                                 ],
                                                 const SizedBox(height: 18),
-                                                if (_game.over)
-                                                  Wrap(
-                                                    alignment:
-                                                        WrapAlignment.center,
-                                                    spacing: 10,
-                                                    runSpacing: 8,
-                                                    children: [
-                                                      OutlinedButton.icon(
-                                                        onPressed: () {
-                                                          _record();
-                                                          Navigator.pop(
-                                                            context,
-                                                          );
-                                                        },
-                                                        icon: const Icon(
-                                                          Icons
-                                                              .arrow_back_rounded,
-                                                        ),
-                                                        label: const Text(
-                                                          'Volver',
-                                                        ),
-                                                      ),
-                                                      FilledButton.icon(
-                                                        onPressed: _start,
-                                                        icon: const Icon(
-                                                          Icons.rocket_launch,
-                                                        ),
-                                                        label: const Text(
-                                                          'Otra subida',
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  )
-                                                else
-                                                  FilledButton.icon(
-                                                    onPressed: _start,
-                                                    icon: const Icon(
-                                                      Icons.rocket_launch,
-                                                    ),
-                                                    label: const Text(
-                                                      '¡A saltar!',
-                                                    ),
+                                                FilledButton.icon(
+                                                  onPressed: _start,
+                                                  icon: const Icon(
+                                                    Icons.rocket_launch,
                                                   ),
+                                                  label: const Text(
+                                                    '¡A saltar!',
+                                                  ),
+                                                ),
                                                 const KeyboardHint(_keys),
                                               ],
                                             ),
@@ -1685,8 +1577,163 @@ class LeapWorldPainter extends CustomPainter {
     this.game,
     this.cat, {
     this.trail = 'rainbow',
+    this.sky,
     super.repaint,
   });
+  final PatioSky? sky;
+
+  /// Outdoors, between the cave and space.
+  static double openAir(double height) =>
+      ((height - LeapGame.meadowHeight) / 400).clamp(0.0, 1.0) *
+      ((LeapGame.spaceHeight - height) / 900).clamp(0.0, 1.0);
+
+  void _weather(Canvas canvas, double height, double altitude) {
+    final air = openAir(altitude);
+    if (air == 0 || sky == null || sky == PatioSky.clear) return;
+    final wet = sky == PatioSky.rain || sky == PatioSky.storm;
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, 360, height),
+      Paint()
+        ..color = const Color(
+          0xff6d7c93,
+        ).withValues(alpha: air * (wet ? .26 : .14)),
+    );
+    if (wet) {
+      final drop = Paint()
+        ..color = const Color(0xffd5ecff).withValues(alpha: .55 * air)
+        ..strokeWidth = 1.4
+        ..strokeCap = StrokeCap.round;
+      for (var i = 0; i < 34; i++) {
+        final fall = 420.0 + i % 5 * 60;
+        final y =
+            (i * 97 + game.clock * fall + game.camera * .5) % (height + 30) -
+            15;
+        final x = (i * 61.0 + y * .12) % 360;
+        canvas.drawLine(Offset(x, y), Offset(x + 1.8, y + 13), drop);
+      }
+    } else if (sky == PatioSky.snow && !isChristmasSeason) {
+      final flake = Paint()..color = Colors.white.withValues(alpha: .8 * air);
+      for (var i = 0; i < 30; i++) {
+        final y =
+            (i * 89 + game.clock * (38 + i % 4 * 9) + game.camera * .5) %
+                (height + 20) -
+            10;
+        final x = (i * 67.0 + math.sin(game.clock + i) * 12) % 360;
+        canvas.drawCircle(Offset(x, y), 1.4 + i % 3 * .7, flake);
+      }
+    }
+  }
+
+  /// Where the climb stands between the cave and the sky, at the right edge.
+  void _altitudeBar(Canvas canvas, double height) {
+    const x = 353.0, all = LeapGame.heavenHeight;
+    final top = height * .27, long = height * .4;
+    double at(double y) => top + long * (1 - (y / all).clamp(0.0, 1.0));
+    canvas.drawLine(
+      Offset(x, top),
+      Offset(x, top + long),
+      Paint()
+        ..color = const Color(0x8a101a3a)
+        ..strokeWidth = 7
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.drawLine(
+      Offset(x, at(game.y)),
+      Offset(x, top + long),
+      Paint()
+        ..color = const Color(0xffffd451)
+        ..strokeWidth = 4
+        ..strokeCap = StrokeCap.round,
+    );
+    for (final zone in const [
+      LeapGame.meadowHeight,
+      LeapGame.neighborhoodHeight,
+      LeapGame.cityHeight,
+      LeapGame.skyscraperHeight,
+      LeapGame.upperSkyHeight,
+      LeapGame.spaceHeight,
+    ]) {
+      canvas.drawCircle(
+        Offset(x, at(zone)),
+        2,
+        Paint()..color = const Color(0xe6ffffff),
+      );
+    }
+    canvas
+      ..drawCircle(Offset(x, at(game.y)), 5.5, Paint()..color = Colors.white)
+      ..drawCircle(
+        Offset(x, at(game.y)),
+        3.6,
+        Paint()..color = const Color(0xfff27fa5),
+      );
+  }
+
+  /// The bubble left by the rocket: it fades as the protection runs out.
+  void _shieldBubble(Canvas canvas, double height) {
+    if (game.shieldTime <= 0 || game.boosting) return;
+    final left = game.shieldTime / LeapGame.rocketShield;
+    for (final x in leapCatSpots(game.x, 30)) {
+      final at = Offset(x, height - (game.y - game.camera) - 28);
+      canvas
+        ..drawCircle(
+          at,
+          42,
+          Paint()..color = const Color(0xff9fe9ff).withValues(alpha: .3 * left),
+        )
+        ..drawArc(
+          Rect.fromCircle(center: at, radius: 42),
+          -math.pi / 2,
+          math.pi * 2 * left,
+          false,
+          Paint()
+            ..color = const Color(0xffe6fbff)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3
+            ..strokeCap = StrokeCap.round,
+        );
+    }
+  }
+
+  /// A golden carriage that rides the clouds of the last zone.
+  void _heavenCarriage(Canvas canvas, double height, double opacity) {
+    final x = (game.clock * 22) % 520 - 80;
+    final y = height * .3 + math.sin(game.clock * 1.3) * 6;
+    Color fade(int color) => Color(color).withValues(alpha: opacity);
+    canvas
+      ..save()
+      ..translate(x, y);
+    final cloud = Paint()..color = fade(0xffffffff);
+    for (final (dx, r) in [
+      (-34.0, 13.0),
+      (-12.0, 17.0),
+      (12.0, 16.0),
+      (34.0, 12.0),
+    ]) {
+      canvas.drawCircle(Offset(dx, 24), r, cloud);
+    }
+    canvas.drawPath(
+      Path()
+        ..moveTo(-26, -4)
+        ..quadraticBezierTo(-26, 18, 0, 18)
+        ..quadraticBezierTo(26, 18, 28, -8)
+        ..quadraticBezierTo(14, 2, -26, -4)
+        ..close(),
+      Paint()..color = fade(0xffe9b33a),
+    );
+    for (final wheel in [-14.0, 15.0]) {
+      canvas
+        ..drawCircle(
+          Offset(wheel, 18),
+          8,
+          Paint()
+            ..color = fade(0xffc98e20)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3,
+        )
+        ..drawCircle(Offset(wheel, 18), 2.4, Paint()..color = fade(0xffc98e20));
+    }
+    canvas.restore();
+  }
 
   /// How much it snows at a height: outdoors and only in December, never in the
   /// cave nor in space.
@@ -1917,10 +1964,12 @@ class LeapWorldPainter extends CustomPainter {
         Paint()..color = const Color(0xfffff3d0).withValues(alpha: heaven),
       );
       _heavenBackdrop(canvas, height, heaven);
+      _heavenCarriage(canvas, height, heaven);
     }
     final p = Paint();
     _journeyBackdrop(canvas, height, scenicAltitude);
     _landscapeDetails(canvas, height, altitude);
+    _weather(canvas, height, altitude);
     for (var n = 0; n < 65; n++) {
       final x = (n * 71.37) % 360,
           y =
@@ -2643,6 +2692,7 @@ class LeapWorldPainter extends CustomPainter {
       }
     }
     _paintCoinBursts(canvas, height);
+    _shieldBubble(canvas, height);
     if (game.abducting || game.ufoDepartureTime > 0) {
       canvas.save();
       canvas.translate(game.ufoX, height - (game.ufoY - game.camera));
@@ -2650,6 +2700,7 @@ class LeapWorldPainter extends CustomPainter {
       _ufo(canvas, Offset.zero, game.clock);
       canvas.restore();
     }
+    _altitudeBar(canvas, height);
     canvas.restore();
     canvas.restore();
   }
@@ -3576,73 +3627,4 @@ class LeapWorldPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant LeapWorldPainter oldDelegate) => true;
-}
-
-class _CryingFacePainter extends CustomPainter {
-  final double progress;
-  const _CryingFacePainter({required this.progress});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final ink = Paint()
-      ..color = const Color(0xff34263f)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.2
-      ..strokeCap = StrokeCap.round;
-    for (final x in [.40, .61]) {
-      canvas.drawArc(
-        Rect.fromCenter(
-          center: Offset(size.width * x, size.height * .36),
-          width: 11,
-          height: 7,
-        ),
-        .15,
-        math.pi - .3,
-        false,
-        ink,
-      );
-      final tearTop = size.height * .40;
-      final tearLength = 9 + progress * 15;
-      final tear = Path()
-        ..moveTo(size.width * x, tearTop)
-        ..quadraticBezierTo(
-          size.width * x - 5,
-          tearTop + tearLength * .65,
-          size.width * x,
-          tearTop + tearLength,
-        )
-        ..quadraticBezierTo(
-          size.width * x + 5,
-          tearTop + tearLength * .65,
-          size.width * x,
-          tearTop,
-        )
-        ..close();
-      canvas.drawPath(
-        tear,
-        Paint()
-          ..color = const Color(0xff65d5ff).withValues(alpha: progress * .9),
-      );
-      canvas.drawCircle(
-        Offset(size.width * x - 1.3, tearTop + tearLength * .52),
-        1.5,
-        Paint()..color = Colors.white.withValues(alpha: progress * .8),
-      );
-    }
-    canvas.drawArc(
-      Rect.fromCenter(
-        center: Offset(size.width * .505, size.height * .57),
-        width: 14,
-        height: 10,
-      ),
-      math.pi + .2,
-      math.pi - .4,
-      false,
-      ink,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _CryingFacePainter oldDelegate) =>
-      oldDelegate.progress != progress;
 }

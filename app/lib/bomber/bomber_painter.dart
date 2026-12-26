@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../juice.dart';
 import '../sprite_cache.dart';
 import '../text_cache.dart';
 import '../cat_care.dart';
@@ -18,7 +19,7 @@ const bomberRivalColor = Color(0xffff8a75);
 /// drawn again.
 class _ArenaCache {
   final _sprites = SpriteCache(maxBytes: 32 << 20);
-  Object? board;
+  Object? board, _crates;
   double cell = 0;
   int map = 0;
   List<String> rows = const [];
@@ -28,9 +29,10 @@ class _ArenaCache {
     if (size != cell || map != this.map) _sprites.clear();
     cell = size;
     this.map = map;
-    final ref = sim.state['board'];
-    if (identical(ref, board)) return;
+    final ref = sim.walls;
+    if (identical(ref, board) && identical(sim.crates, _crates)) return;
     board = ref;
+    _crates = sim.crates;
     rows = [
       for (var y = 0; y < sim.rows; y++)
         [
@@ -184,6 +186,7 @@ class BomberBoardPainter extends CustomPainter {
     for (final fall in sim.deaths.entries) {
       _fallen(c, cell, fall.key, fall.value);
     }
+    _closing(c, cell, map, falling: true);
     _pickup(c, cell);
     c.restore();
   }
@@ -239,14 +242,22 @@ class BomberBoardPainter extends CustomPainter {
     }
   }
 
-  /// Sudden death: hazard stripes first, then the block drops.
-  void _closing(Canvas c, double cell, int map) {
+  /// Sudden death: hazard stripes on the floor and, over everything, the block
+  /// that drops.
+  void _closing(Canvas c, double cell, int map, {bool falling = false}) {
     if (!sim.sudden) return;
     for (final MapEntry(key: k, value: at) in sim.closing.entries) {
       final left = at - sim.now;
       if (left <= 0 || left > BomberConfig.closeWarning) continue;
       final xy = cellAt(k), t = 1 - left / BomberConfig.closeWarning;
       _tile(c, xy[0], xy[1], cell, () {
+        if (falling) {
+          if (reducedMotion || t <= .75) return;
+          final fall = (t - .75) * 4;
+          c.translate(0, -170 * (1 - fall * fall));
+          paintWall(c, map, bomberHash(7, xy[0], xy[1]) % 1000, border: false);
+          return;
+        }
         const square = Rect.fromLTWH(6, 6, 88, 88);
         c.save();
         c.clipRect(square);
@@ -261,11 +272,6 @@ class BomberBoardPainter extends CustomPainter {
           c.drawLine(Offset(i * 32, 106), Offset(i * 32 + 60, -6), stripe);
         }
         c.restore();
-        if (!reducedMotion && t > .75) {
-          final fall = (t - .75) * 4;
-          c.translate(0, -170 * (1 - fall * fall));
-          paintWall(c, map, bomberHash(7, xy[0], xy[1]) % 1000, border: false);
-        }
       });
     }
   }
@@ -325,6 +331,18 @@ class BomberBoardPainter extends CustomPainter {
           const Rect.fromLTWH(18, 64, 64, 22),
           Paint()..color = power.color,
         );
+        if (!reducedMotion) {
+          for (var i = 0; i < 3; i++) {
+            final beat = (sim.now / 1100 + i / 3 + at.dx * .17) % 1;
+            paintSpark(
+              c,
+              Offset(50, 46) +
+                  Offset.fromDirection(i * math.pi * 2 / 3 - .9, 38),
+              11 * math.sin(beat * math.pi),
+              Paint()..color = const Color(0xfffffbe0),
+            );
+          }
+        }
         c.translate(50, 44 + float);
         c.scale(.72 * pop);
         c.translate(-50, -50);

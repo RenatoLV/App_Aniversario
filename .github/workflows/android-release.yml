@@ -85,7 +85,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           PREVIOUS="$RUNNER_TEMP/previous"
-          for OLD in $(gh release list --limit 30 --exclude-drafts --exclude-pre-releases --json tagName --jq '[.[].tagName | select(test("^v[0-9.]+-build[0-9]+$"))][:4][]'); do
+          for OLD in $(gh release list --limit 30 --exclude-drafts --exclude-pre-releases --json tagName --jq '[.[].tagName | select(test("^v[0-9.]+-build[0-9]+$"))][:3][]'); do
             test "$OLD" = "$TAG" && continue
             gh release download "$OLD" --pattern '*.apk' --pattern update.json --dir "$PREVIOUS/$OLD" || rm -rf "$PREVIOUS/$OLD"
           done

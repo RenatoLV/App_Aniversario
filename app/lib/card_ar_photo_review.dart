@@ -8,6 +8,7 @@ class CardArPhotoReview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
     title: const Text('Tu foto AR'),
     content: SizedBox(
       width: 320,
@@ -16,10 +17,12 @@ class CardArPhotoReview extends StatelessWidget {
     ),
     actions: [
       TextButton(
+        style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
         onPressed: () => Navigator.pop(context, false),
         child: const Text('Descartar'),
       ),
       FilledButton.icon(
+        style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
         onPressed: () => Navigator.pop(context, true),
         icon: const Icon(Icons.note_add_outlined),
         label: const Text('Guardar en Nuestro bloc'),

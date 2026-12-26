@@ -182,6 +182,26 @@ class _BlocPeopleSheetState extends State<BlocPeopleSheet> {
     });
   }
 
+  int _attempt = 0;
+
+  Widget _failed(String text, VoidCallback retry) => Center(
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        children: [
+          Text(text, textAlign: TextAlign.center),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
+            onPressed: retry,
+            icon: const Icon(Icons.refresh_rounded),
+            label: const Text('Reintentar'),
+          ),
+        ],
+      ),
+    ),
+  );
+
   bool busy = false;
   Future<void> act(
     String operation,
@@ -276,13 +296,13 @@ class _BlocPeopleSheetState extends State<BlocPeopleSheet> {
                           ),
                           Expanded(
                             child: PeopleSearch(
+                              key: ValueKey(_attempt),
                               query: search,
                               builder: (context, s) {
                                 if (s.hasError) {
-                                  return const Center(
-                                    child: Text(
-                                      'No se pudo buscar. Revisa tu conexión.',
-                                    ),
+                                  return _failed(
+                                    'No se pudo buscar. Revisa tu conexión.',
+                                    () => setState(() => _attempt++),
                                   );
                                 }
                                 if (!s.hasData) {
@@ -355,8 +375,14 @@ class _BlocPeopleSheetState extends State<BlocPeopleSheet> {
     stream: _history[incoming],
     builder: (context, s) {
       if (s.hasError) {
-        return const Center(
-          child: Text('No se pudieron cargar las solicitudes.'),
+        return _failed(
+          'No se pudieron cargar las solicitudes.',
+          () => setState(
+            () => _history[incoming] = BlocPeople.history(
+              incoming: incoming,
+              limit: _limits[incoming]! + 1,
+            ),
+          ),
         );
       }
       if (!s.hasData) return const Center(child: CircularProgressIndicator());
@@ -438,8 +464,10 @@ class _BlocPeopleSheetState extends State<BlocPeopleSheet> {
                                       ),
                                       '',
                                     );
-                                    if (context.mounted && message.isEmpty) {
-                                      Navigator.pop(context, true);
+                                    // The card is rebuilt while joining: its
+                                    // own context may be gone by now.
+                                    if (mounted && message.isEmpty) {
+                                      Navigator.pop(this.context, true);
                                     }
                                   },
                           ),

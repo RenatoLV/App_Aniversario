@@ -44,13 +44,16 @@ class _LuckyDailyWheelCardState extends State<LuckyDailyWheelCard>
           vsync: this,
           duration: const Duration(milliseconds: 5600),
         )..addListener(() {
-          final tick = (_angle / (math.pi / 4)).floor();
+          // It clicks when a border passes under the pointer, not mid-slice.
+          final slice = 2 * math.pi / LuckyDailyWheel.chips.length;
+          final tick = ((_angle + slice / 2) / slice).floor();
           if (tick != _tick && clock.isAnimating && !_stopped) {
             _tick = tick;
             GameAudio.instance.play(GameSfx.casinoStop);
           }
         });
     _check();
+    _minutes;
   }
 
   bool get _stopped => clock.value * _seconds >= _stop;
@@ -122,8 +125,15 @@ class _LuckyDailyWheelCardState extends State<LuckyDailyWheelCard>
     }
   }
 
+  /// Keeps the wait up to date, and opens the wheel at midnight.
+  late final Timer _minutes = Timer.periodic(const Duration(minutes: 1), (_) {
+    if (!mounted || saving || clock.isAnimating) return;
+    if (available == false) unawaited(_check());
+  });
+
   @override
   void dispose() {
+    _minutes.cancel();
     clock.dispose();
     super.dispose();
   }
@@ -162,7 +172,7 @@ class _LuckyDailyWheelCardState extends State<LuckyDailyWheelCard>
                   : spin != null
                   ? 'Girando…'
                   : done
-                  ? 'Ya giraste hoy. Mañana te espera otro regalo.'
+                  ? 'Ya giraste hoy. ${wheelWait(widget.wheel.now())}'
                   : 'Un giro gratis al día. Las ocho casillas tienen la misma probabilidad.',
               textAlign: TextAlign.center,
               style: LuckyPalette.text(
@@ -193,6 +203,7 @@ class _LuckyDailyWheelCardState extends State<LuckyDailyWheelCard>
                         painter: LuckyWheelPainter(
                           values: LuckyDailyWheel.chips,
                           angle: _angle,
+                          turning: _turning,
                           lights: (clock.value * _seconds * 6).floor(),
                           winner: spin != null && _stopped
                               ? spin.segment
@@ -259,4 +270,12 @@ class _WheelBurst extends CustomPainter {
   );
   @override
   bool shouldRepaint(_WheelBurst old) => old.progress != progress;
+}
+
+/// How long until the next free spin, which comes with the new day.
+String wheelWait(DateTime now) {
+  final left = DateTime(now.year, now.month, now.day + 1).difference(now);
+  final minutes = (left.inSeconds / 60).ceil();
+  final hours = minutes ~/ 60, rest = minutes % 60;
+  return 'Próximo giro en ${[if (hours > 0) '$hours h', if (rest > 0 || hours == 0) '$rest min'].join(' ')}.';
 }

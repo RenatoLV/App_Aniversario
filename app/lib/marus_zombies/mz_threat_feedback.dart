@@ -1,4 +1,5 @@
 import 'mz_catalog.dart';
+import 'mz_levels.dart';
 import 'mz_simulation.dart';
 
 enum MzThreatKind { wave, boss }
@@ -24,13 +25,17 @@ class MzThreatFeedback {
   int? bossId;
   double bossHp = 0, bossMaximum = 1, bossX = 0;
   int bossRow = 2;
+  String bossName = MzEnemy.boss.label;
+  int _survivalWave = 0;
   static const waveLead = 4.0, waveDuration = 3.2, bossDuration = 2.4;
   bool get hasBoss => bossId != null;
   String? announcement(double time) =>
       bossStart != null && time - bossStart! < bossDuration
-      ? MzEnemy.boss.label
+      ? bossName
       : waveStart != null && time - waveStart! < waveDuration
-      ? '¡Se acerca una gran oleada!'
+      ? _survivalWave > 0
+            ? '¡Oleada $_survivalWave! Viene la horda grande'
+            : '¡Se acerca una gran oleada!'
       : null;
 
   List<MzThreatKind> observe(MzSimulation sim) {
@@ -51,6 +56,7 @@ class MzThreatFeedback {
             ];
       times.sort();
       _waveTimes = times;
+      if (sim.level.mode == MzMode.survival) _survivalWave = sim.wave;
       _seenWaves.addAll(_waveTimes.where((t) => t <= sim.clock));
     }
     final cues = <MzThreatKind>[];
@@ -63,6 +69,13 @@ class MzThreatFeedback {
         }
       }
     }
+    if (sim.level.mode == MzMode.survival && sim.wave > _survivalWave) {
+      _survivalWave = sim.wave;
+      if (sim.wave % 5 == 0) {
+        waveStart = sim.time;
+        cues.add(MzThreatKind.wave);
+      }
+    }
     arrivals.removeWhere((a) => sim.time - a.start >= .55);
     dangerRows.fillRange(0, 5, false);
     bossId = null;
@@ -73,10 +86,12 @@ class MzThreatFeedback {
         if (arrivals.length >= 8) arrivals.removeAt(0);
         arrivals.add(MzThreatArrival(e.row, e.x, sim.time, e.id));
       }
-      if (e.kind == MzEnemy.boss) {
+      final chief = e.kind == MzEnemy.giant && sim.level.chief;
+      if (e.kind == MzEnemy.boss || chief) {
+        bossName = chief ? sim.level.chiefName : e.kind.label;
         bossId = e.id;
         bossHp = e.hp;
-        bossMaximum = e.kind.health;
+        bossMaximum = chief ? MzLevel.chiefHealth : e.kind.health;
         bossX = e.x;
         bossRow = e.row;
         if (fresh) {
@@ -101,6 +116,7 @@ class MzThreatFeedback {
     arrivals.clear();
     dangerRows.fillRange(0, 5, false);
     waveStart = bossStart = null;
+    _survivalWave = 0;
     bossId = null;
     _waveTimes = const [];
     _previousTime = _previous = 0;

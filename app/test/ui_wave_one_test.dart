@@ -161,7 +161,7 @@ void main() {
       await t.tap(apply);
       await t.pump();
       await shot(t, 'ropero-error-$tag');
-      expect(find.byKey(const ValueKey('wardrobe-error')), findsWidgets);
+      expect(find.byKey(const ValueKey('wardrobe-error')), findsOneWidget);
       expect(
         find.textContaining('Te faltan 140 monedas').hitTestable(),
         findsWidgets,

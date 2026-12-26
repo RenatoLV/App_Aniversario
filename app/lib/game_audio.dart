@@ -52,7 +52,7 @@ enum GameSfx {
   rocket('rocket.wav', .4, 700),
   abduction('abduction.wav', .45, 1000),
   casinoSpin('casino_spin.wav', .60, 300),
-  casinoStop('casino_stop.wav', .36, 120),
+  casinoStop('casino_stop.wav', .36, 50),
   casinoPayout('casino_payout.wav', .50, 700),
   spaceShoot('space_shoot.wav', .22, 95),
   spaceLaser('space_laser.wav', .26, 140),
@@ -294,7 +294,8 @@ class GameAudio with WidgetsBindingObserver {
       return;
     }
     _unlocked = true;
-    play(GameSfx.place);
+    // Only the browser needs a sound inside the first touch.
+    if (kIsWeb) play(GameSfx.place);
     _queueMusic();
   }
 

@@ -29,6 +29,7 @@ class SpaceHudState {
         game.weapon,
         game.weaponLevel,
         game.weaponTimer.ceil(),
+        game.readyToEvolve,
         game.combo,
         (game.miauCharge * 50).floor(),
         game.activeBoss?.hp,
@@ -280,6 +281,12 @@ class SpaceContextBar extends StatelessWidget {
       SpaceWeapon.rapid => (strong ? 'Garras +' : 'Garras'),
       SpaceWeapon.normal => null,
     };
+    final next = switch (game.weaponTimer > 0 ? null : game.readyToEvolve) {
+      SpaceWeapon.spread => 'Plumas',
+      SpaceWeapon.laser => 'Láser',
+      SpaceWeapon.rapid => 'Garras',
+      _ => null,
+    };
     return IgnorePointer(
       child: MediaQuery.withClampedTextScaling(
         maxScaleFactor: _maxTextScale,
@@ -317,6 +324,12 @@ class SpaceContextBar extends StatelessWidget {
                           Icons.keyboard_double_arrow_up_rounded,
                           '$weapon ${game.weaponTimer.ceil()} s',
                           const Color(0xff72e3c0),
+                        ),
+                      if (next != null)
+                        _Chip(
+                          Icons.upgrade_rounded,
+                          '$next: otra lata y sube',
+                          const Color(0xffc9b6ff),
                         ),
                       if (game.combo >= 3)
                         _Chip(

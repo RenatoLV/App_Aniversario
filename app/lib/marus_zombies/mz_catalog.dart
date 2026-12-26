@@ -32,6 +32,7 @@ enum MzEnemy {
   paper,
   giant,
   imp,
+  ghost,
 }
 
 // Append new worlds so persisted indices and existing reward claims stay valid.
@@ -199,6 +200,7 @@ extension MzEnemyStats on MzEnemy {
     'Lady Diario',
     'Maru Gatantúar',
     'Lady Diablilla',
+    'Michi Fantasma',
   ][index];
 
   /// Nicknames are presentation only; the role keeps each archetype identifiable.
@@ -221,6 +223,7 @@ extension MzEnemyStats on MzEnemy {
     'Lectora furiosa',
     'Gigante',
     'Diablilla',
+    'Fantasma',
   ][index];
   double get health => switch (this) {
     MzEnemy.boss => 12000,
@@ -228,6 +231,7 @@ extension MzEnemyStats on MzEnemy {
     MzEnemy.mecha => 650,
     MzEnemy.flag => 260,
     MzEnemy.imp => 90,
+    MzEnemy.ghost => 140,
     _ => 200,
   };
   double get protection => switch (this) {
@@ -244,7 +248,7 @@ extension MzEnemyStats on MzEnemy {
     MzEnemy.parrot => .36,
     MzEnemy.imp => .34,
     MzEnemy.thief => .28,
-    MzEnemy.flag => .23,
+    MzEnemy.flag || MzEnemy.ghost => .23,
     MzEnemy.bucket || MzEnemy.pharaoh || MzEnemy.mecha => .17,
     MzEnemy.giant => .12,
     MzEnemy.boss => 0,
@@ -261,6 +265,7 @@ extension MzEnemyStats on MzEnemy {
     MzEnemy.paper ||
     MzEnemy.thief ||
     MzEnemy.corsair ||
+    MzEnemy.ghost ||
     MzEnemy.parrot => 2,
     _ => 1,
   };
@@ -284,9 +289,9 @@ extension MzWorldInfo on MzWorld {
     'Protege la casa con hierba, ovillos y cinco Roombas.',
     'Defiende el templo entre pirámides y palmeras. Las tormentas de arena traen momias.',
     'No plantes en agua. Los resortes empujan invasores al mar.',
-    'Toca un carrito y luego su destino en la vía para mover al gato.',
+    'En la vía solo se planta sobre un carrito. Tócalo y luego su destino para mover al gato.',
     'Dar atún a un nodo activa todos los gatos de su símbolo.',
-    'Las lápidas bloquean ovillos. Usa catapultas o rompe la piedra bajo la luna.',
+    'Las lápidas bloquean ovillos y, con la luna llena, sueltan fantasmas. Rómpelas a tiempo.',
   ][index];
 }
 

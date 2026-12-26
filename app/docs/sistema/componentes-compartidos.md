@@ -49,11 +49,16 @@ Un reinicio desde la pausa debe llamar `GameAudio.pauseGame(false)`; si no, la m
 | `HouseWindowView`, `WindowLandscape` (`cat_room.dart`) | Ventana con la hora y el clima reales |
 | `casinoOutfit` | Ropa de la casita con el traje VIP de respaldo |
 | `KeepMemoryButton` (`bloc_stickers.dart`) | «Guardar recuerdo en Nuestro bloc» |
+| `PressScale`, `PopOnRise` (`juice.dart`) | Tarjeta que cede al tocarla y cifra que salta al subir |
+| `ConfettiOnce`, `paintConfetti`, `paintSpark`, `WanderingGlint` (`juice.dart`) | Confeti, chispa y destello. Respetan «reducir animaciones» |
+| `LeaderboardPlace` (`game_leaderboard.dart`) | Puesto en una clasificación, con podio del 1 al 3 |
+| `plainText` (`text_search.dart`) | Búsquedas sin distinguir tildes ni mayúsculas |
 | `AppUpdateDot` (`app_updates.dart`) | Punto sobre `⋮` cuando hay una versión nueva |
 
 ## Teclado y pantallas anchas (`lib/pc_controls.dart`)
 
 - `Esc` pausa, o abre las opciones si el juego es por turnos. Usa `EscapeShortcut` si la pantalla no maneja ya su teclado.
+- `EscapeToLeave` vuelve atrás con `Esc` en pantallas que no son una partida.
 - `KeyboardHint` escribe las teclas solo en Windows, macOS y Linux, también dentro del navegador. En un teléfono no ocupa espacio.
 - Una escena dibujada no debe estirarse con la ventana: el patio llega a 760 px y Fútbol mantiene el marcador junto a la cancha. Colección usa hasta 1120 px y cinco columnas.
 

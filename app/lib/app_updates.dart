@@ -262,10 +262,28 @@ class _AppUpdateButtonState extends State<AppUpdateButton> {
     if (_isAndroid) unawaited(_check());
   }
 
-  Future<void> _check() async {
+  /// What the last look found, so that opening the menu and then the dialog
+  /// does not ask GitHub again each time.
+  static ({
+    DateTime at,
+    ({String installed, AvailableUpdate? update, String status}) found,
+  })?
+  _last;
+
+  Future<void> _check({bool fresh = false}) async {
     if (busy) return;
-    setState(() => busy = true);
-    final found = await _lookForUpdate(_channel, widget.clientFactory);
+    final last = widget.clientFactory == null ? _last : null;
+    final recent =
+        !fresh &&
+        last != null &&
+        DateTime.now().difference(last.at) < const Duration(minutes: 10);
+    if (!recent) setState(() => busy = true);
+    final found = recent
+        ? last.found
+        : await _lookForUpdate(_channel, widget.clientFactory);
+    if (!found.status.startsWith('No pudimos') && !recent) {
+      _last = (at: DateTime.now(), found: found);
+    }
     if (!mounted) return;
     setState(() {
       busy = false;
@@ -276,7 +294,8 @@ class _AppUpdateButtonState extends State<AppUpdateButton> {
   }
 
   Future<void> _show() async {
-    await _check();
+    // What the menu shows was just looked up; the dialog can ask again.
+    if (installed.isEmpty || status.startsWith('No pudimos')) await _check();
     if (!mounted) return;
     await showDialog<void>(
       context: context,
@@ -288,7 +307,7 @@ class _AppUpdateButtonState extends State<AppUpdateButton> {
         channel: _channel,
         progressStream: _progressStream,
         onRefresh: () async {
-          await _check();
+          await _check(fresh: true);
           return (status, update);
         },
       ),

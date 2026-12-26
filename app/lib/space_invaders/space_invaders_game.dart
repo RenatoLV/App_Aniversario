@@ -30,6 +30,7 @@ enum SpaceEvent {
   hit,
   enemyDown,
   power,
+  duo,
   coin,
   hurt,
   waveClear,
@@ -544,6 +545,9 @@ class SpaceInvadersGame {
   /// than the wait between two cans, so asking for both at once was a dream.
   SpaceWeapon? _tamed;
 
+  /// The weapon one can away from its second level.
+  SpaceWeapon? get readyToEvolve => _tamed;
+
   void _equip(SpaceWeapon next, double seconds) {
     final evolves =
         _tamed == next ||
@@ -809,7 +813,14 @@ class SpaceInvadersGame {
 
   /// The cosmic paw: wipes enemy fire and hits everything on screen.
   bool tryMiau() {
-    if (over || victory || !miauReady || bossIntro > 0 || enterTimer > 0) {
+    // With nobody to hit, the paw waits for the next wave.
+    if (over ||
+        victory ||
+        !miauReady ||
+        bossIntro > 0 ||
+        enterTimer > 0 ||
+        bossFall != null ||
+        celebrationTimer > 0) {
       return false;
     }
     pawTimer = pawSeconds;
@@ -965,6 +976,7 @@ class SpaceInvadersGame {
     switch (type) {
       case SpacePowerType.duo:
         duoTimer = math.min(10.0, math.max(duoTimer, 0) + 5.0);
+        pendingEvents.add(SpaceEvent.duo);
         popups.add(
           SpacePopup(
             x: playerX,
@@ -1599,7 +1611,14 @@ class SpaceInvadersGame {
       if (beamWarn == 0) beamOn = .8;
     } else if (beamOn > 0) {
       beamOn = math.max(0, beamOn - dt);
-      if (_invulnerable <= 0 && (playerX - beamX).abs() < 24) {
+      final boss = activeBoss;
+      // The beam opens from the ship to the ground: at the height of the
+      // player it has not yet reached where it points, nor its full width.
+      final top = (boss?.y ?? 0) + 18;
+      final way = ((playerY - top) / (arenaHeight - top)).clamp(0.0, 1.0);
+      final center = boss == null ? beamX : boss.x + (beamX - boss.x) * way;
+      final half = 8 + 16 * way;
+      if (_invulnerable <= 0 && (playerX - center).abs() < half) {
         _damagePlayer(SpaceDefeat.beam);
       }
     }
@@ -1608,6 +1627,11 @@ class SpaceInvadersGame {
   void _updateBossFall(double dt) {
     final fall = bossFall;
     if (fall == null) return;
+    // Its little helpers go with it: none keeps shooting at the winner.
+    for (final e in enemies) {
+      _burst(e.x, e.y, 0xffffe28a, 6, SpaceSpark.star);
+    }
+    enemies.clear();
     fall
       ..timer -= dt
       ..y += 26 * dt

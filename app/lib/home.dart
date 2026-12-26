@@ -17,6 +17,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'store.dart';
+import 'text_search.dart';
 import 'cat_character.dart';
 import 'christmas_decor.dart';
 import 'christmas_season.dart';
@@ -262,6 +263,22 @@ class _RinconHomeState extends State<RinconHome>
     if (next == page || _openingPack) return;
     _invalidateSharedRequest();
     setState(() => page = next);
+    if (next == 2) unawaited(_countTrades());
+  }
+
+  /// Proposals waiting, for the badge. Read when opening Colección, and at
+  /// most once a minute.
+  int _trades = 0;
+  DateTime? _tradesAt;
+  Future<void> _countTrades() async {
+    final now = DateTime.now();
+    if (Backend.space == null ||
+        now.difference(_tradesAt ?? DateTime(0)) < const Duration(minutes: 1)) {
+      return;
+    }
+    _tradesAt = now;
+    final waiting = await pendingTrades();
+    if (mounted && waiting != null) setState(() => _trades = waiting);
   }
 
   String _collectionQuery = '';
@@ -269,6 +286,8 @@ class _RinconHomeState extends State<RinconHome>
   CardRarity? _collectionRarity;
   _CollectionSort _collectionSort = _CollectionSort.rarity;
   bool _collectionOwnedOnly = false;
+  bool _collectionMissing = false, _collectionFoil = false;
+  String? _collectionVolume;
   String? _selectedCollection;
   int? _albumFocus;
   bool _filtersOpen = false;
@@ -458,7 +477,10 @@ class _RinconHomeState extends State<RinconHome>
           _cloudMember = member;
           _cloudError = null;
         });
-        if (member != null) unawaited(_loadPeople());
+        if (member != null) {
+          _askedPeople.clear();
+          unawaited(_loadPeople());
+        }
       }
     } catch (_) {
       if (currentAccount()) {
@@ -666,47 +688,54 @@ class _RinconHomeState extends State<RinconHome>
 
   Future<void> _joinSpace() async {
     var invitation = '';
+    var copied = false;
     final join = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        scrollable: true,
-        title: const Text('Compartir nuestro bloc'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'Comparte este código solo con quien quieras invitar. Podrá ver y editar el mural.',
-            ),
-            const SizedBox(height: 12),
-            SelectableText(Backend.space ?? ''),
-            TextButton.icon(
-              onPressed: () =>
-                  Clipboard.setData(ClipboardData(text: Backend.space ?? '')),
-              icon: const Icon(Icons.copy),
-              label: const Text('Copiar mi código'),
-            ),
-            TextField(
-              onChanged: (value) => invitation = value,
-              decoration: const InputDecoration(
-                labelText: 'O pega el código de otra persona',
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialog) => AlertDialog(
+          scrollable: true,
+          title: const Text('Compartir nuestro bloc'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Comparte este código solo con quien quieras invitar. Podrá ver y editar el mural.',
               ),
+              const SizedBox(height: 12),
+              SelectableText(Backend.space ?? ''),
+              TextButton.icon(
+                onPressed: () async {
+                  await Clipboard.setData(
+                    ClipboardData(text: Backend.space ?? ''),
+                  );
+                  if (context.mounted) setDialog(() => copied = true);
+                },
+                icon: Icon(copied ? Icons.check_rounded : Icons.copy),
+                label: Text(copied ? '¡Código copiado!' : 'Copiar mi código'),
+              ),
+              TextField(
+                onChanged: (value) => invitation = value,
+                decoration: const InputDecoration(
+                  labelText: 'O pega el código de otra persona',
+                ),
+              ),
+              const Text(
+                'Al unirte verás su mural. Conservaremos una copia local del mural anterior.',
+                style: TextStyle(fontSize: 12),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cerrar'),
             ),
-            const Text(
-              'Al unirte verás su mural. Conservaremos una copia local del mural anterior.',
-              style: TextStyle(fontSize: 12),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Unirme'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cerrar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Unirme'),
-          ),
-        ],
       ),
     );
     if (join != true) return;
@@ -794,7 +823,7 @@ class _RinconHomeState extends State<RinconHome>
       case 'candy-churu-cat':
         await _play('/sweet', SweetScreen(store: s));
       case 'ascenso-maruzon':
-        await _play('/leap', LeapScreen(store: s));
+        await _play('/leap', LeapScreen(store: s, weather: _patioWeather));
       case 'miau-invaders':
         await _play('/space-invaders', SpaceInvadersScreen(store: s));
       case 'marus-zombies':
@@ -836,6 +865,8 @@ class _RinconHomeState extends State<RinconHome>
 
   /// The cats are petted right here, with no game to come back from.
   void _tellPets() {
+    // Somebody new may have signed a note.
+    if (_cloudMember != null) unawaited(_loadPeople());
     final done = s.daily.complete(DailyGoal.pets);
     final fresh = done && !_petsDone;
     _petsDone = done;
@@ -848,6 +879,8 @@ class _RinconHomeState extends State<RinconHome>
   void _tellNews() {
     final news = s.takeNews();
     if (news.isEmpty) return;
+    GameAudio.instance.play(GameSfx.coin);
+    unawaited(HapticFeedback.mediumImpact());
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         behavior: SnackBarBehavior.floating,
@@ -951,7 +984,9 @@ class _RinconHomeState extends State<RinconHome>
                     if (s.pendingNoteCount > 0) ...[
                       const SizedBox(height: AppSpace.xs),
                       Text(
-                        '${s.pendingNoteCount} nota(s) pendiente(s) de sincronizar',
+                        s.pendingNoteCount == 1
+                            ? '1 nota pendiente de sincronizar'
+                            : '${s.pendingNoteCount} notas pendientes de sincronizar',
                         style: const TextStyle(
                           fontSize: 13,
                           color: AppColors.inkMuted,
@@ -990,6 +1025,7 @@ class _RinconHomeState extends State<RinconHome>
                                 if (mounted) {
                                   setState(() {
                                     _cloudMember = null;
+                                    _forgetPeople();
                                   });
                                 }
                               } finally {
@@ -1434,21 +1470,16 @@ class _RinconHomeState extends State<RinconHome>
     CatKind cat, {
     HouseRoom room = HouseRoom.food,
     bool decorating = false,
-  }) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => CatCareScreen(
-          store: s,
-          initialCat: cat,
-          initialRoom: room,
-          startDecorating: decorating,
-          weather: _patioWeather,
-        ),
-      ),
-    );
-    if (mounted) setState(() {});
-    await _settle();
-  }
+  }) => _play(
+    '/casita',
+    CatCareScreen(
+      store: s,
+      initialCat: cat,
+      initialRoom: room,
+      startDecorating: decorating,
+      weather: _patioWeather,
+    ),
+  );
 
   /// «Cuidar» goes where something can be done: the bath when that is the
   /// most urgent need, the kitchen otherwise.
@@ -1491,6 +1522,29 @@ class _RinconHomeState extends State<RinconHome>
         );
       });
 
+  /// Where each game stands, for its card.
+  String? _gameRecord(String id) {
+    final p = s.prefs;
+    String? points(int? n) =>
+        n == null || n <= 0 ? null : 'Récord: ${chileanNumber(n)} puntos.';
+    return switch (id) {
+      'blocks-v1' => 'Récord local: ${s.best} puntos.',
+      'wordlady' =>
+        s.chileanWords == 0
+            ? null
+            : 'Cuaderno: ${s.chileanWords} de $chileanWordCount palabras.',
+      'candy-churu-cat' =>
+        s.candyLevel <= 1 ? null : 'Vas en el nivel ${s.candyLevel}.',
+      'miau-invaders' => points(p.getInt('space.best')),
+      'ascenso-maruzon' => points(p.getInt('leap.best')),
+      'football' =>
+        s.footballBestStreak == 0
+            ? null
+            : 'Mejor racha: ${s.footballBestStreak}.',
+      _ => null,
+    };
+  }
+
   Widget home() {
     final lastGame = homeGameById(_lastGameId);
     final blockActive = s.game.score > 0 && !s.game.over;
@@ -1500,7 +1554,7 @@ class _RinconHomeState extends State<RinconHome>
         ? (blockActive
               ? 'Partida en curso · Récord local: ${s.best} puntos.'
               : 'Récord local: ${s.best} puntos. Completa líneas y suma moneditas.')
-        : continueGame.description;
+        : _gameRecord(continueGame.id) ?? continueGame.description;
     final continueAction = lastGame != null || blockActive
         ? 'Retomar'
         : 'Jugar ahora';
@@ -1608,7 +1662,7 @@ class _RinconHomeState extends State<RinconHome>
                     (_cloudMember == null
                         ? 'Guarda tu progreso en tu cuenta.'
                         : (s.pendingNoteCount > 0
-                              ? '${s.pendingNoteCount} nota(s) pendiente(s) · Ver perfil'
+                              ? '${s.pendingNoteCount} ${s.pendingNoteCount == 1 ? 'nota pendiente' : 'notas pendientes'} · Ver perfil'
                               : 'Cuenta sincronizada · Ver perfil')),
               ),
               trailing: _cloudBusy
@@ -1626,6 +1680,41 @@ class _RinconHomeState extends State<RinconHome>
               onTap: _cloudBusy
                   ? null
                   : (_cloudMember == null ? _activateCloud : _showProfileSheet),
+            ),
+          ),
+        ],
+        if (s.cards.isEmpty) ...[
+          const SizedBox(height: AppSpace.md),
+          Wrap(
+            spacing: AppSpace.md,
+            runSpacing: AppSpace.sm,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text('Pequeñas alegrías', style: AppTheme.heading(20)),
+              Text(
+                '${s.cards.length}/${_catalogCards.length} cartas',
+                style: const TextStyle(
+                  color: AppColors.green,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpace.md),
+          Card(
+            child: ListTile(
+              contentPadding: const EdgeInsets.all(AppSpace.lg),
+              leading: const Icon(
+                Icons.card_giftcard,
+                color: AppColors.green,
+                size: 32,
+              ),
+              title: const Text('Una sorpresa para ti'),
+              subtitle: const Text(
+                'Abre tu primer sobre con las monedas de bienvenida.',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _selectPage(1),
             ),
           ),
         ],
@@ -1696,46 +1785,11 @@ class _RinconHomeState extends State<RinconHome>
         const SizedBox(height: AppSpace.md),
         HomeGameGrid(
           games: homeGameCatalog,
-          blockBest: s.best,
+          recordOf: _gameRecord,
           blockInProgress: blockActive,
           onPlay: _launchGame,
           onLeaderboard: (game) => _openLeaderboard(game.id, game.title),
         ),
-        if (s.cards.isEmpty) ...[
-          const SizedBox(height: AppSpace.md),
-          Wrap(
-            spacing: AppSpace.md,
-            runSpacing: AppSpace.sm,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text('Pequeñas alegrías', style: AppTheme.heading(20)),
-              Text(
-                '${s.cards.length}/${_catalogCards.length} cartas',
-                style: const TextStyle(
-                  color: AppColors.green,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpace.md),
-          Card(
-            child: ListTile(
-              contentPadding: const EdgeInsets.all(AppSpace.lg),
-              leading: const Icon(
-                Icons.card_giftcard,
-                color: AppColors.green,
-                size: 32,
-              ),
-              title: const Text('Una sorpresa para ti'),
-              subtitle: const Text(
-                'Abre tu primer sobre con las monedas de bienvenida.',
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => _selectPage(1),
-            ),
-          ),
-        ],
         const SizedBox(height: AppSpace.md),
         const Text(
           'Tus partidas y cartas siguen guardándose en este dispositivo.\nEl espacio compartido se activa con un código privado.',
@@ -1793,6 +1847,8 @@ class _RinconHomeState extends State<RinconHome>
     required int total,
     int? position,
     int? count,
+    bool? fresh,
+    bool skipping = false,
   }) => showDialog<PackDestination>(
     context: context,
     barrierColor: const Color(0xee120a31),
@@ -1809,6 +1865,8 @@ class _RinconHomeState extends State<RinconHome>
       queueCount: count,
       cardId: result.cardId,
       copies: copies,
+      fresh: fresh,
+      skipping: skipping,
       total: total,
       opener: result.opener,
       rarity: result.rarity,
@@ -1901,11 +1959,15 @@ class _RinconHomeState extends State<RinconHome>
         for (final result in results)
           copiesAtDraw.update(result.cardId, (v) => v + 1, ifAbsent: () => 1),
       ];
+      final isNew = newVariants(variantsAtDraw, results);
+      var onlyNew = false;
       Future<PackDestination?> reveal(int index, {bool queued = false}) =>
           _revealPack(
             results[index],
             collectionId,
             copies: copies[index],
+            fresh: isNew[index],
+            skipping: onlyNew,
             total: priorTotal + index + 1,
             position: queued ? index + 1 : null,
             count: queued ? results.length : null,
@@ -1927,8 +1989,6 @@ class _RinconHomeState extends State<RinconHome>
             ),
           );
         }
-        final isNew = newVariants(variantsAtDraw, results);
-        var onlyNew = false;
         for (var index = 0; index < results.length && mounted; index++) {
           // The best ones are always worth seeing, even repeated.
           if (onlyNew &&
@@ -1951,6 +2011,7 @@ class _RinconHomeState extends State<RinconHome>
           builder: (sheetContext) => TenPackSummary(
             results: results,
             copies: copies,
+            fresh: isNew,
             colorOf: rarityColor,
             nextPrice: s.tenPackPrice,
             canRepeat: s.coins >= s.tenPackPrice,
@@ -1981,8 +2042,6 @@ class _RinconHomeState extends State<RinconHome>
   Future<void> _recycle() async {
     final extras = s.recyclable;
     if (extras.isEmpty) return;
-    final count = extras.values.fold(0, (a, b) => a + b);
-    final value = GameStore.recycleValue(extras);
     final byRarity = <CardRarity, int>{};
     for (final entry in extras.entries) {
       byRarity.update(
@@ -1993,39 +2052,72 @@ class _RinconHomeState extends State<RinconHome>
     }
     final rows = byRarity.entries.toList()
       ..sort((a, b) => a.key.rank.compareTo(b.key.rank));
+    // The good ones have to be asked for.
+    final chosen = {
+      for (final row in rows)
+        if (row.key.rank < CardRarity.legendary.rank) row.key,
+    };
+    Map<String, int> picked() => {
+      for (final e in extras.entries)
+        if (chosen.contains(CardRarity.values.byName(e.key.split(':')[1])))
+          e.key: e.value,
+    };
     final yes = await showDialog<bool>(
       context: context,
-      builder: (dialog) => AlertDialog(
-        scrollable: true,
-        title: const Text('Reciclar repetidas'),
-        content: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final row in rows)
-              Text(
-                '${row.value} ${row.key.label} · ${GameStore.recycleCoins(row.key)} c/u',
-              ),
-            const SizedBox(height: 12),
-            const Text(
-              'Te quedas con la mejor copia de cada carta y con todos los acabados especiales. Las copias recicladas no se pueden recuperar ni intercambiar.',
+      builder: (dialog) => StatefulBuilder(
+        builder: (dialog, update) {
+          final taken = picked();
+          final count = taken.values.fold(0, (a, b) => a + b);
+          return AlertDialog(
+            scrollable: true,
+            title: const Text('Reciclar repetidas'),
+            content: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final row in rows)
+                  CheckboxListTile(
+                    key: ValueKey('recycle-${row.key.name}'),
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: Text(
+                      '${row.value} ${row.key.label} · ${GameStore.recycleCoins(row.key)} c/u',
+                    ),
+                    value: chosen.contains(row.key),
+                    onChanged: (on) => update(
+                      () => on == true
+                          ? chosen.add(row.key)
+                          : chosen.remove(row.key),
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Te quedas con la mejor copia de cada carta y con todos los acabados especiales. Las copias recicladas no se pueden recuperar ni intercambiar.',
+                ),
+              ],
             ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog, false),
-            child: const Text('Conservarlas'),
-          ),
-          FilledButton(
-            key: const ValueKey('confirm-recycle'),
-            onPressed: () => Navigator.pop(dialog, true),
-            child: Text('Reciclar $count por ${coinsText(value)}'),
-          ),
-        ],
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog, false),
+                child: const Text('Conservarlas'),
+              ),
+              FilledButton(
+                key: const ValueKey('confirm-recycle'),
+                onPressed: count == 0
+                    ? null
+                    : () => Navigator.pop(dialog, true),
+                child: Text(
+                  count == 0
+                      ? 'Elige qué reciclar'
+                      : 'Reciclar $count por ${coinsText(GameStore.recycleValue(taken))}',
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
     if (yes != true || !mounted) return;
-    final paid = await s.recycle(extras);
+    final paid = await s.recycle(picked());
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -2273,12 +2365,11 @@ class _RinconHomeState extends State<RinconHome>
       base64Encode(arPhoto),
       'photo',
     );
-    setState(() => s.notes.add(note));
     try {
-      await s.saveNote(note, waitForSync: false);
-      _blocKey.currentState?.focus(note);
+      await s.pinNote(note);
       if (mounted) {
         _selectPage(3);
+        _focusNote(note);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Foto AR guardada en Nuestro bloc.')),
         );
@@ -2442,7 +2533,7 @@ class _RinconHomeState extends State<RinconHome>
         ),
       );
     }
-    final query = _collectionQuery.trim().toLowerCase();
+    final query = plainText(_collectionQuery);
     final rarityCounts = {
       for (final rarity in CardRarity.values)
         rarity: s.cards.keys
@@ -2450,17 +2541,26 @@ class _RinconHomeState extends State<RinconHome>
             .length,
     };
     final catalog = _catalogCards;
+    final volumeCards = {
+      if (_collectionVolume case final volume?) ...cardsForCollection(volume),
+    };
     final order = catalog.toList()
       ..removeWhere((i) {
         final owned = s.cards.containsKey(i);
         if (_collectionOwnedOnly && !owned) return true;
+        if (_collectionMissing && owned) return true;
+        if (_collectionFoil &&
+            (!owned || _bestFinish(i) == CardFinish.normal)) {
+          return true;
+        }
+        if (_collectionVolume != null && !volumeCards.contains(i)) return true;
         if (_collectionRarity != null &&
             (!owned ||
                 (s.rarities[i] ?? CardRarity.common) != _collectionRarity)) {
           return true;
         }
         return query.isNotEmpty &&
-            (!owned || !cardName(i).toLowerCase().contains(query));
+            (!owned || !plainText(cardName(i)).contains(query));
       })
       ..sort((a, b) {
         final owned =
@@ -2497,9 +2597,11 @@ class _RinconHomeState extends State<RinconHome>
                   Text(
                     '${s.cards.length} de ${catalog.length} recuerdos descubiertos',
                   ),
-                  _CollectionBadge(label: '+1', unlocked: s.totalCards >= 1),
-                  _CollectionBadge(label: '+6', unlocked: s.totalCards >= 6),
-                  _CollectionBadge(label: '+9', unlocked: s.totalCards >= 9),
+                  for (final goal in {50, 100, 200, catalog.length})
+                    _CollectionBadge(
+                      label: '$goal',
+                      unlocked: s.cards.length >= goal,
+                    ),
                 ],
               ),
               if (s.recyclable case final extras when extras.isNotEmpty)
@@ -2718,7 +2820,16 @@ class _RinconHomeState extends State<RinconHome>
                       onPressed: _cloudBusy
                           ? null
                           : () => _openSharedFeature(trade: true),
-                      icon: const Icon(Icons.swap_horiz_rounded),
+                      icon: Badge(
+                        isLabelVisible: _trades > 0,
+                        label: Text(
+                          '$_trades',
+                          semanticsLabel: _trades == 1
+                              ? '1 propuesta pendiente'
+                              : '$_trades propuestas pendientes',
+                        ),
+                        child: const Icon(Icons.swap_horiz_rounded),
+                      ),
                       label: Text(
                         _cloudBusy ? 'Conectando…' : 'Intercambiar cartas',
                       ),
@@ -2784,15 +2895,53 @@ class _RinconHomeState extends State<RinconHome>
                             '${rarity.label} ${rarityCounts[rarity]}',
                           ),
                           selected: _collectionRarity == rarity,
-                          onSelected: (_) =>
-                              setState(() => _collectionRarity = rarity),
+                          onSelected: (_) => setState(() {
+                            _collectionRarity = rarity;
+                            _collectionMissing = false;
+                          }),
                         ),
                       FilterChip(
                         label: const Text('Descubiertas'),
                         selected: _collectionOwnedOnly,
-                        onSelected: (value) =>
-                            setState(() => _collectionOwnedOnly = value),
+                        onSelected: (value) => setState(() {
+                          _collectionOwnedOnly = value;
+                          if (value) _collectionMissing = false;
+                        }),
                       ),
+                      FilterChip(
+                        label: const Text('Faltantes'),
+                        selected: _collectionMissing,
+                        onSelected: (value) => setState(() {
+                          _collectionMissing = value;
+                          // Nothing missing can have a rarity, a foil or a
+                          // name to look for.
+                          if (value) {
+                            _collectionOwnedOnly = _collectionFoil = false;
+                            _collectionRarity = null;
+                            _collectionQuery = '';
+                            _collectionSearch.clear();
+                          }
+                        }),
+                      ),
+                      FilterChip(
+                        label: const Text('Con foil'),
+                        selected: _collectionFoil,
+                        onSelected: (value) => setState(() {
+                          _collectionFoil = value;
+                          if (value) _collectionMissing = false;
+                        }),
+                      ),
+                      for (final (label, volume) in const [
+                        ('Vol. 1', anniversaryCollectionId),
+                        ('Vol. 2', anniversaryCollectionV2Id),
+                      ])
+                        FilterChip(
+                          label: Text(label),
+                          selected: _collectionVolume == volume,
+                          onSelected: (value) => setState(
+                            () => _collectionVolume = value ? volume : null,
+                          ),
+                        ),
                       DropdownButton<_CollectionSort>(
                         value: _collectionSort,
                         borderRadius: BorderRadius.circular(14),
@@ -3037,28 +3186,60 @@ class _RinconHomeState extends State<RinconHome>
       cardName(id),
       mediaKind: PocketNote.stickerKind(id, bestFinish(s, id)),
     );
-    await s.pinNote(note);
-    _blocKey.currentState?.focus(note);
+    try {
+      await s.pinNote(note);
+      _blocKey.currentState?.focus(note);
+    } catch (_) {
+      // The bloc already shows why it could not be saved.
+    }
   }
 
   Map<String, String> _people = {};
 
   /// Only asks again when a note is signed by someone unknown.
+  String? _peopleSpace;
+
+  /// Editors already looked up: one without a name is not asked for again.
+  final _askedPeople = <String>{};
+  bool _loadingPeople = false;
+  DateTime _peopleRetry = DateTime(0);
+
   Future<void> _loadPeople() async {
-    final space = Backend.space;
+    final space = _cloudMember == null ? null : Backend.space;
     if (space == null ||
-        _people.isNotEmpty &&
-            s.notes.every(
-              (n) => n.editor == null || _people.containsKey(n.editor),
-            )) {
+        _loadingPeople ||
+        DateTime.now().isBefore(_peopleRetry)) {
       return;
     }
+    final strangers = {
+      for (final note in s.notes)
+        if (note.editor case final String editor
+            when !_people.containsKey(editor) && !_askedPeople.contains(editor))
+          editor,
+    };
+    if (_peopleSpace == space && strangers.isEmpty) return;
+    _loadingPeople = true;
+    _askedPeople.addAll(strangers);
     try {
       final people = await Backend.members(space);
-      if (mounted) setState(() => _people = people);
+      if (mounted && _cloudMember != null && Backend.space == space) {
+        setState(() {
+          _people = people;
+          _peopleSpace = space;
+        });
+      }
     } catch (_) {
-      // Unsigned notes are still readable.
+      // Unsigned notes are still readable; it asks again in a while.
+      _peopleRetry = DateTime.now().add(const Duration(minutes: 1));
+    } finally {
+      _loadingPeople = false;
     }
+  }
+
+  void _forgetPeople() {
+    _people = {};
+    _peopleSpace = null;
+    _askedPeople.clear();
   }
 
   Widget notes() => BlocBoard(
@@ -4534,6 +4715,12 @@ class _FinishChip extends StatelessWidget {
 class CardRevealDialog extends StatefulWidget {
   final int cardId, copies, total;
   final int? queuePosition, queueCount;
+
+  /// Whether this exact card (with its rarity and foil) is the first one.
+  final bool? fresh;
+
+  /// The repeated ones are already being skipped.
+  final bool skipping;
   final CatKind opener;
   final CardRarity rarity;
   final CardFinish finish;
@@ -4549,6 +4736,8 @@ class CardRevealDialog extends StatefulWidget {
     required this.total,
     this.queuePosition,
     this.queueCount,
+    this.fresh,
+    this.skipping = false,
     required this.opener,
     required this.rarity,
     this.finish = CardFinish.normal,
@@ -4590,6 +4779,7 @@ class _CardRevealDialogState extends State<CardRevealDialog>
 
   int get cardId => widget.cardId;
   int get copies => widget.copies;
+  bool get fresh => widget.fresh ?? copies == 1;
   int get total => widget.total;
 
   @override
@@ -4644,6 +4834,7 @@ class _CardRevealDialogState extends State<CardRevealDialog>
       return CelestialRevealDialog(
         cardId: cardId,
         copies: copies,
+        fresh: widget.fresh,
         collectionId: widget.collectionId,
         queuePosition: widget.queuePosition,
         queueCount: widget.queueCount,
@@ -4767,8 +4958,10 @@ class _CardRevealDialogState extends State<CardRevealDialog>
                                   ),
                                   const SizedBox(height: 18),
                                   Text(
-                                    copies == 1
-                                        ? 'Nueva en tu colección'
+                                    fresh
+                                        ? copies == 1
+                                              ? 'Nueva en tu colección'
+                                              : 'Versión nueva en tu colección'
                                         : 'Copia $copies en tu colección',
                                     textAlign: TextAlign.center,
                                     style: const TextStyle(
@@ -4835,8 +5028,15 @@ class _CardRevealDialogState extends State<CardRevealDialog>
                                       ),
                                     ),
                                   ),
+                                  if (widget.onKeep case final keep?
+                                      when widget.rarity.rank >=
+                                          CardRarity.legendary.rank) ...[
+                                    const SizedBox(height: 8),
+                                    KeepMemoryButton(onKeep: keep, dark: true),
+                                  ],
                                   const SizedBox(height: 8),
-                                  if (widget.queuePosition != widget.queueCount)
+                                  if (!widget.skipping &&
+                                      widget.queuePosition != widget.queueCount)
                                     Padding(
                                       padding: const EdgeInsets.only(bottom: 8),
                                       child: TextButton.icon(
@@ -5047,6 +5247,7 @@ class _CardRevealDialogState extends State<CardRevealDialog>
                       child: RewardCard(
                         cardId: cardId,
                         copies: copies,
+                        fresh: fresh,
                         rarity: widget.rarity,
                         finish: widget.finish,
                         volume: widget.collectionId == anniversaryCollectionV2Id

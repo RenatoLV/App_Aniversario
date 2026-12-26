@@ -150,7 +150,7 @@ void main() {
       await captureState(tester, 'locked-how');
       await selectCard(tester, 'lion');
       expect(
-        find.text('Niveles de Patio, Egipto y Piratas: 10/30'),
+        find.text('Misiones de Patio, Cementerio, Egipto y Piratas: 10/40'),
         findsOneWidget,
       );
       expect(find.text('Mentitas: 65/100'), findsOneWidget);

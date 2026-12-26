@@ -15,6 +15,10 @@ Cómo conecta Bomber a dos jugadores hoy, y qué conviene repetir en los próxim
 9. **Transacciones pequeñas.** `settle` modifica solo `state`; `members`, `motion` y `presence` se leen aparte.
 10. **Las salas se limpian solas.** `bomberCleanup` corre cada día a las 05:00 y borra salas de más de una hora e invitaciones vencidas.
 
+11. **Una regla nueva viaja en la sala.** `suddenDeath` se guarda al crearla: así un duelo en curso no cambia de reglas al desplegar.
+
+`functions` se despliega antes que la app. La app nueva con el servidor antiguo funciona, pero sin Muerte Súbita en línea.
+
 ## Probar
 
 `node tool/firebase_tests/run_client.cjs` corre un duelo real contra los emuladores. `CLIENT_ONLY=Bomber` corre solo ese caso y `CLIENT_LOG=1` muestra el registro del navegador. No uses `--profile`: en ese modo `firebase_database_web` cancela una escucha al abrir la siguiente.

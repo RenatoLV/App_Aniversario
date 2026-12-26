@@ -99,3 +99,9 @@ Son de un jugador casual simulado (reacciona en 0,24–0,40 s y se equivoca el 1
 ## Animaciones reducidas
 
 El pintor usa `_t = 0`: sin sacudida, vaivén ni parpadeo. Los avisos (alarma, haz y cartel) se mantienen, porque informan.
+
+## Sin fin
+
+Al completar la campaña se abre como un nivel más. El logro `space:level8` pide llegar al nivel 8. El segundo nivel de un arma tiene dibujo propio: el láser, por ejemplo, pasa a dos hebras doradas.
+
+Abrir la ayuda o el sonido detiene el juego sin mostrar la pausa.

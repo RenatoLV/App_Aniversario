@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../bloc_stickers.dart';
 import '../cat_character.dart';
 import '../coin_badge.dart';
 
@@ -17,7 +18,11 @@ class SpaceVictoryOverlay extends StatefulWidget {
     required this.onContinue,
     required this.onChangeLevel,
     required this.onHome,
+    this.onKeep,
   });
+
+  /// Sticks the victory on Nuestro bloc.
+  final Future<void> Function()? onKeep;
 
   final int score, coins, best, reward;
   final bool firstTime;
@@ -146,6 +151,10 @@ class _SpaceVictoryOverlayState extends State<SpaceVictoryOverlay>
                         child: const Text('Elegir nivel'),
                       ),
                     ),
+                    if (widget.onKeep case final keep?) ...[
+                      const SizedBox(height: 8),
+                      KeepMemoryButton(onKeep: keep, dark: true),
+                    ],
                     const SizedBox(height: 8),
                     SizedBox(
                       width: double.infinity,

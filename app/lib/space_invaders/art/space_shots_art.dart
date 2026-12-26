@@ -82,7 +82,7 @@ class SpaceShotsArt {
             1,
           );
       case SpaceShot.laser:
-        _laser(canvas, t);
+        b.damage >= 3 ? _superLaser(canvas, t) : _laser(canvas, t);
       default:
         _tail(canvas, color, 7, 15);
         ink.paw(Offset.zero, 5.8, Color.lerp(color, Colors.white, .45)!);
@@ -180,6 +180,45 @@ class SpaceShotsArt {
       2.6 * pulse,
       Paint()..color = Colors.white,
     );
+  }
+
+  /// Its second level: two golden strands around a white core.
+  static void _superLaser(Canvas canvas, double t) {
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset.zero, width: 17, height: 44),
+        const Radius.circular(9),
+      ),
+      Paint()..color = const Color(0x40ffb13d),
+    );
+    for (final side in [-1.0, 1.0]) {
+      final strand = Path();
+      for (var i = 0; i <= 11; i++) {
+        final y = -22.0 + i * 4;
+        final x = side * math.sin(y * .22 + t * 30) * 5.5;
+        i == 0 ? strand.moveTo(x, y) : strand.lineTo(x, y);
+      }
+      canvas.drawPath(
+        strand,
+        Paint()
+          ..color = side < 0 ? const Color(0xffffd34d) : const Color(0xffff5a6e)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.6
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+    canvas
+      ..drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(center: Offset.zero, width: 3, height: 42),
+          const Radius.circular(2),
+        ),
+        Paint()..color = Colors.white,
+      )
+      ..drawPath(
+        SpaceInk.star(const Offset(0, -21), 7, angle: t * 9),
+        Paint()..color = const Color(0xfffff3b8),
+      );
   }
 
   /// Flash at the tip of the ship.

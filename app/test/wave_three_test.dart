@@ -124,7 +124,7 @@ void main() {
     expect((again.catnipGrowth, again.canWaterCatnip), (2, false));
     day = DateTime(2026, 12, 30);
     expect(await again.waterCatnip(), isTrue);
-    expect((again.catnipGrowth, again.coins), (0, before + 60));
+    expect((again.catnipGrowth, again.coins), (0, before + 60 + 200));
     store.dispose();
     again.dispose();
   });

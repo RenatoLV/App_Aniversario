@@ -51,3 +51,14 @@ class EscapeShortcut extends StatelessWidget {
     child: Focus(autofocus: true, skipTraversal: true, child: child),
   );
 }
+
+/// Escape leaves the screen as the back button does, for the screens without
+/// a pause of their own.
+class EscapeToLeave extends StatelessWidget {
+  const EscapeToLeave({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      EscapeShortcut(onEscape: () => Navigator.maybePop(context), child: child);
+}

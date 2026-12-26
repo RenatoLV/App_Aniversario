@@ -35,6 +35,11 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
 
   bool _started = false;
   bool _paused = false;
+
+  /// Help or sound is open. It stops the game without showing the pause, which
+  /// is only for whoever asked for it or left the app.
+  bool _window = false;
+  bool get _halted => _paused || _window;
   bool _autoFire = true;
   bool _leftHeld = false;
   bool _rightHeld = false;
@@ -148,7 +153,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
   }
 
   void _onTick(Duration elapsed) {
-    if (!_started || _paused || _ended) {
+    if (!_started || _halted || _ended) {
       _lastTick = elapsed;
       return;
     }
@@ -209,6 +214,14 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
       _unlockedLevel = _game.level;
       unawaited(widget.store.prefs.setInt('space.unlocked', _unlockedLevel));
     }
+    for (final (id, done) in [
+      ('space:level8', _game.level >= 8),
+      ('space:combo15', _game.bestCombo >= 15),
+    ]) {
+      if (done && !widget.store.achievementUnlocked(id)) {
+        unawaited(widget.store.unlockAchievement(id));
+      }
+    }
     if (_game.wave > _lastPaidWave) {
       final clearedWave = _lastPaidWave;
       _lastPaidWave = _game.wave;
@@ -266,8 +279,9 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
           GameAudio.instance.play(GameSfx.spaceExplosion);
         case SpaceEvent.power:
           GameAudio.instance.play(GameSfx.spacePower);
-          if (_game.duoActive) GameAudio.instance.play(GameSfx.kitten);
           HapticFeedback.lightImpact();
+        case SpaceEvent.duo:
+          GameAudio.instance.play(GameSfx.kitten);
         case SpaceEvent.coin:
           GameAudio.instance.play(GameSfx.coin);
         case SpaceEvent.hurt:
@@ -343,8 +357,14 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
     _startOrRestart();
   }
 
+  /// Past the campaign the endless stretch opens as one more level.
+  int get _lastLevel =>
+      widget.store.achievementUnlocked(GameStore.spaceCampaignAchievement)
+      ? spaceLevels.length + 1
+      : _unlockedLevel;
+
   void _selectLevel(int level) {
-    if (level > _unlockedLevel) return;
+    if (level > _lastLevel) return;
     setState(() {
       _selectedLevel = level;
       _game.startLevel(level);
@@ -370,7 +390,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
   }
 
   void _useMiau() {
-    if (!_started || _paused || _ended) return;
+    if (!_started || _halted || _ended) return;
     if (_game.tryMiau()) setState(() {});
     _focusNode.requestFocus();
   }
@@ -387,23 +407,17 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
     _focusNode.requestFocus();
   }
 
-  /// Stops the game while a window is open, unless it was already stopped.
-  bool _held = false;
-  void _hold() {
-    _held = _started && !_paused && !_ended;
-    if (_held) setState(() => _paused = true);
-  }
+  void _hold() => setState(() {
+    _window = true;
+    _leftHeld = _rightHeld = _fireHeld = false;
+  });
 
   void _release() {
     if (!mounted) return;
-    if (_held && !_ended) {
-      setState(() {
-        _paused = false;
-        _lastTick = null;
-        _leftHeld = _rightHeld = _fireHeld = false;
-      });
-    }
-    _held = false;
+    setState(() {
+      _window = false;
+      _lastTick = null;
+    });
     _focusNode.requestFocus();
   }
 
@@ -465,13 +479,13 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
       return KeyEventResult.handled;
     }
     // Outside the game, space presses the focused button.
-    if (key == LogicalKeyboardKey.space && (!_started || _paused || _ended)) {
+    if (key == LogicalKeyboardKey.space && (!_started || _halted || _ended)) {
       return KeyEventResult.ignored;
     }
     if (key == LogicalKeyboardKey.space || key == LogicalKeyboardKey.arrowUp) {
       if (down) {
         _fireHeld = true;
-        if (_started && !_paused && !_ended) _game.tryFire();
+        if (_started && !_halted && !_ended) _game.tryFire();
       }
       if (up) _fireHeld = false;
       return KeyEventResult.handled;
@@ -493,10 +507,10 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
   @override
   Widget build(BuildContext context) {
     // Nothing to compute in the menu, paused or finished.
-    _ticker.muted = !_started || _paused || _ended;
+    _ticker.muted = !_started || _halted || _ended;
     final maruOutfit = widget.store.catCare.outfit(CatKind.maru);
     final ladyOutfit = widget.store.catCare.outfit(CatKind.lady);
-    final playing = _started && !_paused && !_ended;
+    final playing = _started && !_halted && !_ended;
 
     return Focus(
       focusNode: _focusNode,
@@ -619,6 +633,9 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
                           onContinue: _continueAfterVictory,
                           onChangeLevel: _chooseLevel,
                           onHome: () => Navigator.pop(context),
+                          onKeep: () => widget.store.keepMoment(
+                            '👾 Salvamos la galaxia en Miau Invaders con ${_game.score} puntos.',
+                          ),
                         ),
                     ],
                   ),
@@ -678,6 +695,10 @@ class _PilotStartOverlay extends StatelessWidget {
       cat == CatKind.maru ? SpaceCat.maru : SpaceCat.lady;
   final VoidCallback onStart;
 
+  bool get _endless => selectedLevel > spaceLevels.length;
+  SpaceLevelDef get _level =>
+      spaceLevels[(selectedLevel - 1) % spaceLevels.length];
+
   @override
   Widget build(BuildContext context) => Container(
     color: const Color(0xcc0d1533),
@@ -713,14 +734,14 @@ class _PilotStartOverlay extends StatelessWidget {
                     height: 96,
                     width: 150,
                     child: CustomPaint(
-                      painter: SpaceBossPortrait(
-                        spaceLevels[selectedLevel - 1].bossKind,
-                      ),
+                      painter: SpaceBossPortrait(_level.bossKind),
                     ),
                   ),
                 ),
                 Text(
-                  'Jefe: ${spaceLevels[selectedLevel - 1].bossName}',
+                  _endless
+                      ? 'Los cinco jefes, cada vez más fuertes'
+                      : 'Jefe: ${_level.bossName}',
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                     color: Color(0xffffd878),
@@ -728,7 +749,9 @@ class _PilotStartOverlay extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  'Nivel $selectedLevel · ${spaceLevels[selectedLevel - 1].name}',
+                  _endless
+                      ? 'Sin fin · parte en el nivel $selectedLevel'
+                      : 'Nivel $selectedLevel · ${_level.name}',
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                     color: Color(0xffa9f4ff),
@@ -781,6 +804,31 @@ class _PilotStartOverlay extends StatelessWidget {
                           color: lvl.level > unlockedLevel
                               ? Colors.white38
                               : selectedLevel == lvl.level
+                              ? const Color(0xff141c38)
+                              : Colors.white,
+                          fontWeight: FontWeight.w800,
+                        ),
+                        materialTapTargetSize: MaterialTapTargetSize.padded,
+                      ),
+                    if (campaignCompleted)
+                      ChoiceChip(
+                        key: const ValueKey('space-endless'),
+                        avatar: Icon(
+                          Icons.all_inclusive_rounded,
+                          size: 18,
+                          color: _endless
+                              ? const Color(0xff141c38)
+                              : const Color(0xffffd34d),
+                        ),
+                        showCheckmark: false,
+                        label: const Text('Sin fin'),
+                        selected: _endless,
+                        onSelected: (_) =>
+                            onSelectLevel(spaceLevels.length + 1),
+                        selectedColor: const Color(0xffffd34d),
+                        backgroundColor: const Color(0xff283875),
+                        labelStyle: TextStyle(
+                          color: _endless
                               ? const Color(0xff141c38)
                               : Colors.white,
                           fontWeight: FontWeight.w800,

@@ -33,7 +33,11 @@ Cada nivel cambia el ritmo, la reacción, la espera entre bombas y si busca o en
 
 En los últimos 45 s (`suddenDeath`) el borde se cierra casilla por casilla, con 1,5 s de aviso (`closeWarning`) y un bloque propio de cada arena. La IA evita las casillas marcadas.
 
-**Solo funciona contra la IA.** En línea manda `functions/bomber_engine.cjs`, que todavía no conoce esta regla: hay que sumarla ahí antes de mostrarla en un duelo.
+En línea la aplica `functions/bomber_engine.cjs` y el cliente solo la dibuja. Cada sala nueva lleva `suddenDeath: true`; una creada antes del despliegue no la trae y termina como siempre. Las cifras están repetidas en `config` y en `BomberConfig`: cámbialas en los dos lados.
+
+## Revancha
+
+La revancha abre una sala nueva y la anota en la anterior (`rematch`); la nueva recuerda de dónde viene (`rematchOf`). Si quien la pidió cancela o sale, el servidor borra esa marca para que el rival no entre a una sala vacía.
 
 ## Resultado
 

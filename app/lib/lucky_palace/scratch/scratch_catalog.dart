@@ -33,6 +33,7 @@ class ScratchTheme {
   final int accent;
   final List<String> symbols;
   String asset(String layer) => '$scratchAssetRoot/tickets/$id/$layer.png';
+  String get cover => '$scratchAssetRoot/tickets/$id/cover_preview.webp';
   static const all = [
     ScratchTheme(
       'patita_suerte',

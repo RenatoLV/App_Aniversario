@@ -1,3 +1,4 @@
+import 'lucky_free_frame.dart';
 import 'data/lucky_prize_repository.dart';
 import 'dart:math' as math;
 import 'dart:async';
@@ -128,6 +129,15 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
   int get shownFreeSpins => _suspense && round != null
       ? round!.before.remaining - (round!.freeSpin ? 1 : 0)
       : bonus.remaining;
+
+  /// What the free spins of this run have paid, without giving away the one
+  /// that is still turning.
+  int _freeWon = 0;
+  bool get _freeRun => shownFreeSpins > 0 || (_suspense && round!.freeSpin);
+  int get shownFreeWon => _suspense && receipt != null && round!.freeSpin
+      ? _freeWon - receipt!.gross
+      : _freeWon;
+
   LuckyRound? get lastResult =>
       started && !visualSettled ? previousRound : round;
   bool get financial =>
@@ -400,6 +410,7 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
       previousRound = round;
       priorDisplayedReceipt = displayedReceipt;
       displayedReceipt = result;
+      _freeWon = result.round.freeSpin ? _freeWon + result.gross : 0;
       round = result.round;
       receipt = result;
       presentingRepository = repo;
@@ -443,6 +454,13 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
     } finally {
       acknowledgements.remove(repo);
       if (mounted) setState(() {});
+    }
+    if (confirmed &&
+        repo.origin == LuckyOrigin.local &&
+        finished != null &&
+        finished.evaluation.total >= 10 * finished.simulatedCost &&
+        finished.simulatedCost > 0) {
+      unawaited(widget.store?.unlockAchievement('casino:jackpot'));
     }
     if (confirmed && mounted && repository == repo && finished != null) {
       _afterRound(finished);
@@ -609,7 +627,8 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
   void _beginMachineAudio() {
     _silenceMachineAudio();
     final actualReward = round != null
-        ? round!.evaluation.total > round!.simulatedCost
+        ? round!.evaluation.total > round!.simulatedCost ||
+              round!.grantedSpins > 0
         : frame.hasReward;
     for (final cue in machineSound.begin(
       hasReward: actualReward,
@@ -1010,6 +1029,8 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
     }
     if (!mounted) return;
     setState(() {});
+    // The prizes, and with them the wheel, also open from the tickets.
+    if (local is LocalLuckyRoundRepository) unawaited(_checkWheel(local));
     if (resume && !userPaused && !backgrounded) {
       unawaited(clock.forward());
       _resumeMachineAudio();
@@ -1152,7 +1173,7 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
         style: LuckyPalette.text(16),
       ),
       Text(
-        bonus.remaining > 0
+        shownFreeSpins > 0
             ? 'Siguiente giro: gratis. Costo 0.'
             : 'Siguiente giro: costo ${payRules.wager}.',
         key: const ValueKey('lucky-next-cost'),
@@ -1270,7 +1291,13 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
                   : const Duration(milliseconds: 220),
               child: KeyedSubtree(
                 key: ValueKey(gallery ? 'symbols-gallery' : 'cabinet-play'),
-                child: gallery ? _gallery() : _machine(!policy.landscape),
+                child: gallery
+                    ? _gallery()
+                    : LuckyFreeFrame(
+                        on: _freeRun,
+                        won: shownFreeWon,
+                        child: _machine(!policy.landscape),
+                      ),
               ),
             ),
           ),

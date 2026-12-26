@@ -19,7 +19,7 @@ Hay dos monedas, ambas sin valor real y calculadas en el dispositivo. La app no 
 | Misiones de hoy | 60 por cada una y 120 más al completar las tres |
 | Hierba gatera del patio | 60 cada tres riegos, uno por día |
 | Reciclar repetidas | 3 a 500 por copia según rareza (`GameStore.recycleCoins`) |
-| Logros | 300 a 2.500, en `GameStore.achievementRewards` |
+| Logros | 200 a 2.500, en `GameStore.achievementRewards` |
 
 ## Misiones y logros
 
@@ -31,6 +31,12 @@ Hay dos monedas, ambas sin valor real y calculadas en el dispositivo. La app no 
 ## Reciclar repetidas
 
 `GameStore.recyclable` ofrece solo copias normales sobrantes. Siempre queda la mejor copia de cada carta y nunca se tocan los foils. Reciclar debe valer menos que un sobre: `test/daily_goals_test.dart` abre 6.000 y lo comprueba. Si subes un valor, corre esa prueba.
+
+La pantalla de reciclaje separa por rareza y deja sin marcar desde legendaria.
+
+## Premios que no son monedas
+
+Lucky Palace entrega dos objetos para la casita (`viprug` y `lucky777`), una vez cada uno. No se venden ni se devuelven, así que no abren otra vía de fichas a monedas. El regalo de Maruversary se cobra una vez por año juntos (`claimMaruversaryGift`).
 
 ## En qué se gastan
 

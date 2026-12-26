@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'game_audio.dart';
 import 'achievements.dart';
 import 'daily_goals.dart';
 import 'football_game.dart';
@@ -270,9 +271,15 @@ class GameStore extends ChangeNotifier {
     won: false,
   );
   static const maruversaryGiftId = 'maruversary:first-year:gift';
-  bool get maruversaryGiftClaimed => _gameRewards.contains(maruversaryGiftId);
-  Future<void> claimMaruversaryGift() =>
-      rewardGameCoins(maruversaryGiftId, 1200);
+
+  /// One gift for each year together; the first keeps its old receipt.
+  static String maruversaryGiftOf(int year) =>
+      year <= 1 ? maruversaryGiftId : 'maruversary:year-$year:gift';
+  bool ownsMaruversaryGift(int year) =>
+      _gameRewards.contains(maruversaryGiftOf(year));
+  bool get maruversaryGiftClaimed => ownsMaruversaryGift(1);
+  Future<void> claimMaruversaryGift([int year = 1]) =>
+      rewardGameCoins(maruversaryGiftOf(year), 1200);
   bool ownsCasinoPrize(String id) =>
       _gameRewards.contains(luckyPrize(id).claimId);
   String get casinoPrizeOwner => prefs.getString('firebase.owner') ?? 'guest';
@@ -283,6 +290,7 @@ class GameStore extends ChangeNotifier {
       if (prize.clothingId != null) {
         await catCare.unlockClothing(clothingById(prize.clothingId)!);
       }
+      if (prize.decorId case final decor?) await catCare.unlockDecor(decor);
     }
     await save(mural: false);
     if (saveError != null) throw StateError(saveError!);
@@ -313,6 +321,17 @@ class GameStore extends ChangeNotifier {
     'cards:50': ('Colección: 50 cartas distintas', 500),
     'cards:200': ('Colección: 200 cartas distintas', 1500),
     'casita:wardrobe': ('Casita: 15 prendas en el ropero', 400),
+    'space:level8': ('Miau Invaders: nivel 8 en Sin fin', 1000),
+    'space:combo15': ('Miau Invaders: racha de 15', 400),
+    'zombies:boss': ('Zombies: vencer al Dr. Cat-trófico', 1500),
+    'football:shootout': ('Fútbol: ganar una tanda de 5', 300),
+    'wordlady:notebook15': ('Wordlady: 15 chilenismos', 300),
+    'wordlady:notebook40': ('Wordlady: 40 chilenismos', 700),
+    'wordlady:notebookAll': ('Wordlady: el cuaderno completo', 2000),
+    'cards:celestial': ('Colección: una carta celestial', 800),
+    'bloc:first': ('Nuestro bloc: la primera nota', 200),
+    'patio:catnip': ('Patio: cosechar hierba gatera', 200),
+    'casino:jackpot': ('Lucky Palace: ganar 10 veces lo jugado', 500),
   };
   static const spaceCampaignAchievement = 'space:campaign';
   static const spaceRepeatVictoryCoins = 150;
@@ -350,6 +369,32 @@ class GameStore extends ChangeNotifier {
     if (changed) await save(mural: false);
   }
 
+  /// Chilean words in Lady's notebook.
+  int get chileanWords {
+    try {
+      final saved = jsonDecode(prefs.getString('wordle.v1') ?? '{}');
+      final found = saved is Map ? saved['notebook'] : null;
+      return found is List ? found.toSet().length : 0;
+    } on FormatException {
+      return 0;
+    }
+  }
+
+  /// Stars of a mission of Marus vs Zombies.
+  int zombieStars(int level) {
+    try {
+      final saved = jsonDecode(prefs.getString('marusZombies.v1') ?? '{}');
+      final stars = saved is Map ? saved['stars'] : null;
+      final won = stars is Map ? stars['$level'] : null;
+      return won is int ? won : 0;
+    } on FormatException {
+      return 0;
+    }
+  }
+
+  /// Furthest level of the campaign of Miau Invaders, from 1 to 5.
+  int get spaceLevel => (prefs.getInt('space.unlocked') ?? 1).clamp(1, 5);
+
   /// Furthest level of Candy; past the last one the campaign is over.
   int get candyLevel {
     try {
@@ -384,6 +429,7 @@ class GameStore extends ChangeNotifier {
       coins += catnipCoins;
     }
     await save(mural: false);
+    if (harvest) await unlockAchievement('patio:catnip');
     return harvest;
   }
 
@@ -987,9 +1033,20 @@ class GameStore extends ChangeNotifier {
       );
 
   /// Sticks a note on the bloc from anywhere in the app.
-  Future<void> pinNote(PocketNote note) {
+  /// Throws when the device could not keep it: whoever pins says it's done.
+  Future<void> pinNote(PocketNote note) async {
     notes.add(note);
-    return saveNote(note, waitForSync: false);
+    GameAudio.instance.play(GameSfx.paper);
+    await saveNote(note, waitForSync: false);
+    if (muralError == null && !(_legacyMural && saveError != null)) return;
+    // Already in the cloud: it is kept there.
+    if (note.cloudId != null && !_dirtyNotes.contains(note.cloudId)) return;
+    // Trying again adds it anew, so this one must not stay as a double.
+    notes.remove(note);
+    _dirtyNotes.remove(note.cloudId);
+    _noteFields.remove(note.cloudId);
+    notifyListeners();
+    throw StateError('nota sin guardar');
   }
 
   Future<void> saveNote(
@@ -1012,7 +1069,8 @@ class GameStore extends ChangeNotifier {
       note.cloudId ??= _noteCloud.newId();
       _dirtyNotes.add(note.cloudId!);
     }
-    await save();
+    // A note has no coins or cards: the progress is not written again.
+    await save(progress: false);
     if (waitForSync) {
       await _flushNotes();
     } else {
@@ -1740,6 +1798,9 @@ class GameStore extends ChangeNotifier {
     await save(mural: false);
     return paid;
   }
+
+  /// Pins a line on Nuestro bloc, for the results worth keeping.
+  Future<void> keepMoment(String text) => pinNote(newNote(text));
 
   void newGame() {
     game = BlockGame();

@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.17.0+1047
+version: 1.18.0+1048
 
 environment:
   sdk: ^3.9.2
@@ -93,14 +93,32 @@ flutter:
         - asset: assets/fonts/Nunito-800.ttf
           weight: 800
   assets:
-    - assets/lucky_palace/scratch/asset_manifest.json
-    - assets/lucky_palace/scratch/tickets/patita_suerte/
-    - assets/lucky_palace/scratch/tickets/tesoros_maru/
-    - assets/lucky_palace/scratch/tickets/dulces_lady/
-    - assets/lucky_palace/scratch/tickets/estrellas_suerte/
-    - assets/lucky_palace/scratch/tickets/festival_felino/
+    - assets/lucky_palace/scratch/tickets/patita_suerte/background.png
+    - assets/lucky_palace/scratch/tickets/patita_suerte/reveal_board.png
+    - assets/lucky_palace/scratch/tickets/patita_suerte/foil.png
+    - assets/lucky_palace/scratch/tickets/patita_suerte/frame.png
+    - assets/lucky_palace/scratch/tickets/patita_suerte/cover_preview.webp
+    - assets/lucky_palace/scratch/tickets/tesoros_maru/background.png
+    - assets/lucky_palace/scratch/tickets/tesoros_maru/reveal_board.png
+    - assets/lucky_palace/scratch/tickets/tesoros_maru/foil.png
+    - assets/lucky_palace/scratch/tickets/tesoros_maru/frame.png
+    - assets/lucky_palace/scratch/tickets/tesoros_maru/cover_preview.webp
+    - assets/lucky_palace/scratch/tickets/dulces_lady/background.png
+    - assets/lucky_palace/scratch/tickets/dulces_lady/reveal_board.png
+    - assets/lucky_palace/scratch/tickets/dulces_lady/foil.png
+    - assets/lucky_palace/scratch/tickets/dulces_lady/frame.png
+    - assets/lucky_palace/scratch/tickets/dulces_lady/cover_preview.webp
+    - assets/lucky_palace/scratch/tickets/estrellas_suerte/background.png
+    - assets/lucky_palace/scratch/tickets/estrellas_suerte/reveal_board.png
+    - assets/lucky_palace/scratch/tickets/estrellas_suerte/foil.png
+    - assets/lucky_palace/scratch/tickets/estrellas_suerte/frame.png
+    - assets/lucky_palace/scratch/tickets/estrellas_suerte/cover_preview.webp
+    - assets/lucky_palace/scratch/tickets/festival_felino/background.png
+    - assets/lucky_palace/scratch/tickets/festival_felino/reveal_board.png
+    - assets/lucky_palace/scratch/tickets/festival_felino/foil.png
+    - assets/lucky_palace/scratch/tickets/festival_felino/frame.png
+    - assets/lucky_palace/scratch/tickets/festival_felino/cover_preview.webp
     - assets/lucky_palace/scratch/symbols/png/
-    - assets/lucky_palace/scratch/shared/
     - assets/cuadro.jpg
     - assets/gato_cohete.png
     - assets/moneda.webp

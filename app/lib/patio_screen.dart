@@ -62,6 +62,7 @@ class _PatioScreenState extends State<PatioScreen>
   void initState() {
     super.initState();
     weather = widget.weather ?? PatioWeather(widget.store.prefs);
+    weather.addListener(_weatherChanged);
     weather.start();
     WidgetsBinding.instance.addObserver(this);
     breeze = AnimationController(
@@ -72,6 +73,11 @@ class _PatioScreenState extends State<PatioScreen>
       vsync: this,
       duration: const Duration(seconds: 160),
     );
+  }
+
+  /// The sky, the butterflies and the bar change together.
+  void _weatherChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -145,7 +151,7 @@ class _PatioScreenState extends State<PatioScreen>
     'marus-zombies',
     'Marus vs Zombies',
     '/marus-zombies',
-    (_) => MarusZombiesScreen(store: widget.store),
+    (_) => MarusZombiesScreen(store: widget.store, weather: weather),
   );
 
   Future<void> _uncannyGolf() => _play(
@@ -158,6 +164,7 @@ class _PatioScreenState extends State<PatioScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    weather.removeListener(_weatherChanged);
     breeze.dispose();
     clouds.dispose();
     if (widget.weather == null) weather.dispose();
@@ -193,7 +200,11 @@ class _PatioScreenState extends State<PatioScreen>
               24,
             ),
             children: [
-              PatioWeatherBar(weather: weather, light: light),
+              PatioWeatherBar(
+                weather: weather,
+                light: light,
+                preview: _preview == _PatioPreview.real ? null : _preview.label,
+              ),
               AnimatedBuilder(
                 animation: widget.store.catCare,
                 builder: (context, _) => Column(
@@ -283,26 +294,33 @@ class _PatioScreenState extends State<PatioScreen>
                                 child: AnimatedBuilder(
                                   animation: widget.store.catCare,
                                   // A sleeping cat stays in its bedroom.
-                                  builder: (context, awake) =>
+                                  builder: (context, _) =>
                                       widget.store.catCare.resting(cat)
                                       ? const SizedBox.shrink()
-                                      : awake!,
-                                  child: _Hop(
-                                    count: _hops[cat] ?? 0,
-                                    child: CatActor(
-                                      cat: cat,
-                                      size: catSize,
-                                      showLabel: false,
-                                      active: !MediaQuery.disableAnimationsOf(
-                                        context,
-                                      ),
-                                      sleeping: false,
-                                      movable: true,
-                                      outfit: widget.store.catCare.outfit(cat),
-                                      onPet: () =>
-                                          widget.store.catCare.pet(cat),
-                                    ),
-                                  ),
+                                      : _Hop(
+                                          count: _hops[cat] ?? 0,
+                                          child: _Sheltered(
+                                            cat: cat,
+                                            size: catSize,
+                                            phase: breeze,
+                                            raining: _raining(conditions),
+                                            child: CatActor(
+                                              cat: cat,
+                                              size: catSize,
+                                              showLabel: false,
+                                              active:
+                                                  !MediaQuery.disableAnimationsOf(
+                                                    context,
+                                                  ),
+                                              sleeping: false,
+                                              movable: true,
+                                              outfit: widget.store.catCare
+                                                  .outfit(cat),
+                                              onPet: () =>
+                                                  widget.store.catCare.pet(cat),
+                                            ),
+                                          ),
+                                        ),
                                 ),
                               ),
                             ),
@@ -508,6 +526,46 @@ class _Hop extends StatelessWidget {
       child: child,
     );
   }
+}
+
+bool _raining(PatioConditions? c) =>
+    c != null && (c.sky == PatioSky.rain || c.sky == PatioSky.storm);
+
+/// In the rain each cat brings its umbrella.
+class _Sheltered extends StatelessWidget {
+  const _Sheltered({
+    required this.cat,
+    required this.size,
+    required this.phase,
+    required this.raining,
+    required this.child,
+  });
+  final CatKind cat;
+  final double size;
+  final Animation<double> phase;
+  final bool raining;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    clipBehavior: Clip.none,
+    alignment: Alignment.topCenter,
+    children: [
+      child,
+      if (raining)
+        Positioned(
+          top: -size * .3,
+          child: RainUmbrella(
+            key: ValueKey('patio-umbrella-${cat.name}'),
+            color: cat == CatKind.maru
+                ? const Color(0xff5fb0d8)
+                : const Color(0xfff08aae),
+            size: size * .9,
+            phase: phase,
+          ),
+        ),
+    ],
+  );
 }
 
 enum _PatioPreview {

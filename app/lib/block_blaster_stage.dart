@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import 'juice.dart';
 import 'paw_art.dart';
 import 'cat_character.dart';
 import 'game.dart';
@@ -365,6 +366,15 @@ class BlockBoardPainter extends CustomPainter {
     }
     for (final move in fx.moves) {
       if (move.lines > 0) _clear(canvas, size, cell, move);
+      if (move.clean && !still) {
+        paintConfetti(
+          canvas,
+          Offset.zero & size,
+          fx.age(move) / move.life,
+          seed: move.points,
+          count: 54,
+        );
+      }
     }
   }
 

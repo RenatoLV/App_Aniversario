@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -294,23 +295,53 @@ class _FlyerPainter extends CustomPainter {
 }
 
 /// Catnip that grows with one watering a day.
-class CatnipPot extends StatelessWidget {
+class CatnipPot extends StatefulWidget {
   const CatnipPot({super.key, required this.store, required this.onMessage});
   final GameStore store;
   final ValueChanged<String> onMessage;
 
+  @override
+  State<CatnipPot> createState() => _CatnipPotState();
+}
+
+class _CatnipPotState extends State<CatnipPot>
+    with SingleTickerProviderStateMixin {
+  late final _drink = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1500),
+  );
+  bool _bloom = false, _busy = false;
+  GameStore get store => widget.store;
+
+  @override
+  void dispose() {
+    _drink.dispose();
+    super.dispose();
+  }
+
   Future<void> _water() async {
+    if (_busy) return;
     if (!store.canWaterCatnip) {
-      onMessage('Ya la regaste hoy. Vuelve mañana.');
+      widget.onMessage('Ya la regaste hoy. Vuelve mañana.');
       return;
     }
-    final harvest = await store.waterCatnip();
-    GameAudio.instance.play(harvest ? GameSfx.reveal : GameSfx.place);
-    onMessage(
-      harvest
-          ? '¡Cosecha de hierba gatera! +${GameStore.catnipCoins} monedas'
-          : 'Hierba gatera: ${store.catnipGrowth} de ${GameStore.catnipDays} riegos',
-    );
+    _busy = true;
+    try {
+      final harvest = await store.waterCatnip();
+      GameAudio.instance.play(harvest ? GameSfx.reveal : GameSfx.place);
+      if (!mounted) return;
+      _bloom = harvest;
+      if (!MediaQuery.disableAnimationsOf(context)) {
+        unawaited(_drink.forward(from: 0));
+      }
+      widget.onMessage(
+        harvest
+            ? '¡Cosecha de hierba gatera! +${GameStore.catnipCoins} monedas'
+            : 'Hierba gatera: ${store.catnipGrowth} de ${GameStore.catnipDays} riegos',
+      );
+    } finally {
+      _busy = false;
+    }
   }
 
   @override
@@ -328,8 +359,16 @@ class CatnipPot extends StatelessWidget {
         child: SizedBox(
           width: 56,
           height: 64,
-          child: CustomPaint(
-            painter: _PotPainter(store.catnipGrowth, store.canWaterCatnip),
+          child: AnimatedBuilder(
+            animation: _drink,
+            builder: (context, _) => CustomPaint(
+              painter: _PotPainter(
+                store.catnipGrowth,
+                store.canWaterCatnip,
+                drink: _drink.isAnimating ? _drink.value : 1,
+                bloom: _bloom,
+              ),
+            ),
           ),
         ),
       ),
@@ -338,7 +377,18 @@ class CatnipPot extends StatelessWidget {
 }
 
 class _PotPainter extends CustomPainter {
-  const _PotPainter(this.growth, this.thirsty);
+  const _PotPainter(
+    this.growth,
+    this.thirsty, {
+    this.drink = 1,
+    this.bloom = false,
+  });
+
+  /// From the first drop to the grown stem, 0 to 1.
+  final double drink;
+
+  /// The harvest: it flowers and the coins go up.
+  final bool bloom;
   final int growth;
   final bool thirsty;
 
@@ -349,12 +399,17 @@ class _PotPainter extends CustomPainter {
       ..color = const Color(0xff3f8f4f)
       ..strokeWidth = 2.5
       ..strokeCap = StrokeCap.round;
-    final tall = 9.0 + growth * 11;
+    final sprout = Curves.elasticOut.transform(
+      ((drink - .35) / .65).clamp(0.0, 1.0),
+    );
+    final watering = drink < 1;
+    final height = bloom && watering ? GameStore.catnipDays : growth;
+    final tall = 9.0 + height * 11 - (watering ? 11 * (1 - sprout) : 0);
     for (final lean in [-.35, 0.0, .35]) {
       final tip = Offset(x + lean * tall, soil - tall * (1 - lean.abs() * .5));
       canvas.drawLine(Offset(x, soil), tip, stem);
-      for (var i = 1; i <= growth + 1; i++) {
-        final at = Offset.lerp(Offset(x, soil), tip, i / (growth + 1))!;
+      for (var i = 1; i <= height + 1; i++) {
+        final at = Offset.lerp(Offset(x, soil), tip, i / (height + 1))!;
         for (final side in [-1.0, 1.0]) {
           canvas.drawOval(
             Rect.fromCenter(
@@ -382,6 +437,55 @@ class _PotPainter extends CustomPainter {
         ),
         Paint()..color = const Color(0xffdd8a60),
       );
+    if (watering) {
+      final water = Paint()
+        ..color = const Color(0xff58b4ec)
+        ..strokeWidth = 2.4
+        ..strokeCap = StrokeCap.round;
+      for (var i = 0; i < 7; i++) {
+        final t = (drink / .45 - i * .09).clamp(0.0, 1.0);
+        if (t == 0 || t == 1) continue;
+        final at = Offset(x - 13 + i * 13 % 27, soil * t);
+        canvas.drawLine(at, at + const Offset(0, 5), water);
+      }
+      if (bloom && drink > .35) {
+        final open = Curves.easeOutBack.transform(
+          ((drink - .35) / .3).clamp(0.0, 1.0),
+        );
+        for (final (dx, dy) in [(-13.0, 26.0), (0.0, 38.0), (13.0, 26.0)]) {
+          for (var i = 0; i < 5; i++) {
+            canvas.drawCircle(
+              Offset(x + dx, soil - dy) +
+                  Offset.fromDirection(i * math.pi * 2 / 5, 4.2 * open),
+              3 * open,
+              Paint()..color = const Color(0xffb58cf0),
+            );
+          }
+          canvas.drawCircle(
+            Offset(x + dx, soil - dy),
+            2.4 * open,
+            Paint()..color = const Color(0xffffe08a),
+          );
+        }
+        final rise = ((drink - .45) / .55).clamp(0.0, 1.0);
+        final label = TextPainter(
+          text: TextSpan(
+            text: '+${GameStore.catnipCoins}',
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w900,
+              color: const Color(
+                0xfffff0a8,
+              ).withValues(alpha: math.sin(rise * math.pi)),
+              shadows: const [Shadow(color: Color(0xff5a3a00), blurRadius: 3)],
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        label.paint(canvas, Offset(x - label.width / 2, 2 - rise * 26));
+        label.dispose();
+      }
+    }
     if (!thirsty) return;
     // A drop says that today's watering is still pending.
     const drop = Offset(47, 13);
@@ -396,5 +500,82 @@ class _PotPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_PotPainter old) =>
-      old.growth != growth || old.thirsty != thirsty;
+      old.growth != growth ||
+      old.thirsty != thirsty ||
+      old.drink != drink ||
+      old.bloom != bloom;
+}
+
+/// Held over a cat while it rains; it sways with the breeze.
+class RainUmbrella extends StatelessWidget {
+  const RainUmbrella({
+    super.key,
+    required this.color,
+    required this.size,
+    required this.phase,
+  });
+  final Color color;
+  final double size;
+  final Animation<double> phase;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: ExcludeSemantics(
+      child: AnimatedBuilder(
+        animation: phase,
+        builder: (context, child) => Transform.rotate(
+          angle: math.sin(phase.value * math.pi * 8) * .05,
+          child: child,
+        ),
+        child: CustomPaint(
+          size: Size(size, size * .5),
+          painter: _UmbrellaPainter(color),
+        ),
+      ),
+    ),
+  );
+}
+
+class _UmbrellaPainter extends CustomPainter {
+  const _UmbrellaPainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height * .78;
+    final edge = Paint()
+      ..color = const Color(0xff4b3a5c)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..strokeJoin = StrokeJoin.round
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(Offset(w / 2, h * .2), Offset(w / 2, size.height), edge);
+    final top = Path()
+      ..moveTo(0, h)
+      ..quadraticBezierTo(w * .04, 0, w / 2, 0)
+      ..quadraticBezierTo(w * .96, 0, w, h);
+    for (var i = 3; i >= 0; i--) {
+      top.quadraticBezierTo(w * (i + .5) / 4, h * .8, w * i / 4, h);
+    }
+    top.close();
+    canvas
+      ..drawPath(top, Paint()..color = color)
+      ..drawPath(top, edge);
+    for (final side in [-1.0, 1.0]) {
+      canvas.drawPath(
+        Path()
+          ..moveTo(w / 2, 0)
+          ..quadraticBezierTo(
+            w / 2 + side * w * .2,
+            h * .3,
+            w / 2 + side * w * .25,
+            h,
+          ),
+        edge,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_UmbrellaPainter old) => old.color != color;
 }

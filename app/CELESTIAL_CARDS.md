@@ -8,9 +8,8 @@ sus índices guardados. Las celestiales usan IDs permanentes desde 10000 y rarez
 
 ## Agregar GIF
 
-1. Copiar nuevos GIF animados a `C:\Users\renat\Downloads\CARTAS CELESTIALES`.
-2. Desde `app`, ejecutar `python tool/import_celestials.py` (requiere Pillow).
-   También se puede indicar otra carpeta con `--source "ruta"`.
+1. Reunir los GIF animados nuevos en una carpeta.
+2. Desde `app`, ejecutar `python tool/import_celestials.py --source "ruta"` (requiere Pillow).
 3. Ejecutar `dart format lib/celestial_cards.dart`, revisar los nombres y comentarios
    de Maru y Lady en `tool/celestial_catalog.json`, y repetir la importación si se editó
    ese catálogo. Los archivos originales se copian sin recodificarlos. Después,
@@ -24,10 +23,11 @@ sus índices guardados. Las celestiales usan IDs permanentes desde 10000 y rarez
 
 Se reparten nuevas cartas al volumen con menos celestiales, sin cambiar el volumen
 ni el ID de cartas anteriores. Repetir la importación no duplica archivos idénticos.
+La carta 10036 no viene de un GIF: su dibujo lo genera `tool/shower_card_art.dart`.
 Retirar un GIF de la carpeta de origen no elimina cartas que los jugadores ya poseen.
 Para sustituir una animación manteniendo su carta, reemplazar el archivo de origen
 conservando su nombre. Usar GIF en bucle continuo para que la animación no termine.
-La app necesita una nueva compilación para incorporar nuevos GIF; no lee Downloads
+La app necesita una nueva compilación para incorporar nuevos GIF; no los descarga
 desde el teléfono. El catálogo contiene 45 cartas: 23 en Vol. 1 y 22 en Vol. 2. Los IDs y volúmenes anteriores se conservan.
 
 ## Reproducción y guardado
@@ -45,7 +45,7 @@ la carta permite seguir viendo el GIF. Una fotografía captura el fotograma visi
 Los inventarios guardan únicamente ID, copias, rareza y acabado en el progreso
 existente de Firebase. La función de intercambio reconoce la rareza celestial.
 La apertura entrega exactamente una carta: el primer sobre del día local cuesta 20
-monedas y los siguientes 50, compartiendo el descuento entre ambos volúmenes. La animación
+monedas y cada uno de los siguientes sube 5, hasta 70, compartiendo la cuenta entre ambos volúmenes. La animación
 no concede premios adicionales ni cambia la probabilidad. Una celestial también
 reinicia la garantía de legendaria o superior.
 

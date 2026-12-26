@@ -6,10 +6,11 @@ import 'app_state.dart';
 import 'cat_character.dart';
 import 'christmas_decor.dart';
 import 'christmas_season.dart';
-import 'game_audio.dart';
 import 'house_day_cycle.dart';
 import 'house_decor_art.dart';
 import 'house_decor_tray.dart';
+import 'house_items.dart';
+import 'house_items_layer.dart';
 import 'maruversary.dart';
 import 'patio_art.dart';
 import 'patio_weather.dart';
@@ -46,6 +47,10 @@ class CatRoom extends StatefulWidget {
   /// While decorating, each object shows a button that opens its options.
   final DecorSlot? decorSlot;
   final ValueChanged<DecorSlot>? onDecorSlot;
+
+  /// Lets the objects be dragged; it receives where the picture and the corner
+  /// are.
+  final Widget Function(Map<DecorSlot, Rect> fixed)? itemsEditor;
   const CatRoom({
     super.key,
     this.ownedCards = const [],
@@ -61,6 +66,7 @@ class CatRoom extends StatefulWidget {
     this.onDecorate,
     this.decorSlot,
     this.onDecorSlot,
+    this.itemsEditor,
   });
   @override
   State<CatRoom> createState() => _CatRoomState();
@@ -289,8 +295,7 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
   }
 
   void _pet(CatKind cat) {
-    CatCareScope.maybeOf(context)?.pet(cat);
-    GameAudio.instance.play(GameSfx.kitten);
+    CatCareScope.maybeOf(context)?.pet(cat); // CatActor already meows.
     setState(() => _purring = cat);
     _clearPurr?.cancel();
     if (_reducedMotion == true) {
@@ -391,6 +396,27 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
           final decorating = widget.onDecorSlot != null;
           final cornerWidth = (height * .30).clamp(62.0, 92.0);
           final cornerHeight = (height * .42).clamp(88.0, 128.0);
+          final scene = Size(width, height);
+          final pictureAt = shifted(
+            Rect.fromLTWH(
+              width - (hasDoor ? pictureRight : 16) - pictureSize,
+              34,
+              pictureSize,
+              pictureSize,
+            ),
+            decor.moved[DecorSlot.wall],
+            scene,
+          );
+          final cornerAt = shifted(
+            Rect.fromLTWH(
+              width * .34,
+              height - 38 - cornerHeight,
+              cornerWidth,
+              cornerHeight,
+            ),
+            decor.moved[DecorSlot.corner],
+            scene,
+          );
           final care = CatCareScope.maybeOf(context);
           bool asleep(CatKind cat) => care?.resting(cat) ?? false;
           final waiting = widget.onFeedCat == null ? null : widget.hungryCat;
@@ -646,11 +672,8 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                             ),
                           ),
                         ),
-                      Positioned(
-                        top: 34,
-                        right: hasDoor ? pictureRight : 16,
-                        width: pictureSize,
-                        height: pictureSize,
+                      Positioned.fromRect(
+                        rect: pictureAt,
                         child: HouseWallArt(
                           kind: decor.wall,
                           poster: decor.poster,
@@ -725,9 +748,8 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                           child: HouseTimeBadge(light: light),
                         ),
                       ),
-                      Positioned(
-                        left: width * .34,
-                        bottom: 38,
+                      Positioned.fromRect(
+                        rect: cornerAt,
                         child: AnimatedBuilder(
                           animation: _life,
                           builder: (context, _) => HouseCorner(
@@ -739,6 +761,13 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                             phase: _life.value,
                             treeKey: const ValueKey('christmas-room-tree'),
                           ),
+                        ),
+                      ),
+                      Positioned.fill(
+                        child: HouseItemsView(
+                          decor.items,
+                          accent: accent,
+                          night: light.night,
                         ),
                       ),
                       if (celebrating)
@@ -862,10 +891,12 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                                       -jump - hop - (_dragging == cat ? 5 : 0),
                                     ),
                                 child: GestureDetector(
-                                  onLongPressStart: (_) {
-                                    _dragStart = position;
-                                    setState(() => _dragging = cat);
-                                  },
+                                  onLongPressStart: resting
+                                      ? null
+                                      : (_) {
+                                          _dragStart = position;
+                                          setState(() => _dragging = cat);
+                                        },
                                   onLongPressMoveUpdate: (details) =>
                                       setState(() {
                                         _positions[cat] = Offset(
@@ -935,6 +966,7 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                                                 movable: false,
                                                 showLabel: false,
                                                 showShadow: false,
+                                                petWhenAngry: cat == hungry,
                                                 onPet: cat == hungry
                                                     ? () =>
                                                           widget.onFeedCat!(cat)
@@ -943,6 +975,7 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                                             ),
                                           ),
                                           if (cards &&
+                                              !resting &&
                                               _heldCards.containsKey(cat))
                                             Positioned(
                                               left:
@@ -1271,28 +1304,22 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                             ),
                           ),
                         ),
-                      if (decorating)
+                      if (widget.itemsEditor != null)
+                        Positioned.fill(
+                          child: widget.itemsEditor!({
+                            if (decor.wall != 'none') DecorSlot.wall: pictureAt,
+                            if (decor.corner != 'none')
+                              DecorSlot.corner: cornerAt,
+                          }),
+                        )
+                      else if (decorating)
                         for (final (slot, at) in [
                           (
                             DecorSlot.window,
                             Offset(14 + windowWidth / 2, 16 + windowHeight / 2),
                           ),
-                          (
-                            DecorSlot.wall,
-                            Offset(
-                              width -
-                                  (hasDoor ? pictureRight : 16) -
-                                  pictureSize / 2,
-                              34 + pictureSize / 2,
-                            ),
-                          ),
-                          (
-                            DecorSlot.corner,
-                            Offset(
-                              width * .34 + cornerWidth / 2,
-                              height - 38 - cornerHeight * .5,
-                            ),
-                          ),
+                          (DecorSlot.wall, pictureAt.center),
+                          (DecorSlot.corner, cornerAt.center),
                           (DecorSlot.palette, Offset(34, height * .55)),
                           (
                             DecorSlot.seat,
@@ -1315,7 +1342,9 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
               ),
               const SizedBox(height: 7),
               Text(
-                decorating
+                widget.itemsEditor != null
+                    ? 'Arrastra los objetos para ordenarlos'
+                    : decorating
                     ? 'Toca un objeto de la sala para cambiarlo'
                     : hungry == null
                     ? 'Tócalos para darles cariño · mantén presionado y arrastra para moverlos'
@@ -1431,6 +1460,14 @@ class _RoomBackdrop extends CustomPainter {
         ).createShader(Offset.zero & s),
     );
 
+    paintWallpaper(
+      c,
+      Rect.fromLTWH(0, 0, s.width, s.height * .62),
+      decor.paper,
+      decorAccent(decor.palette),
+      night: light.night,
+    );
+
     // Subtle dado rail / wall wainscoting shadow line so walls feel cozy.
     final railY = s.height * .62;
     c.drawLine(
@@ -1453,6 +1490,13 @@ class _RoomBackdrop extends CustomPainter {
     for (var x = 0.0; x < s.width; x += 60) {
       c.drawLine(Offset(x, floorTop), Offset(x - 15, s.height), p);
     }
+    paintHouseFloor(
+      c,
+      Rect.fromLTRB(0, floorTop, s.width, s.height),
+      decor.floor,
+      decorAccent(decor.palette),
+      night: light.night,
+    );
 
     // Architectural baseboard (zócalo) along the wall-floor seam.
     final baseboardColor = light.tint(
@@ -1917,7 +1961,7 @@ class WindowLandscape extends CustomPainter {
     }
 
     // Distant Santa sleigh silhouette gliding across night/dusk skies.
-    if (light.night > .18 && !storm) {
+    if (isChristmasSeason && light.night > .18 && !storm) {
       final glide = reduced ? .52 : ((cloudPhase * 3.5 + .15) % 1.3 - .15);
       final sx = s.width * glide;
       final sy = s.height * (.24 + math.sin(glide * math.pi * 2) * .04);
@@ -1958,7 +2002,7 @@ class WindowLandscape extends CustomPainter {
     }
 
     // Subtle festive winter snow sparkles outside the window + heavy snow/rain.
-    if (!wet && sky != PatioSky.snow) {
+    if (isChristmasSeason && !wet && sky != PatioSky.snow) {
       for (var i = 0; i < 8; i++) {
         final fx =
             s.width * (((i * 23 / 100) + (reduced ? 0 : t * .18)) % 1.04 - .02);
@@ -2043,35 +2087,37 @@ class WindowLandscape extends CustomPainter {
       ..color = const Color(0xfff6eee2)
       ..strokeWidth = 3;
     // Frosty corner highlights & delicate pine garland along the window top frame.
-    for (final cx in [0.0, s.width]) {
-      c.drawCircle(
-        Offset(cx, 0),
-        s.width * .11,
-        Paint()..color = Colors.white.withValues(alpha: .22),
+    if (isChristmasSeason) {
+      for (final cx in [0.0, s.width]) {
+        c.drawCircle(
+          Offset(cx, 0),
+          s.width * .11,
+          Paint()..color = Colors.white.withValues(alpha: .22),
+        );
+      }
+      final panePine = Paint()
+        ..color = const Color(0xff266647).withValues(alpha: .85)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.2
+        ..strokeCap = StrokeCap.round;
+      c.drawPath(
+        Path()
+          ..moveTo(0, 2)
+          ..quadraticBezierTo(s.width * .25, 11, s.width * .5, 2)
+          ..quadraticBezierTo(s.width * .75, 11, s.width, 2),
+        panePine,
       );
-    }
-    final panePine = Paint()
-      ..color = const Color(0xff266647).withValues(alpha: .85)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3.2
-      ..strokeCap = StrokeCap.round;
-    c.drawPath(
-      Path()
-        ..moveTo(0, 2)
-        ..quadraticBezierTo(s.width * .25, 11, s.width * .5, 2)
-        ..quadraticBezierTo(s.width * .75, 11, s.width, 2),
-      panePine,
-    );
-    const paneBulbs = [
-      Color(0xffffe278),
-      Color(0xffe9535c),
-      Color(0xff77dcff),
-      Color(0xff8fe69a),
-    ];
-    for (var i = 0; i < 6; i++) {
-      final bx = s.width * (.12 + i * .152);
-      final by = 5.5 + (i % 2) * 2.5;
-      c.drawCircle(Offset(bx, by), 1.5, Paint()..color = paneBulbs[i % 4]);
+      const paneBulbs = [
+        Color(0xffffe278),
+        Color(0xffe9535c),
+        Color(0xff77dcff),
+        Color(0xff8fe69a),
+      ];
+      for (var i = 0; i < 6; i++) {
+        final bx = s.width * (.12 + i * .152);
+        final by = 5.5 + (i % 2) * 2.5;
+        c.drawCircle(Offset(bx, by), 1.5, Paint()..color = paneBulbs[i % 4]);
+      }
     }
     c.drawLine(Offset(s.width / 2, 0), Offset(s.width / 2, s.height), frame);
     c.drawLine(
@@ -2112,19 +2158,21 @@ class WindowLandscape extends CustomPainter {
             const Color(0xff253349),
           ),
       );
-      // Frosty snow tip on each pine.
-      c.drawPath(
-        Path()
-          ..moveTo(dx, s.height * .43)
-          ..lineTo(dx - 3.6, s.height * .57)
-          ..lineTo(dx + 3.6, s.height * .57)
-          ..close(),
-        Paint()
-          ..color = light.tint(
-            const Color(0xfff5fbff),
-            const Color(0xff9bb3cc),
-          ),
-      );
+      if (isChristmasSeason || conditions?.sky == PatioSky.snow) {
+        // Frosty snow tip on each pine.
+        c.drawPath(
+          Path()
+            ..moveTo(dx, s.height * .43)
+            ..lineTo(dx - 3.6, s.height * .57)
+            ..lineTo(dx + 3.6, s.height * .57)
+            ..close(),
+          Paint()
+            ..color = light.tint(
+              const Color(0xfff5fbff),
+              const Color(0xff9bb3cc),
+            ),
+        );
+      }
       if (n == 2 && isChristmasSeason) {
         // Lit Christmas pine tree in the center of the hill!
         c.drawCircle(

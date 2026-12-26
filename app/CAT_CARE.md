@@ -8,14 +8,14 @@ su conjunto de ropa y su dormitorio. Las cinco pestañas (**Sala**, **Comida**, 
 visibles al desplazarse y comparten la luz del día y la decoración elegida. Cocina, baño y armario tienen un escenario más amplio,
 muebles propios y fondos separados de las animaciones del gato.
 
-- **Decorar (`house_decor*.dart`):** entra desde la brocha en Inicio o con «Decorar» en cualquier cuarto para cambiar colores, ventana, pared, cojín, rincón y alfombra (según lo disponible en cada sala). Los cambios se ven y se guardan al instante en `catCare.house`. La puerta al patio no se quita y adopta la paleta de la sala.
+- **Decorar (`house_decor*.dart`):** entra desde la brocha en Inicio o con «Decorar» en cualquier cuarto para cambiar colores, ventana, pared, cojín, rincón, alfombra, papel mural y piso (según lo disponible en cada sala). También se agregan hasta 24 objetos por cuarto, de un catálogo de 78, que se arrastran para ordenarlos. Los cambios se ven y se guardan al instante en `catCare.house`. La puerta al patio no se quita y adopta la paleta de la sala.
 
 - **Comida:** abre el refri y elige entre diez alimentos. La puerta se abre con
   animación y muestra sus estantes. Desliza la fila de alimentos; mantén uno
   durante un instante para arrastrarlo. La vista vuelve al gato al iniciar el
   arrastre. También puedes tocar una comida y usar el botón para alimentarlo.
   Cada alimento tiene dibujos, movimientos y efectos propios antes de recuperar
-  comida y cariño: croquetas, pescado, churú, atún, salmón, pollo, camarón, huevo,
+  comida y cariño: croquetas, pescado, churu, atún, salmón, pollo, camarón, huevo,
   calabaza y caldo.
   El refri muestra existencias y permite comprar porciones por 10–40 monedas.
   Alimentar consume una porción; ambos gatos comparten inventario. La migración
@@ -28,7 +28,7 @@ muebles propios y fondos separados de las animaciones del gato.
   sigue limpiando aunque mantengas el dedo quieto y borra progresivamente las manchas
   de lodo; la limpieza se recupera cuando terminas el enjuague. También puedes
   tocar al gato para aplicar la herramienta elegida.
-- **Ropa:** combina cuello (collar/pañuelo), cabeza (gorro), cara (lentes y accesorios faciales, guardados en `ClothingSlot.eyes`) y cuerpo (polera). Las prendas sin comprar se prueban antes de confirmar con «Comprar y aplicar (X monedas)», mostrando total y saldo. Toca otra vez una prenda equipada para quitarla, o pulsa «Quitar todo». La vista vuelve al probador y el cambio aparece con un pequeño rebote y destellos.
+- **Ropa:** combina cuello (collar/pañuelo), cabeza (gorro), cara (lentes y accesorios faciales, guardados en `ClothingSlot.eyes`) y cuerpo (polera). Las prendas sin comprar se prueban antes de confirmar con «Comprar y aplicar (X monedas)», mostrando total y saldo. Toca otra vez una prenda equipada para quitarla, o toca «Quitar todo». La vista vuelve al probador y el cambio aparece con un pequeño rebote y destellos.
 - **Dormitorio:** cada gato conserva su propia habitación. Elige entre cuatro
   paletas, tres camitas, alfombra redonda o de patitas, plantita/libros/juguetes y
   lámpara encendida o apagada. Las cartas que ya tienes pueden convertirse en

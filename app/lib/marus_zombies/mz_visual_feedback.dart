@@ -76,7 +76,7 @@ class MzVisualFeedback {
   final _seenTuna = <MzEffect>{}, _seenContacts = <MzEffect>{};
   final _powers = <int, double>{}, _resourceBirths = <int, double>{};
   final _poweredShots = <int>{};
-  final _arcs = <int, int?>{};
+  final _arcs = <int, (int, double, int?)>{};
   final _burstShots = <int>{}, _lastShotIds = <int>{};
   final _copyBirths = <int, double>{};
   final _seenBooms = <MzEffect>{}, _bombBooms = <MzEffect>{};
@@ -206,16 +206,33 @@ class MzVisualFeedback {
     final croquetteTargets = <int>{};
     for (final entry in _arcs.entries) {
       if (shotIds.contains(entry.key)) continue;
-      final old = _previous[entry.value];
-      if (old == null ||
-          !newContacts.any(
-            (f) => f.row == old.row && (f.x - old.x).abs() < .4,
-          )) {
-        continue;
-      }
-      croquetteTargets.add(entry.value!);
+      final (row, x, prey) = entry.value;
+      final contacts = newContacts.where(
+        (f) =>
+            f.row == row &&
+            (f.x - (_previous[prey]?.x ?? x)).abs() <
+                (_previous[prey] == null ? .6 : .4),
+      );
+      if (contacts.isEmpty) continue;
+      // Without its prey it lands on whoever comes next in the row.
+      final hit = _previous[prey] != null
+          ? prey
+          : sim.invaders
+                .where(
+                  (e) => e.row == row && (e.x - contacts.first.x).abs() < .4,
+                )
+                .firstOrNull
+                ?.id;
+      if (hit == null) continue;
+      croquetteTargets.add(hit);
       _event(
-        MzVisualEvent('croquetteHit', old.row, old.x, sim.time, entry.value!),
+        MzVisualEvent(
+          'croquetteHit',
+          row,
+          _previous[hit]?.x ?? contacts.first.x,
+          sim.time,
+          hit,
+        ),
       );
     }
     if (_initialized) {
@@ -411,7 +428,7 @@ class MzVisualFeedback {
       ..addEntries(
         sim.projectiles
             .where((p) => p.arc)
-            .map((p) => MapEntry(p.id, p.target)),
+            .map((p) => MapEntry(p.id, (p.row, p.x, p.target))),
       );
     final shots = <int>{};
     for (final p in sim.projectiles) {

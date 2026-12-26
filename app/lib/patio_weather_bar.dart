@@ -8,7 +8,11 @@ class PatioWeatherBar extends StatelessWidget {
     super.key,
     required this.weather,
     required this.light,
+    this.preview,
   });
+
+  /// The sky being tried out, instead of the real one.
+  final String? preview;
   final PatioWeather weather;
   final HouseLight light;
   @override
@@ -16,7 +20,9 @@ class PatioWeatherBar extends StatelessWidget {
     animation: weather,
     builder: (context, _) {
       final data = weather.conditions;
-      final text = data == null
+      final text = preview != null
+          ? 'Vista previa: $preview'
+          : data == null
           ? (weather.busy ? 'Buscando clima…' : 'Clima no disponible')
           : '${data.label} · ${data.temperature.round()} °C${weather.cached ? ' · guardado' : ''}';
       final large = MediaQuery.textScalerOf(context).scale(1) > 1.3;

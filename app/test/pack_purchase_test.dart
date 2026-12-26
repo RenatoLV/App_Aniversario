@@ -290,7 +290,8 @@ void main() {
         2,
       );
       expect(find.byKey(ValueKey('cat-card-$chosen')), findsOneWidget);
-      expect(store.coins, 4575);
+      // The batch holds a celestial, and the first one pays its achievement.
+      expect(store.coins, 4575 + GameStore.achievementRewards['cards:celestial']!.$2);
       expect(store.totalCards, 10);
       await t.pumpWidget(const SizedBox());
       await store.save();

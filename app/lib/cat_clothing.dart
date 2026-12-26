@@ -187,9 +187,16 @@ void paintCatClothingIcon(Canvas canvas, Size size, CatClothing item) {
       canvas.translate(-50, -69);
       paintCatBodyClothing(canvas, outfit);
     case ClothingSlot.head:
-      canvas.translate(50, 56);
-      canvas.scale(1.55);
-      canvas.translate(-50, -21);
+      // These two wrap the whole head and did not fit in the frame.
+      if (item.id == 'astronaut' || item.id == 'hood_winter') {
+        canvas.translate(50, 50);
+        canvas.scale(1.25);
+        canvas.translate(-50, -40);
+      } else {
+        canvas.translate(50, 56);
+        canvas.scale(1.55);
+        canvas.translate(-50, -21);
+      }
       paintCatHeadClothing(canvas, outfit);
     case ClothingSlot.eyes:
       canvas.translate(50, 52);

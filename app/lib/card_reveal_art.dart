@@ -288,6 +288,7 @@ class RewardCard extends StatelessWidget {
     super.key,
     required this.cardId,
     required this.copies,
+    this.fresh,
     required this.rarity,
     required this.finish,
     required this.volume,
@@ -298,6 +299,7 @@ class RewardCard extends StatelessWidget {
   });
 
   final int cardId, copies;
+  final bool? fresh;
   final CardRarity rarity;
   final CardFinish finish;
   final String volume;
@@ -426,7 +428,11 @@ class RewardCard extends StatelessWidget {
                   ),
                 ),
               ),
-            Positioned(right: -13, top: -13, child: CopySeal(copies)),
+            Positioned(
+              right: -13,
+              top: -13,
+              child: CopySeal(copies, fresh: fresh),
+            ),
           ],
         ),
       ),
@@ -676,13 +682,15 @@ class _SheenPainter extends CustomPainter {
 /// "NUEVA" the first time, the number of copies afterwards.
 /// Says whether a card is new or how many copies there are.
 class CopySeal extends StatelessWidget {
-  const CopySeal(this.copies, {super.key});
+  const CopySeal(this.copies, {super.key, bool? fresh})
+    : fresh = fresh ?? copies == 1;
   final int copies;
+  final bool fresh;
   @override
   Widget build(BuildContext context) => Transform.rotate(
     angle: .2,
     child: CustomPaint(
-      painter: _SealPainter(copies == 1),
+      painter: _SealPainter(fresh),
       child: SizedBox.square(
         dimension: 56,
         child: Padding(
@@ -690,10 +698,10 @@ class CopySeal extends StatelessWidget {
           child: FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(
-              copies == 1 ? 'NUEVA' : '×$copies',
+              fresh ? 'NUEVA' : '×$copies',
               style: TextStyle(
-                color: copies == 1 ? const Color(0xff5b1d4c) : Colors.white,
-                fontSize: copies == 1 ? 12 : 18,
+                color: fresh ? const Color(0xff5b1d4c) : Colors.white,
+                fontSize: fresh ? 12 : 18,
                 fontWeight: FontWeight.w900,
               ),
             ),

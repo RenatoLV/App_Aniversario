@@ -182,7 +182,11 @@ class SpaceWorldArt {
 
   static void _place(Canvas canvas, int world, Rect area) {
     // Planets live in the sky above the formation, whatever its height.
-    final sky = area.top + 24 + (-area.top - 24) * .52 - 6;
+    // On a wide window there is no extra sky, so they stop before the edge.
+    final sky = math.max(
+      area.top + 34,
+      area.top + 24 + (-area.top - 24) * .52 - 6,
+    );
     switch (world) {
       case 0:
         _yarnMoon(canvas, Offset(312, sky), 27);

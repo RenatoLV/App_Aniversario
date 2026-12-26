@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'paw_art.dart';
+import 'bloc_stickers.dart';
 import 'cat_character.dart';
 import 'motion_accents.dart';
 
@@ -31,8 +32,16 @@ class GameResultCard extends StatelessWidget {
   final String? word;
   final Widget? objective;
   final VoidCallback onAgain, onHome;
+
+  /// A second way on, between playing again and leaving.
+  final String? other;
+  final VoidCallback? onOther;
   final int? variant;
+
+  /// Sticks a win or a record on Nuestro bloc.
+  final Future<void> Function()? onKeep;
   const GameResultCard({
+    this.onKeep,
     super.key,
     required this.game,
     this.victory = false,
@@ -46,6 +55,8 @@ class GameResultCard extends StatelessWidget {
     this.word,
     this.objective,
     this.variant,
+    this.other,
+    this.onOther,
   });
 
   int get _resolvedVariant =>
@@ -386,6 +397,14 @@ class GameResultCard extends StatelessWidget {
                           label: Text(again),
                         ),
                       ),
+                      if (onKeep case final keep?)
+                        KeepMemoryButton(onKeep: keep),
+                      if (other case final String label)
+                        TextButton(
+                          key: const ValueKey('result-other'),
+                          onPressed: onOther,
+                          child: Text(label, textAlign: TextAlign.center),
+                        ),
                       TextButton.icon(
                         onPressed: onHome,
                         icon: const Icon(Icons.home_rounded, size: 20),
@@ -626,6 +645,11 @@ Future<bool?> showGameResult(
   String? word,
   Widget? objective,
   int? variant,
+  Future<void> Function()? onKeep,
+
+  /// A second way on, such as going back to playing freely.
+  String? other,
+  VoidCallback? onOther,
 }) => showDialog<bool>(
   context: context,
   barrierDismissible: false,
@@ -645,8 +669,14 @@ Future<bool?> showGameResult(
         word: word,
         objective: objective,
         variant: variant,
+        onKeep: onKeep,
         onAgain: () => Navigator.pop(context, true),
         onHome: () => Navigator.pop(context, false),
+        other: other,
+        onOther: () {
+          onOther?.call();
+          Navigator.pop(context, false);
+        },
       ),
     ),
   ),

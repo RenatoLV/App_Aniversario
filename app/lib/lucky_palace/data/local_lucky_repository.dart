@@ -171,10 +171,12 @@ class LocalLuckyRoundRepository implements LuckyRoundRepository {
         .map((r) => LuckyRoundReceipt.decode(luckyMap(r.value)))
         .toList();
   });
-  Future<void> refill() => storage.transaction((tx) async {
+
+  /// False when it was not due: free spins or enough chips remain.
+  Future<bool> refill() => storage.transaction((tx) async {
     final w = await _read(tx);
     if (w['remaining'] > 0 || w['balance'] >= luckyRules(w['configId']).wager) {
-      return;
+      return false;
     }
     await _wallet.put(tx, {...w, 'balance': w['balance'] + 500});
     await luckyRecords.record('local.refill.${luckyId()}').put(tx, {
@@ -182,5 +184,9 @@ class LocalLuckyRoundRepository implements LuckyRoundRepository {
       'amount': 500,
       'balanceBefore': w['balance'],
     });
+    return true;
   });
+
+  static const refillRefused =
+      'La recarga gratis llega cuando no te quedan giros gratis ni fichas para girar en Lucky 777. Úsalos primero.';
 }

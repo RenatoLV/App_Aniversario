@@ -14,6 +14,7 @@ import 'pack_styles.dart';
 
 class CelestialRevealDialog extends StatefulWidget {
   final int cardId, copies;
+  final bool? fresh;
   final int? queuePosition, queueCount;
   final String collectionId;
   final CardFinish finish;
@@ -29,6 +30,7 @@ class CelestialRevealDialog extends StatefulWidget {
     this.queuePosition,
     this.queueCount,
     required this.copies,
+    this.fresh,
     required this.collectionId,
     this.finish = CardFinish.normal,
     this.scene,
@@ -275,7 +277,11 @@ class _CelestialRevealDialogState extends State<CelestialRevealDialog>
                 ],
               ),
             ),
-            Positioned(right: -13, top: -13, child: CopySeal(widget.copies)),
+            Positioned(
+              right: -13,
+              top: -13,
+              child: CopySeal(widget.copies, fresh: widget.fresh),
+            ),
           ],
         ),
       ),

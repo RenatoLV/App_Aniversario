@@ -29,6 +29,17 @@ String togetherLabel(int months) {
   ].join(' y ');
 }
 
+/// The number of the candle and the balloons: years on the big day, months on
+/// every other 21st.
+int maruversaryNumber(DateTime day) {
+  final months = monthsTogether(day);
+  return months < 12
+      ? math.max(1, months)
+      : months % 12 == 0
+      ? months ~/ 12
+      : months;
+}
+
 /// The next 21st, today included.
 DateTime nextMaruversary(DateTime now) =>
     DateTime(now.year, now.month + (now.day > 21 ? 1 : 0), 21);
@@ -128,6 +139,9 @@ class MaruversaryWelcome extends StatefulWidget {
 
 class _MaruversaryWelcomeState extends State<MaruversaryWelcome>
     with SingleTickerProviderStateMixin {
+  /// Whole years together: each one brings its own gift.
+  int get _year =>
+      math.max(1, monthsTogether(widget.today ?? DateTime.now()) ~/ 12);
   late final AnimationController _arrival = AnimationController(
     vsync: this,
     duration: const Duration(seconds: 5),
@@ -233,16 +247,16 @@ class _MaruversaryWelcomeState extends State<MaruversaryWelcome>
                     vertical: 14,
                   ),
                 ),
-                onPressed: widget.store!.maruversaryGiftClaimed
+                onPressed: widget.store!.ownsMaruversaryGift(_year)
                     ? null
-                    : widget.store!.claimMaruversaryGift,
+                    : () => widget.store!.claimMaruversaryGift(_year),
                 icon: Icon(
-                  widget.store!.maruversaryGiftClaimed
+                  widget.store!.ownsMaruversaryGift(_year)
                       ? Icons.check_circle_rounded
                       : Icons.card_giftcard_rounded,
                 ),
                 label: Text(
-                  widget.store!.maruversaryGiftClaimed
+                  widget.store!.ownsMaruversaryGift(_year)
                       ? 'Regalo reclamado · 1200 monedas'
                       : 'Reclamar 1200 monedas',
                 ),
@@ -322,6 +336,7 @@ class _MaruversaryEntranceState extends State<MaruversaryEntrance>
                 builder: (context, _) => CustomPaint(
                   key: const ValueKey('maruversary-entrance-balloons'),
                   painter: AnniversaryCelebrationPainter(
+                    number: maruversaryNumber(DateTime.now()),
                     _balloons.value,
                     variant: _variant,
                   ),
@@ -335,9 +350,13 @@ class _MaruversaryEntranceState extends State<MaruversaryEntrance>
 }
 
 class AnniversaryCelebrationPainter extends CustomPainter {
-  const AnniversaryCelebrationPainter(this.progress, {this.variant = 0});
+  const AnniversaryCelebrationPainter(
+    this.progress, {
+    this.variant = 0,
+    this.number = 1,
+  });
   final double progress;
-  final int variant;
+  final int variant, number;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -469,10 +488,10 @@ class AnniversaryCelebrationPainter extends CustomPainter {
       } else if (i % 3 == 0) {
         final label = TextPainter(
           text: TextSpan(
-            text: '1',
+            text: '$number',
             style: TextStyle(
               fontFamily: 'Fredoka',
-              fontSize: radius * 1.1,
+              fontSize: radius * (number > 9 ? .85 : 1.1),
               color: const Color(0xfffffaeb),
               fontWeight: FontWeight.w600,
             ),
@@ -584,19 +603,27 @@ class AnniversaryCelebrationPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant AnniversaryCelebrationPainter oldDelegate) =>
-      progress != oldDelegate.progress || variant != oldDelegate.variant;
+      progress != oldDelegate.progress ||
+      number != oldDelegate.number ||
+      variant != oldDelegate.variant;
 }
 
 /// Vector art stays sharp on phones and needs no network or external assets.
 class MaruversaryCake extends StatelessWidget {
-  const MaruversaryCake({super.key});
+  const MaruversaryCake({super.key, this.number});
+
+  /// Today's by default.
+  final int? number;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    label: 'Torta de maruversario de Maru y Lady con una vela número 1',
-    image: true,
-    child: const CustomPaint(painter: _CakePainter()),
-  );
+  Widget build(BuildContext context) {
+    final shown = number ?? maruversaryNumber(DateTime.now());
+    return Semantics(
+      label: 'Torta de maruversario de Maru y Lady con una vela número $shown',
+      image: true,
+      child: CustomPaint(painter: _CakePainter(shown)),
+    );
+  }
 }
 
 void _heart(Canvas canvas, Offset center, double size, Color color) {
@@ -615,7 +642,8 @@ void _heart(Canvas canvas, Offset center, double size, Color color) {
 }
 
 class _CakePainter extends CustomPainter {
-  const _CakePainter();
+  const _CakePainter(this.number);
+  final int number;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -696,28 +724,29 @@ class _CakePainter extends CustomPainter {
         );
       }
     }
-    // A real number-shaped candle, independent of installed fonts.
-    final one = Path()
-      ..moveTo(78, 31)
-      ..lineTo(88, 24)
-      ..lineTo(97, 24)
-      ..lineTo(97, 54)
-      ..lineTo(103, 54)
-      ..lineTo(103, 61)
-      ..lineTo(79, 61)
-      ..lineTo(79, 54)
-      ..lineTo(86, 54)
-      ..lineTo(86, 35)
-      ..lineTo(82, 38)
-      ..close();
-    canvas.drawPath(one, paint..color = const Color(0xffcc8f49));
-    canvas.drawPath(
-      one,
-      Paint()
-        ..color = const Color(0xffffdd8d)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.8,
-    );
+    // A number-shaped candle: gold rim first, then the wax.
+    for (final rim in [true, false]) {
+      final candle = TextPainter(
+        text: TextSpan(
+          text: '$number',
+          style: TextStyle(
+            fontFamily: 'Fredoka',
+            fontSize: number > 9 ? 36 : 44,
+            height: 1,
+            fontWeight: FontWeight.w700,
+            foreground: rim
+                ? (Paint()
+                    ..color = const Color(0xffffdd8d)
+                    ..style = PaintingStyle.stroke
+                    ..strokeWidth = 4)
+                : (Paint()..color = const Color(0xffcc8f49)),
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      candle.paint(canvas, Offset(92 - candle.width / 2, 62 - candle.height));
+      candle.dispose();
+    }
     canvas.drawLine(
       const Offset(92, 25),
       const Offset(92, 19),
@@ -739,7 +768,8 @@ class _CakePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _CakePainter oldDelegate) => false;
+  bool shouldRepaint(covariant _CakePainter oldDelegate) =>
+      oldDelegate.number != number;
 }
 
 class _WelcomePartyPainter extends CustomPainter {

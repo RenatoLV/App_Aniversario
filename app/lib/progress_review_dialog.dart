@@ -381,6 +381,9 @@ class _SaveCard extends StatelessWidget {
               'Block Blaster · récord ${chileanNumber(summary.blockRecord)}\n'
               'Miau Invaders · récord ${chileanNumber(summary.spaceRecord)}\n'
               'Bomber Miau · victorias ${summary.bomberWins}\n'
+              'Ascenso · récord ${chileanNumber(summary.leapRecord)}\n'
+              'Fútbol · goles ${chileanNumber(summary.footballGoals)}\n'
+              'Ropa · ${summary.clothes} prendas\n'
               'Monedas · ${chileanNumber(summary.coins)}',
               style: const TextStyle(color: ink, height: 1.5),
             ),

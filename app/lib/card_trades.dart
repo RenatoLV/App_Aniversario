@@ -8,6 +8,7 @@ import 'bloc_people.dart';
 import 'card_media.dart';
 import 'paw_background.dart';
 import 'store.dart';
+import 'text_search.dart';
 
 class CardTrades {
   static Future<Map<String, dynamic>> call(Map<String, dynamic> body) async {
@@ -526,33 +527,16 @@ class _TradeCardPickerState extends State<TradeCardPicker> {
 
   static int _id(String variant) =>
       int.tryParse(variant.split(':').first) ?? -1;
-  static String _plain(String text) => text
-      .toLowerCase()
-      .replaceAll('á', 'a')
-      .replaceAll('é', 'e')
-      .replaceAll('í', 'i')
-      .replaceAll('ó', 'o')
-      .replaceAll('ú', 'u')
-      .trim();
-
   @override
   Widget build(BuildContext context) {
-    final query = _plain(_query);
-    final copies = <int, int>{};
-    for (final e in widget.variants.entries) {
-      copies.update(
-        _id(e.key),
-        (n) => n + (e.value as int),
-        ifAbsent: () => e.value as int,
-      );
-    }
+    final query = plainText(_query);
     final shown = [
       for (final e in widget.variants.entries)
-        if ((!_spare || copies[_id(e.key)]! > 1) &&
+        if ((!_spare || (e.value as int) > 1) &&
             (!_missing || !widget.receiverCards.contains(_id(e.key))) &&
             (query.isEmpty ||
                 cardNames.containsKey(_id(e.key)) &&
-                    _plain(cardName(_id(e.key))).contains(query)))
+                    plainText(cardName(_id(e.key))).contains(query)))
           e,
     ];
     return Dialog(
@@ -737,5 +721,22 @@ class _TradeCard extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Proposals waiting for this account. Null when it cannot be known now.
+Future<int?> pendingTrades() async {
+  if (Backend.uid == null) return null;
+  try {
+    final found = await Backend.db
+        .collection('card_trades')
+        .where('toUid', isEqualTo: Backend.uid)
+        .orderBy('updatedAt', descending: true)
+        .limit(20)
+        .get()
+        .timeout(const Duration(seconds: 12));
+    return found.docs.where((d) => d.data()['status'] == 'pending').length;
+  } catch (_) {
+    return null;
   }
 }

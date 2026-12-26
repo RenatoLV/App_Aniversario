@@ -10,7 +10,8 @@ CatKind _invaderCat(MzEnemy kind) => switch (kind) {
   MzEnemy.parrot ||
   MzEnemy.miner ||
   MzEnemy.paper ||
-  MzEnemy.imp => CatKind.lady,
+  MzEnemy.imp ||
+  MzEnemy.ghost => CatKind.lady,
   _ => CatKind.maru,
 };
 
@@ -31,6 +32,14 @@ void _invader(
     return;
   }
   final cat = _invaderCat(kind);
+  final ghost = kind == MzEnemy.ghost;
+  if (ghost) {
+    c.saveLayer(
+      const Rect.fromLTWH(-40, -50, 180, 170),
+      Paint()..color = const Color(0xc4ffffff),
+    );
+    c.translate(0, -7 + math.sin(phase * math.pi * 2 / mzWalkLoop) * 3);
+  }
   final wave = phase * math.pi * 2 / mzWalkLoop;
   final step = walking ? math.sin(wave) : 0.0;
   final flying = kind == MzEnemy.parrot;
@@ -96,6 +105,7 @@ void _invader(
   _headGear(c, kind, armor, performance);
   c.restore();
   _equipment(c, kind, armor, step, attack, performance);
+  if (ghost) c.restore();
 }
 
 Color? _cloth(MzEnemy kind) => switch (kind) {
@@ -112,6 +122,7 @@ Color? _cloth(MzEnemy kind) => switch (kind) {
   MzEnemy.paper => const Color(0xff8c5470),
   MzEnemy.giant => const Color(0xff5e4a3c),
   MzEnemy.imp => const Color(0xffb0503a),
+  MzEnemy.ghost => const Color(0xffdfe8ff),
   _ => null,
 };
 
@@ -166,6 +177,20 @@ void _clothes(Canvas c, MzEnemy kind) {
           ][i],
       );
     }
+    return;
+  }
+  if (kind == MzEnemy.ghost) {
+    // A torn sheet that hides the feet.
+    final sheet = Path()
+      ..moveTo(30, 60)
+      ..quadraticBezierTo(50, 54, 71, 60)
+      ..lineTo(82, 101);
+    for (var x = 82.0; x > 20; x -= 12) {
+      sheet
+        ..quadraticBezierTo(x - 3, 92, x - 6, 93)
+        ..quadraticBezierTo(x - 9, 94, x - 12, 103);
+    }
+    _shape(c, sheet..close(), const Color(0xffdfe8ff));
     return;
   }
   final cloth = _cloth(kind)!;

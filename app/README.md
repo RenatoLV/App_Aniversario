@@ -13,7 +13,7 @@ flutter test --concurrency=1
 flutter build apk --debug
 ```
 
-Para importar memes desde la raíz: `py app/tool/import_memes.py --source "C:\ruta\a\tus\memes"`. Requiere Pillow. Hay 377 memes en dos volúmenes; el catálogo conserva IDs estables. Añadir imágenes requiere reconstruir la app; no hay todavía un catálogo descargable remoto.
+Para importar memes desde la raíz: `py app/tool/import_memes.py --source "C:\ruta\a\tus\memes"`. Requiere Pillow. Los memes están repartidos en dos volúmenes; el catálogo conserva IDs estables. Añadir imágenes requiere reconstruir la app; no hay todavía un catálogo descargable remoto.
 
 APK de prueba: `build/app/outputs/flutter-apk/app-debug.apk`. No se incluye en Git.
 Los cambios en `main` generan una APK firmada en GitHub Releases. iOS y las pruebas

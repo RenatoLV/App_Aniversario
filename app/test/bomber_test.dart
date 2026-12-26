@@ -89,14 +89,18 @@ void main() {
     final sim = BomberSimulation.training(now: 0);
     expect(sim.columns, 11);
     expect(sim.rows, 13);
-    expect(sim.coinCells, contains('1_11'));
+    // Not on the square where the cat starts: that one paid without a step.
+    expect(sim.coinCells, isNot(contains('1_11')));
     expect(sim.coinCells, contains('2_11'));
     expect(sim.coinCells, contains('1_10'));
     sim.tick(.01, 4000);
+    expect(sim.coins, 0);
+    sim.positions['maru'] = const Offset(2.5, 11.5);
+    sim.tick(.01, 4005);
     expect(sim.coins, 5);
     sim.tick(.01, 4010);
     expect(sim.coins, 5);
-    expect(sim.coinCells, isNot(contains('1_11')));
+    expect(sim.coinCells, isNot(contains('2_11')));
     sim.dispose();
   });
   test('four arena boards agree with the server deterministic sample', () {

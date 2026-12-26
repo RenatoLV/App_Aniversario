@@ -25,6 +25,19 @@ import 'mz_almanac.dart';
 import 'mz_world_transition.dart';
 import 'mz_field_guide.dart';
 
+/// Coins for the worlds finished and not yet paid. Each one pays only once.
+Future<void> mzRewardWorlds(GameStore store, MzProgress progress) async {
+  for (final w in progress.pendingWorlds.toList()) {
+    await store.rewardGameCoins('mz:world:$w:first-clear', mzWorldCoins(w));
+    await store.save();
+    if (store.saveError != null) throw StateError(store.saveError!);
+    await progress.acknowledgeWorld(w);
+  }
+}
+
+int mzWorldCoins(int world) =>
+    world == MzWorld.cemetery.index ? 200 : 150 + world * 50;
+
 class MzGameScreen extends StatefulWidget {
   const MzGameScreen({
     super.key,
@@ -48,7 +61,8 @@ class _MzGameScreenState extends State<MzGameScreen>
   final focus = FocusNode();
   final stageKey = GlobalKey(),
       boardKey = GlobalKey(),
-      counterKey = GlobalKey();
+      counterKey = GlobalKey(),
+      powersKey = GlobalKey();
   final flights = <_MzFlight>[];
   final scenery = MzSceneryCache();
   final visuals = MzVisualFeedback();
@@ -277,6 +291,14 @@ class _MzGameScreenState extends State<MzGameScreen>
       receipt ??= MzResultReceipt(widget.progress, sim);
       await widget.progress.complete(sim);
       await _transferCoins();
+      // Here and not on the map: "Siguiente nivel" never goes back to it.
+      if (widget.store case final store?) {
+        receipt!.worldCoins = widget.progress.pendingWorlds.fold(
+          receipt!.worldCoins,
+          (sum, w) => sum + mzWorldCoins(w),
+        );
+        await mzRewardWorlds(store, widget.progress);
+      }
       receipt!.resolve(widget.progress, sim);
       receipt!.coins =
           sim.kills * MzProgress.coinsPerKill +
@@ -311,7 +333,8 @@ class _MzGameScreenState extends State<MzGameScreen>
     GameAudio.instance.pauseGame(false);
   }
 
-  Future<void> _leave() async {
+  /// With [changeTeam] the map opens the preparation of the same mission.
+  Future<void> _leave([bool changeTeam = false]) async {
     if (saving || leaving || transitioning) return;
     if (sim.ended) {
       if (!completed) {
@@ -326,7 +349,7 @@ class _MzGameScreenState extends State<MzGameScreen>
     await _worldTransition();
     if (!mounted) return;
     setState(() => leaving = true);
-    Navigator.pop(context);
+    Navigator.pop(context, changeTeam);
   }
 
   /// The same as leaving for the map and opening the level again.
@@ -411,6 +434,11 @@ class _MzGameScreenState extends State<MzGameScreen>
     await _save();
   }
 
+  Future<void> Function()? _keep(String text) => switch (widget.store) {
+    final store? => () => store.keepMoment(text),
+    _ => null,
+  };
+
   Future<void> _worldTransition() async {
     if (transitionShown ||
         !completed ||
@@ -430,6 +458,9 @@ class _MzGameScreenState extends State<MzGameScreen>
           to: mzNextLevel(sim.level)?.world,
           reducedMotion: widget.progress.reducedMotion,
           onContinue: () => Navigator.pop(context),
+          onKeep: _keep(
+            '🧟 Salvamos ${sim.level.world.title}: mundo completo.',
+          ),
         ),
       );
     } finally {
@@ -509,10 +540,7 @@ class _MzGameScreenState extends State<MzGameScreen>
       return;
     }
     // The rule of this world: touch a cart, then where it goes.
-    if (tool.isEmpty &&
-        selected == null &&
-        col == 1 &&
-        sim.carts.contains(row * 9 + 1)) {
+    if (tool.isEmpty && selected == null && sim.carts.contains(row * 9 + col)) {
       sim.say('Toca otra casilla de la vía.');
       setState(() {
         tool = 'cart';
@@ -523,7 +551,7 @@ class _MzGameScreenState extends State<MzGameScreen>
     }
     if (tool == 'cart') {
       if (cartRow == null) {
-        if (col == 1 && sim.carts.contains(row * 9 + 1)) {
+        if (sim.carts.contains(row * 9 + col)) {
           setState(() => cartRow = row);
           sim.say('Toca otra casilla de la vía.');
         }
@@ -590,7 +618,11 @@ class _MzGameScreenState extends State<MzGameScreen>
         GameAudio.instance.play(GameSfx.reveal);
       }
     }
-    setState(() => preview = null);
+    setState(() {
+      preview = null;
+      // One use each: the next touch must not remove or feed another cat.
+      if (success && (tool == 'shovel' || tool == 'tuna')) tool = '';
+    });
   }
 
   void _tap(Offset position, Size size) {
@@ -607,9 +639,7 @@ class _MzGameScreenState extends State<MzGameScreen>
         } else {
           GameAudio.instance.play(GameSfx.coin);
         }
-        if (!p.tuna && p.power == null && !_still) {
-          _fly(center);
-        }
+        if (!p.tuna && !_still) _fly(center, power: p.power != null);
       }
       setState(() {});
       return;
@@ -619,10 +649,12 @@ class _MzGameScreenState extends State<MzGameScreen>
     focus.requestFocus();
   }
 
-  void _fly(Offset local) {
+  void _fly(Offset local, {bool power = false}) {
     final board = boardKey.currentContext?.findRenderObject() as RenderBox?;
     final stage = stageKey.currentContext?.findRenderObject() as RenderBox?;
-    final counter = counterKey.currentContext?.findRenderObject() as RenderBox?;
+    final counter =
+        (power ? powersKey : counterKey).currentContext?.findRenderObject()
+            as RenderBox?;
     if (board == null || stage == null || counter == null) return;
     flights.add(
       _MzFlight(
@@ -630,6 +662,7 @@ class _MzGameScreenState extends State<MzGameScreen>
         stage.globalToLocal(
           counter.localToGlobal(counter.size.center(Offset.zero)),
         ),
+        power: power,
       ),
     );
   }
@@ -659,6 +692,7 @@ class _MzGameScreenState extends State<MzGameScreen>
     if (cell != null && sim.place(cat, cell.$1, cell.$2)) {
       HapticFeedback.lightImpact();
       GameAudio.instance.play(GameSfx.place);
+      selected = null;
     }
     setState(() {
       preview = null;
@@ -938,7 +972,8 @@ class _MzGameScreenState extends State<MzGameScreen>
                               ),
                             ),
                           ),
-                        if (!wide) SizedBox(height: 72, child: _tools()),
+                        if (!wide)
+                          SizedBox(height: _toolHeight, child: _tools()),
                       ],
                     ),
                   ),
@@ -952,7 +987,9 @@ class _MzGameScreenState extends State<MzGameScreen>
                   child: IgnorePointer(
                     child: Opacity(
                       opacity: (1 - flight.age / .6).clamp(0, 1),
-                      child: const MzToolIcon(Icons.grass),
+                      child: MzToolIcon(
+                        flight.power ? Icons.auto_awesome : Icons.grass,
+                      ),
                     ),
                   ),
                 ),
@@ -990,7 +1027,7 @@ class _MzGameScreenState extends State<MzGameScreen>
             const SizedBox(width: 6),
             MzStarGoals(
               roombas: sim.roombasStar,
-              objective: sim.objectiveStar,
+              objective: sim.objectiveOpen,
               goal: sim.level.objective,
             ),
           ],
@@ -1066,7 +1103,7 @@ class _MzGameScreenState extends State<MzGameScreen>
         'Atún ${sim.tuna}/3',
         Icons.set_meal_outlined,
         tool == 'tuna',
-        () => _chooseTool('tuna'),
+        sim.tuna > 0 || tool == 'tuna' ? () => _chooseTool('tuna') : null,
       ),
       _tool(
         'Pala',
@@ -1083,11 +1120,14 @@ class _MzGameScreenState extends State<MzGameScreen>
         ),
 
       if (sim.level.mode != MzMode.challenge)
-        _tool(
-          'Poderes',
-          Icons.auto_awesome,
-          expandedPowers || tool == 'human',
-          () => setState(() => expandedPowers = !expandedPowers),
+        KeyedSubtree(
+          key: powersKey,
+          child: _tool(
+            'Poderes',
+            Icons.auto_awesome,
+            expandedPowers || tool == 'human',
+            () => setState(() => expandedPowers = !expandedPowers),
+          ),
         ),
       if (widget.progress.lion && sim.level.mode != MzMode.challenge)
         _tool(
@@ -1120,10 +1160,10 @@ class _MzGameScreenState extends State<MzGameScreen>
         alignment: WrapAlignment.center,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          SizedBox(height: 70, child: _cookies()),
+          SizedBox(height: _toolHeight - 2, child: _cookies()),
           for (final p in MzPower.values)
             SizedBox(
-              height: 70,
+              height: _toolHeight - 2,
               child: _tool(
                 sim.time < sim.powerReady[p.index]
                     ? '${p.label} · ${(sim.powerReady[p.index] - sim.time).ceil()} s'
@@ -1146,7 +1186,7 @@ class _MzGameScreenState extends State<MzGameScreen>
               ),
             ),
           SizedBox(
-            height: 70,
+            height: _toolHeight - 2,
             child: _tool(
               'Atún +1 · 75',
               Icons.add_circle_outline,
@@ -1329,6 +1369,9 @@ class _MzGameScreenState extends State<MzGameScreen>
     ),
   );
 
+  /// Room for the name under the icon, also with large text.
+  double get _toolHeight =>
+      72 + math.max(0.0, MediaQuery.textScalerOf(context).scale(12) - 12) * 1.5;
   Widget _tool(String label, IconData icon, bool active, VoidCallback? onTap) =>
       Padding(
         padding: const EdgeInsets.only(left: 6, bottom: 5),
@@ -1381,7 +1424,17 @@ class _MzGameScreenState extends State<MzGameScreen>
           completed: completed,
           error: saveError,
           onRetry: _restart,
+          onKeep: sim.won || sim.level.mode == MzMode.survival
+              ? _keep(
+                  sim.level.mode == MzMode.survival
+                      ? '🧟 Resistimos hasta la oleada ${sim.wave} en Marus vs Zombies.'
+                      : '🧟 Ganamos ${sim.level.title} con ${sim.stars} de 3 estrellas.',
+                )
+              : null,
           onLeave: _leave,
+          onTeam: sim.level.mode == MzMode.challenge
+              ? null
+              : () => _leave(true),
           onSave: _finish,
           onNext:
               completed &&
@@ -1426,7 +1479,8 @@ class _MzGameScreenState extends State<MzGameScreen>
 }
 
 class _MzFlight {
-  _MzFlight(this.start, this.end);
+  _MzFlight(this.start, this.end, {this.power = false});
+  final bool power;
   final Offset start, end;
   double age = 0;
   Offset get position {

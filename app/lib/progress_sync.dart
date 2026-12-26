@@ -30,6 +30,9 @@ class ProgressSummary {
     this.coins = 0,
     this.bomberWins = 0,
     this.spaceRecord = 0,
+    this.leapRecord = 0,
+    this.footballGoals = 0,
+    this.clothes = 0,
   });
 
   factory ProgressSummary.fromPayload(String payload) {
@@ -66,11 +69,18 @@ class ProgressSummary {
         core['bomberClaim'] is Map ? core['bomberClaim']['wins'] : null,
       ),
       spaceRecord: count(save['space.best']),
+      leapRecord: count(save['leap.best']),
+      footballGoals: count(core['footballGoals']),
+      clothes: switch (core['catCare']) {
+        {'ownedClothes': final List owned} => owned.length,
+        _ => 0,
+      },
     );
   }
 
   final int cards, candyLevel, zombieLevels, wordladyWins, blockRecord;
   final int coins, bomberWins, spaceRecord;
+  final int leapRecord, footballGoals, clothes;
 
   bool advancesBeyond(ProgressSummary other) {
     final differences = [
@@ -82,6 +92,9 @@ class ProgressSummary {
       // Coins are left out: spending them is not losing progress.
       bomberWins - other.bomberWins,
       spaceRecord - other.spaceRecord,
+      leapRecord - other.leapRecord,
+      footballGoals - other.footballGoals,
+      clothes - other.clothes,
     ];
     return differences.every((difference) => difference >= 0) &&
         differences.any((difference) => difference > 0);

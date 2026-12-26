@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../bloc_stickers.dart';
 import '../cat_care.dart';
 import '../cat_character.dart';
 import '../coin_badge.dart';
@@ -21,6 +22,9 @@ class MzResultReceipt {
   final Set<MzCat> catsBefore;
   int cookies = 0, mints = 0, starsAdded = 0, highestAfter = 0;
   int coins = 0;
+
+  /// Bonus of the world this victory closed.
+  int worldCoins = 0;
   List<MzCat> newCards = [];
   void resolve(MzProgress p, MzSimulation s) {
     cookies = math.max(0, p.cookies - cookiesBefore);
@@ -49,6 +53,8 @@ class MzResultPanel extends StatefulWidget {
     required this.onSave,
     required this.onAlmanac,
     this.onNext,
+    this.onTeam,
+    this.onKeep,
     this.error,
     this.showNewCards = true,
   });
@@ -56,7 +62,8 @@ class MzResultPanel extends StatefulWidget {
   final MzResultReceipt? receipt;
   final bool reducedMotion, saving, completed;
   final VoidCallback onRetry, onLeave, onSave;
-  final VoidCallback? onNext;
+  final VoidCallback? onNext, onTeam;
+  final Future<void> Function()? onKeep;
   final ValueChanged<MzCat> onAlmanac;
   final String? error;
   final bool showNewCards;
@@ -270,6 +277,12 @@ class _MzResultPanelState extends State<MzResultPanel>
                                               '+${chileanNumber(r.coins)}',
                                               'Monedas',
                                             ),
+                                          if (r.worldCoins > 0)
+                                            _reward(
+                                              null,
+                                              '+${chileanNumber(r.worldCoins)}',
+                                              'Mundo completo',
+                                            ),
                                           if (r.cookies > 0)
                                             _reward(
                                               Icons.cookie_rounded,
@@ -392,6 +405,8 @@ class _MzResultPanelState extends State<MzResultPanel>
                                     ],
                                   ),
                                 ),
+                            if (widget.completed && widget.onKeep != null)
+                              KeepMemoryButton(onKeep: widget.onKeep!),
                             if (widget.error != null)
                               Padding(
                                 padding: const EdgeInsets.all(8),
@@ -440,6 +455,12 @@ class _MzResultPanelState extends State<MzResultPanel>
                 win ? 'Jugar otra vez' : 'Reintentar nivel',
                 widget.onRetry,
                 gold,
+              ),
+            if (widget.completed && widget.onTeam != null)
+              _button(
+                'Cambiar equipo',
+                widget.onTeam!,
+                const Color(0xffc6dab5),
               ),
             _button('Volver al mapa', widget.onLeave, const Color(0xffc6dab5)),
           ],

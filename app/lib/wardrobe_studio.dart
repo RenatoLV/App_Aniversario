@@ -7,6 +7,8 @@ import 'coin_badge.dart';
 import 'care_space_art.dart';
 import 'cat_character.dart';
 import 'cat_clothing.dart';
+import 'house_items.dart';
+import 'house_items_layer.dart';
 import 'house_day_cycle.dart';
 import 'house_decor_art.dart';
 import 'motion_accents.dart';
@@ -88,6 +90,7 @@ class WardrobeStudio extends StatelessWidget {
   final bool embedInOuterScroll;
   final VoidCallback? onDecorate;
   final Widget? overlay;
+  final Widget Function(Map<DecorSlot, Rect> fixed)? itemsEditor;
 
   const WardrobeStudio({
     super.key,
@@ -124,6 +127,7 @@ class WardrobeStudio extends StatelessWidget {
     this.embedInOuterScroll = false,
     this.onDecorate,
     this.overlay,
+    this.itemsEditor,
   });
 
   CatCare get _care => store.catCare;
@@ -157,6 +161,7 @@ class WardrobeStudio extends StatelessWidget {
           _FittingRoomPanel(
             decor: _care.decor(HouseRoom.wardrobe),
             overlay: overlay,
+            itemsEditor: itemsEditor,
             stageKey: stageKey,
             cat: cat,
             catName: _catName,
@@ -185,8 +190,8 @@ class WardrobeStudio extends StatelessWidget {
               isEquipped:
                   selectedItem != null &&
                   _care.outfit(cat).at(selectedItem!.slot) == selectedItem!.id,
-              statusMessage: statusMessage,
-              statusIsError: statusIsError,
+              // The dock below already says the errors.
+              statusMessage: statusIsError ? '' : statusMessage,
               reduced: reduced,
               onBuyItem: onBuyItem,
               onClearTrial: onClearTrial,
@@ -280,6 +285,7 @@ class WardrobeStudio extends StatelessWidget {
                                       child: _FittingRoomPanel(
                                         decor: _care.decor(HouseRoom.wardrobe),
                                         overlay: overlay,
+                                        itemsEditor: itemsEditor,
                                         stageKey: stageKey,
                                         cat: cat,
                                         catName: _catName,
@@ -614,6 +620,7 @@ class _TopNeedPill extends StatelessWidget {
 class _FittingRoomPanel extends StatelessWidget {
   final RoomDecor decor;
   final Widget? overlay;
+  final Widget Function(Map<DecorSlot, Rect> fixed)? itemsEditor;
   final GlobalKey stageKey;
   final CatKind cat;
   final String catName;
@@ -633,6 +640,7 @@ class _FittingRoomPanel extends StatelessWidget {
   const _FittingRoomPanel({
     required this.decor,
     this.overlay,
+    this.itemsEditor,
     required this.stageKey,
     required this.cat,
     required this.catName,
@@ -715,20 +723,38 @@ class _FittingRoomPanel extends StatelessWidget {
                 final catSize = compact
                     ? math.min(182.0, bounds.maxWidth * .54)
                     : math.min(228.0, bounds.maxWidth * .58);
-                return SizedBox(
-                  height: catSize + 28,
+                final scene = Size(bounds.maxWidth, catSize + 28);
+                final cornerWidth = (bounds.maxWidth - catSize) * .42;
+                final cornerAt = shifted(
+                  Rect.fromLTWH(
+                    0,
+                    catSize * .44 + 22,
+                    cornerWidth,
+                    catSize * .56,
+                  ),
+                  decor.moved[DecorSlot.corner],
+                  scene,
+                );
+                return SizedBox.fromSize(
+                  size: scene,
                   child: Stack(
                     alignment: Alignment.center,
                     children: [
-                      Positioned(
-                        left: 0,
-                        bottom: 6,
+                      Positioned.fromRect(
+                        rect: cornerAt,
                         child: HouseCorner(
                           kind: decor.corner,
                           accent: decorAccent(decor.palette),
-                          width: (bounds.maxWidth - catSize) * .42,
+                          width: cornerWidth,
                           height: catSize * .56,
                           light: light,
+                        ),
+                      ),
+                      Positioned.fill(
+                        child: HouseItemsView(
+                          decor.items,
+                          accent: decorAccent(decor.palette),
+                          night: light.night,
                         ),
                       ),
                       // Soft ambient spotlight behind the cat.
@@ -759,7 +785,7 @@ class _FittingRoomPanel extends StatelessWidget {
                         animation: dressAnimation,
                         builder: (context, _) {
                           return TweenAnimationBuilder<double>(
-                            tween: Tween(end: turn),
+                            tween: _TurnTween(turn),
                             duration: reduced
                                 ? Duration.zero
                                 : const Duration(milliseconds: 220),
@@ -866,7 +892,15 @@ class _FittingRoomPanel extends StatelessWidget {
                           },
                         ),
                       ),
-                      if (overlay != null) Positioned.fill(child: overlay!),
+                      if (itemsEditor != null)
+                        Positioned.fill(
+                          child: itemsEditor!({
+                            if (decor.corner != 'none')
+                              DecorSlot.corner: cornerAt,
+                          }),
+                        )
+                      else if (overlay != null)
+                        Positioned.fill(child: overlay!),
                     ],
                   ),
                 );
@@ -1057,6 +1091,16 @@ class _TurnArrowButton extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Turns by the short way: from the back to the other side it does not spin
+/// through the front. -1 and 1 are both the back.
+class _TurnTween extends Tween<double> {
+  _TurnTween(double end) : super(end: end);
+  static double _wrap(double v) => (v + 1) % 2 - 1;
+  @override
+  double lerp(double t) =>
+      t == 1 ? end! : _wrap(begin! + _wrap(end! - begin!) * t);
 }
 
 class _OrientationControlBar extends StatelessWidget {

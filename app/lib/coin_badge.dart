@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'juice.dart';
 import 'app_theme.dart';
 
 /// 1234567 as 1.234.567, the way numbers are written in Chile.
@@ -57,7 +58,10 @@ class CoinBadge extends StatelessWidget {
     final row = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        CoinIcon(size: size + 5),
+        PopOnRise(
+          value: coins,
+          child: CoinIcon(size: size + 5),
+        ),
         const SizedBox(width: 4),
         Text(
           '$prefix${chileanNumber(coins)}',

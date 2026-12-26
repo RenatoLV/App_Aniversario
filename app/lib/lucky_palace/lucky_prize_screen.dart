@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../pc_controls.dart';
 import '../cat_character.dart';
 import '../cat_clothing.dart';
 import '../coin_badge.dart';
@@ -8,6 +9,7 @@ import 'data/lucky_database.dart';
 import 'data/lucky_prize_repository.dart';
 import 'data/local_lucky_repository.dart';
 import 'data/lucky_stats.dart';
+import '../house_items_art.dart';
 import 'lucky_daily_wheel_card.dart';
 import 'lucky_prize_reveal.dart';
 import 'lucky_prizes.dart';
@@ -143,7 +145,13 @@ class _LuckyPrizeScreenState extends State<LuckyPrizeScreen> {
       await widget.store.deliverCasinoPrize(prize.id);
       await _load();
       if (!mounted || error != null) return;
-      final dress = await showLuckyPrizeReveal(context, prize);
+      final dress = await showLuckyPrizeReveal(
+        context,
+        prize,
+        onKeep: () => widget.store.keepMoment(
+          '🎰 Canjeamos ${prize.name} en Lucky Palace.',
+        ),
+      );
       if (dress && mounted) await _dress(clothingById(prize.clothingId)!);
     } catch (e) {
       if (mounted) {
@@ -173,8 +181,15 @@ class _LuckyPrizeScreenState extends State<LuckyPrizeScreen> {
     if (busy) return;
     setState(() => busy = true);
     try {
-      await LocalLuckyRoundRepository(widget.storage).refill();
+      final given = await LocalLuckyRoundRepository(widget.storage).refill();
       await _load();
+      if (!given && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(LocalLuckyRoundRepository.refillRefused),
+          ),
+        );
+      }
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -496,8 +511,10 @@ class _LuckyPrizeScreenState extends State<LuckyPrizeScreen> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      Theme(data: _casinoTheme(Theme.of(context)), child: _page(context));
+  Widget build(BuildContext context) => Theme(
+    data: _casinoTheme(Theme.of(context)),
+    child: EscapeToLeave(child: _page(context)),
+  );
 
   ThemeData _casinoTheme(ThemeData base) => base.copyWith(
     chipTheme: ChipThemeData(
@@ -687,6 +704,12 @@ class _LuckyPrizeScreenState extends State<LuckyPrizeScreen> {
               children: [
                 if (garment != null)
                   ClothingPreviewIcon(item: garment, size: 36)
+                else if (prize.decorId case final decor?)
+                  SizedBox(
+                    width: 48,
+                    height: 48,
+                    child: CustomPaint(painter: HouseItemThumb(decor, null)),
+                  )
                 else
                   Icon(prize.icon, color: LuckyPalette.goldLight, size: 32),
                 const SizedBox(width: 12),
@@ -768,6 +791,15 @@ class _LuckyPrizeScreenState extends State<LuckyPrizeScreen> {
                     : 'Canjear por ${prize.cost} fichas',
               ),
             ),
+            if (owned && prize.decorId != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  'Está en la casita: Decorar › Objetos.',
+                  textAlign: TextAlign.center,
+                  style: LuckyPalette.text(13),
+                ),
+              ),
             if (owned && garment != null)
               TextButton(
                 onPressed: busy ? null : () => _dress(garment),

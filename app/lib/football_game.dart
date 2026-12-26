@@ -117,8 +117,21 @@ class FootballGame extends ChangeNotifier {
 
   /// A golden ring waits near a post on one of every four shots.
   static const targetCoins = 15, targetReach = 24.0;
+
+  /// [attempts] never goes back: the payment of each goal carries its number.
+  int _countFrom = 0;
+
+  /// A shoot-out counts its own goals, and its golden ring always waits for the
+  /// fourth shot. It also takes back a ball still in the air.
+  void restartCount() {
+    _reset();
+    goals = 0;
+    _countFrom = attempts;
+    notifyListeners();
+  }
+
   double? get target {
-    final shot = ready ? attempts : attempts - 1;
+    final shot = (ready ? attempts : attempts - 1) - _countFrom;
     if (shot % 4 != 3) return null;
     return shot ~/ 4 % 2 == 0 ? 110 : 290;
   }
@@ -356,8 +369,8 @@ class FootballGame extends ChangeNotifier {
       // Interpolate the line crossing instead of scoring from a later frame.
       final t = (old.dy - goalY) / (old.dy - ball.dy);
       final crossingX = old.dx + (ball.dx - old.dx) * t;
-      if (crossingX > leftPost + radius + 7 &&
-          crossingX < rightPost - radius - 7) {
+      // Its middle passes between the posts, also after kissing one inside.
+      if (crossingX > leftPost + 7 && crossingX < rightPost - 7) {
         ball = Offset(crossingX, goalY - 14);
         velocity = Offset.zero;
         final ring = target;

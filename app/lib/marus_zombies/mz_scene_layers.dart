@@ -43,7 +43,7 @@ final _tombInscription = Path()
 
 /// Upright stone headstone, distinct from the low decorative dunes.
 /// All geometry stays inside the existing tomb footprint.
-void mzPaintTomb(Canvas c, Rect footprint) {
+void mzPaintTomb(Canvas c, Rect footprint, {int cracks = 0}) {
   c.save();
   c.translate(footprint.left, footprint.top);
   c.scale(footprint.width / 100, footprint.height / 100);
@@ -120,6 +120,18 @@ void mzPaintTomb(Canvas c, Rect footprint) {
     const Color(0xffd1d8c9),
     1.5,
   );
+  for (final crack in const [
+    [Offset(30, 24), Offset(39, 34), Offset(33, 45), Offset(42, 55)],
+    [Offset(66, 80), Offset(58, 68), Offset(65, 56), Offset(55, 47)],
+    [Offset(24, 72), Offset(36, 66), Offset(43, 76), Offset(55, 70)],
+  ].take(cracks)) {
+    mzArtLine(
+      c,
+      Path()..addPolygon(crack, false),
+      const Color(0xff3d4743),
+      2.6,
+    );
+  }
   c.restore();
 }
 

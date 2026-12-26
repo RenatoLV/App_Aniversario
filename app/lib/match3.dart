@@ -122,6 +122,19 @@ class SweetGame {
   /// Boards saved before the 20 maps keep their only goal: all the jelly.
   bool _oldRules = false;
   bool won = false, lost = false;
+
+  /// Moves left when the goals were met: they give the stars.
+  int spareMoves = 0;
+
+  /// One for winning, two with a tenth of the moves to spare, three with a
+  /// quarter.
+  int get stars => !won
+      ? 0
+      : spareMoves >= sweetLevel(level).moves / 4
+      ? 3
+      : spareMoves >= sweetLevel(level).moves / 10
+      ? 2
+      : 1;
   String id;
   List<SweetFrame> frames = [];
   bool _chocolateHit = false;
@@ -575,7 +588,14 @@ class SweetGame {
             extra = _area(i, 1);
             _secondBlasts.add((index: i, radius: 1));
           case SweetSpecial.bomb:
-            final color = nextInt(6);
+            // A color that is on the board, or the bomb would hit nothing.
+            final present = {
+              for (final cell in cells)
+                if (cell.playable && cell.color >= 0 && cell.color < 6)
+                  cell.color,
+            }.toList();
+            if (present.isEmpty) break;
+            final color = present[nextInt(present.length)];
             extra = {
               for (var n = 0; n < 81; n++)
                 if (cells[n].color == color) n,
@@ -634,7 +654,8 @@ class SweetGame {
         c.locked = false;
         if (!untie) c.special = SweetSpecial.none;
       } else if (_secondBlasts.any((b) => b.index == i)) {
-        c.special = SweetSpecial.none;
+        // It falls still wrapped: that is what announces the second blast.
+        c.special = SweetSpecial.wrapped;
       } else {
         if (c.color >= 0 && c.color < 6) collected[c.color]++;
         c.color = -1;
@@ -737,6 +758,10 @@ class SweetGame {
         final blasts = _secondBlasts.toList();
         _secondBlasts.clear();
         _celebrations = blasts.map((b) => b.index).toList();
+        // Spent, so that it does not blow up a third time.
+        for (final b in blasts) {
+          cells[b.index].special = SweetSpecial.none;
+        }
         _clear(
           blasts.expand((b) => _area(b.index, b.radius)).toSet(),
           chain: chain,
@@ -876,7 +901,7 @@ class SweetGame {
   void _finish() {
     if (goalsDone) {
       won = true;
-      final spare = moves;
+      final spare = spareMoves = moves;
       moves = 0;
       for (var n = 0; n < spare; n++) {
         final options = [
@@ -966,6 +991,7 @@ class SweetGame {
     'switches': switches,
     'extra': extraMoves,
     'won': won,
+    if (won) 'spare': spareMoves,
     'lost': lost,
     'collected': collected,
     if (!_oldRules) 'rules': 2,
@@ -1002,6 +1028,7 @@ class SweetGame {
     game.switches = j['switches'] as int;
     game.extraMoves = j['extra'] as int;
     game.won = j['won'] as bool;
+    game.spareMoves = (j['spare'] as num?)?.toInt() ?? 0;
     game.lost = j['lost'] as bool;
     return game;
   }

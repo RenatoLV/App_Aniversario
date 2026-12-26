@@ -162,3 +162,37 @@ test('a match only carries the four clothing slots',()=>{
  assert.deepEqual(clothes({head:'explorer',neck:null,eyes:'x'.repeat(5000),body:{a:1},extra:'y'}),{head:'explorer'});
  assert.deepEqual(clothes(null),{});
 });
+
+test('sudden death: mirrored batches, a free middle and the same plan as the app',()=>{
+  for(let map=0;map<4;map++) {
+    const plan=E.closing(11,13,map),at=Object.fromEntries(plan),start=E.config.match-E.config.suddenDeath;
+    const batches={};
+    for(const [k,ms] of plan) {
+      const [x,y]=k.split('_').map(Number);assert.equal(at[E.key(10-x,12-y)],ms);
+      assert(ms>=start+1500&&ms<E.config.match);assert.equal((ms-start-1500)%2500,0);(batches[ms]||=[]).push(k);
+    }
+    assert.equal(Object.keys(batches).length,16);
+    for(const b of Object.values(batches)) assert(b.length>=2&&b.length<=6,`${b.length}`);
+    assert.equal(at['5_7'],undefined);
+  }
+  // The same samples are in test/bomber_sudden_test.dart.
+  assert.deepEqual([0,1,2,3].map(m=>{const p=E.closing(11,13,m);return [p.length,p[0][0],p[1][0],p.at(-1)[0],p.at(-1)[1]];}),[[70,'1_1','9_11','3_4',174000],[74,'1_1','9_11','3_4',174000],[70,'1_1','9_11','3_4',174000],[74,'1_1','9_11','3_4',174000]]);
+});
+const duel=()=>{const s=match();s.suddenDeath=true;s.board.crates={};return s;};
+test('sudden death: walls take what they cover and the last cat standing wins',()=>{
+  const s=duel(),[k,ms]=E.closing(11,13,0)[0],[x,y]=k.split('_').map(Number);
+  s.board.crates[k]=true;s.powers[k]={type:'yarn',x,y,availableAt:0};
+  const m={a:{x:x+.5,y:y+.5,at:ms-90,vx:2.6,vy:0},b:{x:5.5,y:7.5,at:ms,vx:0,vy:0}};
+  E.advance(s,m,ms-1);assert.equal(s.board.walls[k],undefined);
+  // A moving cat may already be out: its last report is from before the wall.
+  E.advance(s,m,ms+10);assert.equal(s.board.walls[k],true);assert.equal(s.board.crates[k],undefined);assert.equal(s.powers[k],undefined);
+  assert.equal(s.players.a.alive,true);
+  E.advance(s,m,ms+600);assert.equal(s.players.a.alive,false);assert.equal(s.status,'settling');
+  E.advance(s,{b:m.b},ms+1400);assert.equal(s.result.winner,'b');
+});
+test('sudden death: both cats under a wall draw, and old matches never close',()=>{
+  const s=duel(),[[k,ms],[other]]=E.closing(11,13,0),spot=q=>{const [x,y]=q.split('_').map(Number);return {x:x+.5,y:y+.5,at:ms+50,vx:0,vy:0};};
+  E.advance(s,{a:spot(k),b:spot(other)},ms+60);assert.equal(s.result.winner,'draw');
+  const old=match();delete old.suddenDeath;old.board.crates={};const walls=Object.keys(old.board.walls).length;
+  E.advance(old,safe,E.config.match-1);assert.equal(Object.keys(old.board.walls).length,walls);
+});

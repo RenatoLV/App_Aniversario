@@ -99,3 +99,9 @@ Con `--dart-define=LUCKY_CAPTURE=<carpeta>` la segunda guarda capturas PNG de ca
 ## Copia para Inicio
 
 `LuckyMirror` (`data/lucky_mirror.dart`) guarda en `lucky.menu.v1` las fichas y el día de la última ruleta gratis. Se actualiza sola mientras la base esté abierta. Es solo para mostrar: los pagos siempre los decide la base. No se sube a la nube.
+
+## Avisos en pantalla
+
+- `lucky_free_frame.dart`: marco dorado durante los giros gratis, con lo ganado en la serie.
+- La ruleta dice cuánto falta para el próximo giro (`wheelWait`).
+- El raspe barre lo que queda en 480 ms al revelar el 60 %. Todo esto se dibuja después del sorteo.

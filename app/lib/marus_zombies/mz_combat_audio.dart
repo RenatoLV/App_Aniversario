@@ -98,10 +98,12 @@ class MzCombatAudio {
           _arcs.entries.any((entry) {
             final arc = entry.value;
             final target = _enemyPositions[arc.$3];
+            // Without its prey it lands on whoever comes next in the row.
             return !sim.projectiles.any((p) => p.id == entry.key) &&
                 arc.$1 == f.row &&
-                target != null &&
-                (target.$2 - f.x).abs() < .2;
+                (target == null
+                    ? (arc.$2 - f.x).abs() < .6
+                    : (target.$2 - f.x).abs() < .2);
           })) {
         cues.add(GameSfx.marusCroquette);
       }

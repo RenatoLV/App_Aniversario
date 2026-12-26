@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../pc_controls.dart';
 import '../../game_audio.dart';
 import '../../christmas_decor.dart';
 import '../../audio_settings_panel.dart';
@@ -290,6 +291,9 @@ class _ScratchScreenState extends State<ScratchScreen>
             _sealed = 0;
           }
         });
+        if (discovered && result.gross >= 10 * result.cost) {
+          unawaited(widget.store?.unlockAchievement('casino:jackpot'));
+        }
         if (discovered && active) {
           GameAudio.instance.play(
             result.gross > 0 ? GameSfx.reveal : GameSfx.place,
@@ -370,13 +374,18 @@ class _ScratchScreenState extends State<ScratchScreen>
     Navigator.pop(context);
   }
 
+  void _explainRefill() => ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(content: Text(LocalLuckyRoundRepository.refillRefused)),
+  );
+
   Future<void> _refill() async {
     if (repo == null || busy) return;
     setState(() => busy = true);
     try {
-      await LocalLuckyRoundRepository(repo!.storage).refill();
+      final given = await LocalLuckyRoundRepository(repo!.storage).refill();
       final b = await repo!.balance();
       if (mounted) {
+        if (!given) _explainRefill();
         setState(() {
           balance = b;
           busy = false;
@@ -517,6 +526,15 @@ class _ScratchScreenState extends State<ScratchScreen>
                     if (ticket!.revealed) ...[
                       Text(
                         'Premio bruto: ${ticket!.gross} · Neto: ${ticket!.net}',
+                        style: LuckyPalette.text(16),
+                      ),
+                      Text(
+                        ticket!.outcome.winningSymbols.isEmpty
+                            ? 'Con 3 iguales hay premio.'
+                            : [
+                                for (final i in ticket!.outcome.winningSymbols)
+                                  scratchWinLine(ticket!, i),
+                              ].join('\n'),
                         style: LuckyPalette.text(16),
                       ),
                       Text(
@@ -678,107 +696,119 @@ class _ScratchScreenState extends State<ScratchScreen>
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop) unawaited(_back());
       },
-      child: Scaffold(
-        backgroundColor: LuckyPalette.night,
-        body: SafeArea(
-          child: Stack(
-            children: [
-              const Positioned.fill(
-                child: RepaintBoundary(
-                  child: CustomPaint(painter: LuckyRoomPainter()),
+      child: EscapeToLeave(
+        child: Scaffold(
+          backgroundColor: LuckyPalette.night,
+          body: SafeArea(
+            child: Stack(
+              children: [
+                const Positioned.fill(
+                  child: RepaintBoundary(
+                    child: CustomPaint(painter: LuckyRoomPainter()),
+                  ),
                 ),
-              ),
-              const Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                height: 13,
-                child: IgnorePointer(
-                  child: ExcludeSemantics(
-                    child: CustomPaint(
-                      painter: ChristmasGarlandPainter(swags: 4),
+                const Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: 13,
+                  child: IgnorePointer(
+                    child: ExcludeSemantics(
+                      child: CustomPaint(
+                        painter: ChristmasGarlandPainter(swags: 4),
+                      ),
                     ),
                   ),
                 ),
-              ),
-              LayoutBuilder(
-                builder: (context, c) {
-                  final side = c.maxWidth > c.maxHeight;
-                  final ticketWidget = TweenAnimationBuilder<double>(
-                    key: ValueKey('entry-${ticket?.id ?? theme.id}'),
-                    tween: Tween(begin: .97, end: 1),
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : const Duration(milliseconds: 300),
-                    builder: (context, v, child) =>
-                        Transform.scale(scale: v, child: child),
-                    child: ScratchTicketWidget(
-                      key: ValueKey('${theme.id}-${ticket?.id ?? 'cover'}'),
-                      theme: theme,
-                      rulesVersion:
-                          repo?.rulesVersion ?? ScratchRules.enhancedVersion,
-                      receipt: catalog ? null : ticket,
-                      mask: mask,
-                      enabled: !catalog && !busy && error == null && active,
-                      onChanged: _changed,
-                      onGestureEnd: () => unawaited(_flush()),
-                      onStart: _onStart,
-                      reaction: reaction,
-                    ),
-                  );
-                  return side
-                      ? Row(
-                          children: [
-                            SizedBox(
-                              width:
-                                  MediaQuery.textScalerOf(context).scale(14) >
-                                      22
-                                  ? 260
-                                  : 220,
-                              child: Padding(
-                                padding: const EdgeInsets.all(8),
-                                child: Column(
-                                  children: [
-                                    _header(side: true),
-                                    const SizedBox(height: 8),
-                                    _wallet(),
-                                    Expanded(
-                                      child: catalog
-                                          ? SingleChildScrollView(
-                                              child: _themes(vertical: true),
-                                            )
-                                          : const SizedBox.shrink(),
-                                    ),
-                                    _status(compact: true),
-                                    _primary(),
-                                  ],
+                LayoutBuilder(
+                  builder: (context, c) {
+                    final side = c.maxWidth > c.maxHeight;
+                    final ticketWidget = TweenAnimationBuilder<double>(
+                      key: ValueKey('entry-${ticket?.id ?? theme.id}'),
+                      tween: Tween(begin: .97, end: 1),
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 300),
+                      builder: (context, v, child) =>
+                          Transform.scale(scale: v, child: child),
+                      child: ScratchTicketWidget(
+                        key: ValueKey('${theme.id}-${ticket?.id ?? 'cover'}'),
+                        theme: theme,
+                        rulesVersion:
+                            repo?.rulesVersion ?? ScratchRules.enhancedVersion,
+                        receipt: catalog ? null : ticket,
+                        mask: mask,
+                        enabled: !catalog && !busy && error == null && active,
+                        onChanged: _changed,
+                        onGestureEnd: () => unawaited(_flush()),
+                        onStart: _onStart,
+                        reaction: reaction,
+                      ),
+                    );
+                    return side
+                        ? Row(
+                            children: [
+                              SizedBox(
+                                width:
+                                    MediaQuery.textScalerOf(context).scale(14) >
+                                        22
+                                    ? 260
+                                    : 220,
+                                child: Padding(
+                                  padding: const EdgeInsets.all(8),
+                                  child: Column(
+                                    children: [
+                                      _header(side: true),
+                                      const SizedBox(height: 8),
+                                      _wallet(),
+                                      Expanded(
+                                        child: catalog
+                                            ? SingleChildScrollView(
+                                                child: _themes(vertical: true),
+                                              )
+                                            : const SizedBox.shrink(),
+                                      ),
+                                      _status(compact: true),
+                                      _primary(),
+                                    ],
+                                  ),
                                 ),
                               ),
-                            ),
-                            Expanded(child: ticketWidget),
-                          ],
-                        )
-                      : Column(
-                          children: [
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(minHeight: 56),
-                              child: _header(),
-                            ),
-                            if (catalog) SizedBox(height: 56, child: _themes()),
-                            Expanded(child: ticketWidget),
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(minHeight: 48),
-                              child: _status(),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                              child: _primary(),
-                            ),
-                          ],
-                        );
-                },
-              ),
-            ],
+                              Expanded(child: ticketWidget),
+                            ],
+                          )
+                        : Column(
+                            children: [
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  minHeight: 56,
+                                ),
+                                child: _header(),
+                              ),
+                              if (catalog)
+                                SizedBox(height: 56, child: _themes()),
+                              Expanded(child: ticketWidget),
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  minHeight: 48,
+                                ),
+                                child: _status(),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  12,
+                                  0,
+                                  12,
+                                  8,
+                                ),
+                                child: _primary(),
+                              ),
+                            ],
+                          );
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -855,7 +885,7 @@ class _ScratchScreenState extends State<ScratchScreen>
                   ? Row(
                       children: [
                         Image.asset(
-                          t.asset('cover_preview'),
+                          t.cover,
                           width: 28,
                           height: 42,
                           cacheWidth: 56,
@@ -870,7 +900,7 @@ class _ScratchScreenState extends State<ScratchScreen>
                   : Row(
                       children: [
                         Image.asset(
-                          t.asset('cover_preview'),
+                          t.cover,
                           width: 28,
                           height: 40,
                           cacheWidth: 56,
@@ -1032,4 +1062,14 @@ class _ScratchScreenState extends State<ScratchScreen>
       ),
     ),
   );
+}
+
+/// «Patita × 6: 9 fichas (premio ×3)».
+String scratchWinLine(ScratchReceipt ticket, int symbol) {
+  final count = ticket.outcome.counts[symbol];
+  final award = ScratchRules.award(ticket.rulesVersion, symbol, count);
+  final times = award ~/ ScratchRules.payoutsFor(ticket.rulesVersion)[symbol];
+  final name = scratchSymbolNames[ticket.theme.symbols[symbol]];
+  return '$name × $count: $award fichas'
+      '${times > 1 ? ' (premio ×$times)' : ''}';
 }

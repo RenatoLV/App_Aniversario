@@ -3,6 +3,10 @@ import 'package:nuestro_rincon/marus_zombies/mz_catalog.dart';
 import 'package:nuestro_rincon/marus_zombies/mz_levels.dart';
 import 'package:nuestro_rincon/marus_zombies/mz_simulation.dart';
 
+/// The fixed plan skips the track of the West, where only carts hold cats.
+int beside(MzSimulation s, int col) =>
+    s.rail < 0 || col < s.rail ? col : col + 1;
+
 // A conservative fixed strategy is a balance smoke test, rather than proof
 // of optimal difficulty: build economy, cover lanes, reinforce under pressure.
 void main() {
@@ -32,33 +36,39 @@ void main() {
             return ea.compareTo(eb);
           });
         for (final row in rows) {
-          if (level.world == MzWorld.west && s.at(row, 3) == null) {
-            s.place(MzCat.mine, row, 3);
+          if (level.world == MzWorld.west && s.at(row, beside(s, 3)) == null) {
+            s.place(MzCat.mine, row, beside(s, 3));
           }
-          if (cats.contains(MzCat.sunflower) && s.at(row, 0) == null) {
-            s.place(MzCat.sunflower, row, 0);
+          if (cats.contains(MzCat.sunflower) &&
+              s.at(row, beside(s, 0)) == null) {
+            s.place(MzCat.sunflower, row, beside(s, 0));
           }
-          if (s.at(row, 1) == null) s.place(MzCat.launcher, row, 1);
+          if (s.at(row, beside(s, 1)) == null) {
+            s.place(MzCat.launcher, row, beside(s, 1));
+          }
         }
         for (final row in rows) {
           final threat = s.invaders.any((e) => e.row == row && e.x < 4.8);
-          if (threat && cats.contains(MzCat.barrier) && s.at(row, 4) == null) {
-            s.place(MzCat.barrier, row, 4);
+          if (threat &&
+              cats.contains(MzCat.barrier) &&
+              s.at(row, beside(s, 4)) == null) {
+            s.place(MzCat.barrier, row, beside(s, 4));
           }
-          if (cats.contains(MzCat.ice) && s.at(row, 2) == null) {
-            s.place(MzCat.ice, row, 2);
+          if (cats.contains(MzCat.ice) && s.at(row, beside(s, 2)) == null) {
+            s.place(MzCat.ice, row, beside(s, 2));
           }
-          if (cats.contains(MzCat.catapult) && s.at(row, 3) == null) {
-            s.place(MzCat.catapult, row, 3);
+          if (cats.contains(MzCat.catapult) &&
+              s.at(row, beside(s, 3)) == null) {
+            s.place(MzCat.catapult, row, beside(s, 3));
           }
-          if (cats.contains(MzCat.laser) && s.at(row, 3) == null) {
-            s.place(MzCat.laser, row, 3);
+          if (cats.contains(MzCat.laser) && s.at(row, beside(s, 3)) == null) {
+            s.place(MzCat.laser, row, beside(s, 3));
           }
           if (threat &&
               cats.contains(MzCat.bomb) &&
-              s.free(row, 5) &&
+              s.free(row, beside(s, 5)) &&
               s.invaders.any((e) => e.row == row && (e.x - 5.5).abs() < 1.5)) {
-            s.place(MzCat.bomb, row, 5);
+            s.place(MzCat.bomb, row, beside(s, 5));
           }
         }
         if (s.tuna > 0) {

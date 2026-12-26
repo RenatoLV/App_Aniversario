@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../pc_controls.dart';
 import '../audio_settings_panel.dart';
 import '../patio_weather.dart';
 import '../store.dart';
@@ -56,17 +57,7 @@ class _MarusZombiesScreenState extends State<MarusZombiesScreen> {
 
   Future<void> _rewardWorlds() async {
     await widget.store.rewardMarusCoins(progress.coinsEarned);
-    for (final w in progress.pendingWorlds.toList()) {
-      await widget.store.rewardGameCoins(
-        'mz:world:$w:first-clear',
-        w == MzWorld.cemetery.index ? 200 : 150 + w * 50,
-      );
-      await widget.store.save();
-      if (widget.store.saveError != null) {
-        throw StateError(widget.store.saveError!);
-      }
-      await progress.acknowledgeWorld(w);
-    }
+    await mzRewardWorlds(widget.store, progress);
   }
 
   @override
@@ -79,11 +70,12 @@ class _MarusZombiesScreenState extends State<MarusZombiesScreen> {
   Future<void> _open(MzSimulation sim) async {
     if (busy) return;
     setState(() => busy = true);
+    var team = false;
     try {
       await progress.checkpoint(sim);
       if (!mounted) return;
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
+      final left = await Navigator.of(context).push(
+        MaterialPageRoute<bool>(
           settings: const RouteSettings(name: '/marus-zombies/play'),
           builder: (_) => MzGameScreen(
             sim: sim,
@@ -93,6 +85,7 @@ class _MarusZombiesScreenState extends State<MarusZombiesScreen> {
           ),
         ),
       );
+      team = left == true;
       await _rewardWorlds();
       await widget.store.cloud.sync();
     } catch (e) {
@@ -100,6 +93,7 @@ class _MarusZombiesScreenState extends State<MarusZombiesScreen> {
     } finally {
       if (mounted) setState(() => busy = false);
     }
+    if (team && mounted) await _prepare(sim.level);
   }
 
   Future<void> _prepare(MzLevel level) async {
@@ -308,258 +302,263 @@ class _MarusZombiesScreenState extends State<MarusZombiesScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
         ),
       ),
-      child: Scaffold(
-        backgroundColor: mzCream,
-        appBar: AppBar(
+      child: EscapeToLeave(
+        child: Scaffold(
           backgroundColor: mzCream,
-          title: const Text('Marus vs Zombies'),
-          actions: [
-            IconButton(
-              tooltip: 'Almanaque',
-              onPressed: _almanac,
-              icon: const Icon(Icons.menu_book_rounded),
-            ),
-            const AudioSettingsButton(),
-          ],
-        ),
-        body: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 980),
-            child: ListView(
-              padding:
-                  MediaQuery.paddingOf(context).copyWith(top: 0) +
-                  const EdgeInsets.all(20),
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(22),
-                  decoration: mzHudDecoration(badge: true),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const SizedBox(
-                        height: 14,
-                        width: double.infinity,
-                        child: IgnorePointer(
-                          child: ExcludeSemantics(
-                            child: CustomPaint(
-                              painter: ChristmasGarlandPainter(swags: 4),
+          appBar: AppBar(
+            backgroundColor: mzCream,
+            title: const Text('Marus vs Zombies'),
+            actions: [
+              IconButton(
+                tooltip: 'Almanaque',
+                onPressed: _almanac,
+                icon: const Icon(Icons.menu_book_rounded),
+              ),
+              const AudioSettingsButton(),
+            ],
+          ),
+          body: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 980),
+              child: ListView(
+                padding:
+                    MediaQuery.paddingOf(context).copyWith(top: 0) +
+                    const EdgeInsets.all(20),
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(22),
+                    decoration: mzHudDecoration(badge: true),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const SizedBox(
+                          height: 14,
+                          width: double.infinity,
+                          child: IgnorePointer(
+                            child: ExcludeSemantics(
+                              child: CustomPaint(
+                                painter: ChristmasGarlandPainter(swags: 4),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 6),
-                      const Text(
-                        'UN JARDÍN. MUCHOS MICHIS.',
-                        style: TextStyle(
-                          color: Color(0xffd2e5a8),
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 2,
-                          fontSize: 11,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        '¡Que nadie toque\nla casa de Maru!',
-                        style: TextStyle(
-                          fontFamily: 'Fredoka',
-                          fontSize: 34,
-                          height: 1.08,
-                          color: mzCream,
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        'Recluta gatos, recoge hierba gatera y detén la horda. ${mzWorldOrder.length} mundos de aventuras desde el patio.',
-                        style: const TextStyle(color: Color(0xffe1ebcb)),
-                      ),
-                      const SizedBox(height: 12),
-                      MzWorldPostcard(world, height: 82, heroes: true),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 8,
-                  children: [
-                    Chip(
-                      avatar: const Icon(Icons.cookie_outlined),
-                      label: Text('${progress.cookies} galletitas'),
-                    ),
-                    Chip(
-                      avatar: const Icon(Icons.spa_outlined),
-                      label: Text('${progress.mints} mentitas'),
-                    ),
-                    Chip(
-                      label: Text(
-                        '${progress.stars.values.fold<int>(0, (sum, value) => sum + (value as int))} estrellas',
-                      ),
-                    ),
-                  ],
-                ),
-                if (error != null)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: Text(
-                      error!,
-                      style: const TextStyle(color: Colors.red),
-                    ),
-                  ),
-                if (progress.run != null)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: FilledButton.icon(
-                      key: const ValueKey('mz-resume'),
-                      onPressed: busy
-                          ? null
-                          : () {
-                              final sim = progress.resume();
-                              if (sim != null) _open(sim);
-                            },
-                      icon: const Icon(Icons.play_arrow_rounded),
-                      label: const Text('Retomar partida suspendida'),
-                    ),
-                  ),
-                const SizedBox(height: 14),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (final w in mzWorldOrder)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: ChoiceChip(
-                            avatar: Icon(
-                              !progress.worldUnlocked(w)
-                                  ? Icons.lock_rounded
-                                  : mzWorldIcons[w.index],
-                              size: 20,
-                            ),
-                            label: Text(
-                              '${mzWorldOrder.indexOf(w) + 1}. ${w.title}',
-                            ),
-                            selected: world == w.index,
-                            onSelected: !progress.worldUnlocked(w) || busy
-                                ? null
-                                : (_) => setState(() => world = w.index),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'UN JARDÍN. MUCHOS MICHIS.',
+                          style: TextStyle(
+                            color: Color(0xffd2e5a8),
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 2,
+                            fontSize: 11,
                           ),
                         ),
-                    ],
+                        const SizedBox(height: 8),
+                        const Text(
+                          '¡Que nadie toque\nla casa de Maru!',
+                          style: TextStyle(
+                            fontFamily: 'Fredoka',
+                            fontSize: 34,
+                            height: 1.08,
+                            color: mzCream,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Text(
+                          'Recluta gatos, recoge hierba gatera y detén la horda. ${mzWorldOrder.length} mundos de aventuras desde el patio.',
+                          style: const TextStyle(color: Color(0xffe1ebcb)),
+                        ),
+                        const SizedBox(height: 12),
+                        MzWorldPostcard(world, height: 82, heroes: true),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 18),
-                Text(
-                  MzWorld.values[world].rule,
-                  style: const TextStyle(color: mzGreen),
-                ),
-                const SizedBox(height: 16),
-                LayoutBuilder(
-                  builder: (context, constraints) => Wrap(
+                  const SizedBox(height: 16),
+                  Wrap(
                     spacing: 12,
-                    runSpacing: 12,
+                    runSpacing: 8,
                     children: [
-                      for (final level in mzLevelsForWorld(
-                        MzWorld.values[world],
-                      ))
-                        SizedBox(
-                          width: (constraints.maxWidth - 24) / 3,
-                          child: _levelTile(level.id),
+                      Chip(
+                        avatar: const Icon(Icons.cookie_outlined),
+                        label: Text('${progress.cookies} galletitas'),
+                      ),
+                      Chip(
+                        avatar: const Icon(Icons.spa_outlined),
+                        label: Text('${progress.mints} mentitas'),
+                      ),
+                      Chip(
+                        label: Text(
+                          '${progress.stars.values.fold<int>(0, (sum, value) => sum + (value as int))} estrellas',
                         ),
+                      ),
                     ],
                   ),
-                ),
-                const SizedBox(height: 24),
-                const Text(
-                  'Más aventuras',
-                  style: TextStyle(fontSize: 23, fontWeight: FontWeight.w900),
-                ),
-                const SizedBox(height: 8),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.wb_sunny_outlined, color: mzGreen),
-                  title: const Text('Desafío del día'),
-                  subtitle: const Text(
-                    'Equipo prestado. Sin poderes de pago. +100 galletitas y 5 mentitas por primera victoria.',
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: busy
-                      ? null
-                      : () {
-                          final now = DateTime.now();
-                          final seed =
-                              now.year * 10000 + now.month * 100 + now.day;
-                          _prepare(
-                            MzLevel(
-                              world * 10 + 7,
-                              mode: MzMode.challenge,
-                              seed: seed,
+                  if (error != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Text(
+                        error!,
+                        style: const TextStyle(color: Colors.red),
+                      ),
+                    ),
+                  if (progress.run != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: FilledButton.icon(
+                        key: const ValueKey('mz-resume'),
+                        onPressed: busy
+                            ? null
+                            : () {
+                                final sim = progress.resume();
+                                if (sim != null) _open(sim);
+                              },
+                        icon: const Icon(Icons.play_arrow_rounded),
+                        label: const Text('Retomar partida suspendida'),
+                      ),
+                    ),
+                  const SizedBox(height: 14),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final w in mzWorldOrder)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              avatar: Icon(
+                                !progress.worldUnlocked(w)
+                                    ? Icons.lock_rounded
+                                    : mzWorldIcons[w.index],
+                                size: 20,
+                              ),
+                              label: Text(
+                                '${mzWorldOrder.indexOf(w) + 1}. ${w.title}',
+                              ),
+                              selected: world == w.index,
+                              onSelected: !progress.worldUnlocked(w) || busy
+                                  ? null
+                                  : (_) => setState(() => world = w.index),
                             ),
-                          );
-                        },
-                ),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.all_inclusive, color: mzGreen),
-                  title: const Text('Supervivencia'),
-                  subtitle: Text(
-                    'Récord: ${progress.survivalBest} oleadas. Premios por cada cinco oleadas nuevas.',
+                          ),
+                      ],
+                    ),
                   ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: busy
-                      ? null
-                      : () => _prepare(
-                          MzLevel(world * 10 + 9, mode: MzMode.survival),
-                        ),
-                ),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.auto_awesome, color: mzGreen),
-                  title: const Text('Gran León Mítico'),
-                  subtitle: Text(
-                    progress.lion
-                        ? 'Desbloqueado · una invocación por partida.'
-                        : '100 mentitas · completa el mundo pirata para invocarlo.',
+                  const SizedBox(height: 18),
+                  Text(
+                    MzWorld.values[world].rule,
+                    style: const TextStyle(color: mzGreen),
                   ),
-                  trailing: progress.lion
-                      ? const Icon(Icons.check)
-                      : TextButton(
-                          onPressed:
-                              progress.mints >= 100 &&
-                                  progress.highest >= 30 &&
-                                  !busy
-                              ? () async {
-                                  await progress.unlockLion();
-                                  if (mounted) setState(() {});
-                                }
-                              : null,
-                          child: const Text('Invocar'),
-                        ),
-                ),
-                const Divider(),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Recoger hierba automáticamente'),
-                  value: progress.autoCollect,
-                  onChanged: (v) async {
-                    await progress.configure(auto: v);
-                    if (mounted) setState(() {});
-                  },
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Reducir movimiento y destellos'),
-                  value: progress.reducedMotion,
-                  onChanged: (v) async {
-                    await progress.configure(reduced: v);
-                    if (mounted) setState(() {});
-                  },
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Todo el progreso se guarda en este dispositivo. Si inicias sesión, se sincroniza con tu cuenta.',
-                  style: TextStyle(fontSize: 12, color: mzGreen),
-                ),
-              ],
+                  const SizedBox(height: 16),
+                  LayoutBuilder(
+                    builder: (context, constraints) => Wrap(
+                      spacing: 12,
+                      runSpacing: 12,
+                      children: [
+                        for (final level in mzLevelsForWorld(
+                          MzWorld.values[world],
+                        ))
+                          SizedBox(
+                            width: (constraints.maxWidth - 24) / 3,
+                            child: _levelTile(level.id),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  const Text(
+                    'Más aventuras',
+                    style: TextStyle(fontSize: 23, fontWeight: FontWeight.w900),
+                  ),
+                  const SizedBox(height: 8),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(
+                      Icons.wb_sunny_outlined,
+                      color: mzGreen,
+                    ),
+                    title: const Text('Desafío del día'),
+                    subtitle: const Text(
+                      'Equipo prestado. Sin poderes de pago. +100 galletitas y 5 mentitas por primera victoria.',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: busy
+                        ? null
+                        : () {
+                            final now = DateTime.now();
+                            final seed =
+                                now.year * 10000 + now.month * 100 + now.day;
+                            _prepare(
+                              MzLevel(
+                                world * 10 + 7,
+                                mode: MzMode.challenge,
+                                seed: seed,
+                              ),
+                            );
+                          },
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.all_inclusive, color: mzGreen),
+                    title: const Text('Supervivencia'),
+                    subtitle: Text(
+                      'Récord: ${progress.survivalBest} oleadas. Premios por cada cinco oleadas nuevas.',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: busy
+                        ? null
+                        : () => _prepare(
+                            MzLevel(world * 10 + 9, mode: MzMode.survival),
+                          ),
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.auto_awesome, color: mzGreen),
+                    title: const Text('Gran León Mítico'),
+                    subtitle: Text(
+                      progress.lion
+                          ? 'Desbloqueado · una invocación por partida.'
+                          : '100 mentitas · completa Patio, Cementerio, Egipto y Piratas para invocarlo.',
+                    ),
+                    trailing: progress.lion
+                        ? const Icon(Icons.check)
+                        : TextButton(
+                            onPressed:
+                                progress.mints >= 100 &&
+                                    progress.highest >= 30 &&
+                                    !busy
+                                ? () async {
+                                    await progress.unlockLion();
+                                    if (mounted) setState(() {});
+                                  }
+                                : null,
+                            child: const Text('Invocar'),
+                          ),
+                  ),
+                  const Divider(),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Recoger hierba automáticamente'),
+                    value: progress.autoCollect,
+                    onChanged: (v) async {
+                      await progress.configure(auto: v);
+                      if (mounted) setState(() {});
+                    },
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Reducir movimiento y destellos'),
+                    value: progress.reducedMotion,
+                    onChanged: (v) async {
+                      await progress.configure(reduced: v);
+                      if (mounted) setState(() {});
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Todo el progreso se guarda en este dispositivo. Si inicias sesión, se sincroniza con tu cuenta.',
+                    style: TextStyle(fontSize: 12, color: mzGreen),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

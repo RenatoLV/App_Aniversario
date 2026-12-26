@@ -293,7 +293,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     final fish = find.byWidgetPredicate(
-      (w) => w is Draggable<CatFood> && w.data == CatFood.fish,
+      (w) => w is LongPressDraggable<CatFood> && w.data == CatFood.fish,
     );
     final target = find.byType(DragTarget<CatFood>);
     await Scrollable.ensureVisible(tester.element(fish));
@@ -363,7 +363,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(
-        find.byWidgetPredicate((w) => w is Draggable<CatFood>),
+        find.byWidgetPredicate((w) => w is LongPressDraggable<CatFood>),
         findsNWidgets(10),
       );
       tester

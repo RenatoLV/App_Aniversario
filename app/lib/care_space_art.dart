@@ -41,6 +41,22 @@ class CareSpacePainter extends CustomPainter {
         ink(const Color(0xffa48367).withValues(alpha: .3), 1),
       );
     }
+    paintHouseFloor(
+      c,
+      const Rect.fromLTWH(0, 259, 400, 71),
+      decor.floor,
+      accent,
+      night: light.night,
+    );
+    if (space != CareSpace.bath) {
+      paintWallpaper(
+        c,
+        const Rect.fromLTWH(0, 0, 400, 259),
+        decor.paper,
+        accent,
+        night: light.night,
+      );
+    }
     if (space == CareSpace.bath) {
       for (var x = 0.0; x < 400; x += 40) {
         for (var y = 65.0; y < 259; y += 40) {

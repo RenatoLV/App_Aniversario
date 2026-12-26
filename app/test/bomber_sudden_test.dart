@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nuestro_rincon/bomber/bomber_ai.dart';
@@ -60,11 +62,115 @@ void main() {
     expect(sim.passable(sim.local, 'maru'), isTrue);
   });
 
-  test('online keeps the server rules', () {
-    final sim = BomberSimulation.network('a');
+  test('the plan is the one of the server', () {
+    // The same samples are in functions/test/bomber.test.cjs.
+    expect(
+      [
+        for (var map = 0; map < 4; map++)
+          () {
+            final plan = bomberClosing(0, mapId: map);
+            final keys = plan.keys.toList();
+            return [plan.length, keys[0], keys[1], keys.last, plan[keys.last]];
+          }(),
+      ],
+      [
+        [70, '1_1', '9_11', '3_4', 174000],
+        [74, '1_1', '9_11', '3_4', 174000],
+        [70, '1_1', '9_11', '3_4', 174000],
+        [74, '1_1', '9_11', '3_4', 174000],
+      ],
+    );
+  });
+
+  BomberSimulation online({bool marked = true}) {
+    final board = makeBomberBoard(42)..['crates'] = <String, dynamic>{};
+    return BomberSimulation.network('a')..receive({
+      'state': {
+        'status': 'playing',
+        'startsAt': 0,
+        if (marked) 'suddenDeath': true,
+        'board': board,
+        'players': {'a': kittenStats(), 'b': kittenStats()},
+      },
+      'members': {'a': {}, 'b': {}},
+      'motion': {
+        'a': {'x': 5.5, 'y': 7.5, 'vx': 0, 'vy': 0, 'at': 0},
+        'b': {'x': 5.5, 'y': 5.5, 'vx': 0, 'vy': 0, 'at': 0},
+      },
+    });
+  }
+
+  test('online, a match without the mark never closes', () {
+    final sim = online(marked: false);
     addTearDown(sim.dispose);
+    sim.tick(.016, BomberConfig.duration - 100);
     expect(sim.closing, isEmpty);
     expect(sim.sudden, isFalse);
+  });
+
+  test('online the wall stands on time and the server is asked for it', () {
+    final sim = online();
+    addTearDown(sim.dispose);
+    final cell = sim.closing.keys.first, at = sim.closing[cell]!;
+    sim.tick(.016, at - 1);
+    expect(sim.walls, isNot(contains(cell)));
+    sim.tick(.016, at);
+    expect(sim.walls, contains(cell));
+    expect(sim.overdue(at + 100), isFalse);
+    expect(sim.overdue(at + 400), isTrue);
+    expect(sim.alive('a'), isTrue);
+    // Once the server has it, there is nothing left to ask.
+    final board = {...sim.board};
+    board['walls'] = {for (final k in sim.walls) k: true};
+    sim.receive({
+      'state': {...sim.state, 'board': board},
+    });
+    expect(sim.walls, contains(cell));
+    expect(sim.overdue(at + 400), isFalse);
+  });
+
+  test('wherever a cat stands, a new wall never holds it', () {
+    var checked = 0;
+    for (var map = 0; map < 4; map++) {
+      final plan = BomberSimulation.training(now: 0, bots: [], mapId: map);
+      final times = plan.closing.values.toSet().toList()..sort();
+      final columns = plan.columns, rows = plan.rows;
+      plan.dispose();
+      for (final batch in [times.first, times[4], times[9]]) {
+        for (var cell = 0; cell < columns * rows; cell++) {
+          final x = cell % columns, y = cell ~/ columns;
+          for (final (dx, dy) in [(.12, .5), (.88, .5), (.5, .12), (.5, .88)]) {
+            final sim = BomberSimulation.training(
+              now: 0,
+              bots: [],
+              mapId: map,
+            );
+            sim.state['board'] = sim.board..['crates'] = <String, dynamic>{};
+            sim.tick(.001, batch - 1);
+            sim.positions['maru'] = Offset(x + dx, y + dy);
+            final free = sim.alive('maru') && sim.passable(sim.local, 'maru');
+            final shut = sim.closing[cellKey(x, y)] == batch;
+            if (free && !shut) {
+              checked++;
+              sim.tick(.001, batch);
+              expect(
+                sim.passable(sim.local, 'maru'),
+                isTrue,
+                reason: 'map $map, $x $y $dx $dy',
+              );
+            }
+            sim.dispose();
+          }
+        }
+      }
+    }
+    expect(checked, greaterThan(100));
+  });
+
+  test('the danger of a closing square survives 32-bit shifts', () {
+    // On the web `1 << 52` is a small number: the AI walked under the blocks.
+    final source = File('lib/bomber/bomber_ai.dart').readAsStringSync();
+    expect(source, isNot(contains('1 <<')));
   });
 
   test('the closing arena always ends the duel and the AI runs from it', () {

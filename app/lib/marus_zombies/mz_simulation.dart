@@ -11,16 +11,23 @@ class MzSimulation {
     rng = (level.seed + level.id * 7919 + 42) & 0x7fffffff;
     if (level.world == MzWorld.cemetery) {
       for (final (row, col) in _tombMaps[level.number - 1]) {
-        tombs[row * 9 + col] = 220;
+        tombs[row * 9 + col] = tombHealth;
       }
     }
+    if (level.world == MzWorld.egypt) worldTimer = 45;
+    // The first moon waits until there is a garden to defend.
+    if (level.world == MzWorld.cemetery) worldTimer = 80;
     if (level.world == MzWorld.pirates) {
       bridges.addAll([15, 33]);
       // The first three have one plank missing: planks only break from the
       // fourth on, and without water there was nothing to push into.
       if (level.number < 4) bridges.remove(level.number.isOdd ? 33 : 15);
     }
-    if (level.world == MzWorld.west) carts.addAll([1, 19, 37]);
+    if (level.world == MzWorld.west) {
+      carts.addAll([
+        for (final row in [0, 2, 4]) row * 9 + level.rail,
+      ]);
+    }
   }
   static const _tombMaps = [
     [(0, 6), (2, 5), (4, 6)],
@@ -34,6 +41,7 @@ class MzSimulation {
     [(0, 6), (2, 4), (4, 6)],
     [(1, 5), (2, 4), (3, 5)],
   ];
+  static const tombHealth = 220.0;
   static const version = 1, step = 1 / 60;
   final MzLevel level;
   late final List<MzSpawn> schedule = level.spawns;
@@ -82,6 +90,10 @@ class MzSimulation {
   bool get objectiveStar => level.id == 0
       ? defenders.any((d) => d.kind == MzCat.launcher)
       : losses <= 3;
+
+  /// The star can still be won: before the first Launcher nothing is lost yet.
+  bool get objectiveOpen =>
+      objectiveStar || (level.id == 0 && losses == 0 && !ended);
   int get stars =>
       !won ? 0 : 1 + (roombasStar ? 1 : 0) + (objectiveStar ? 1 : 0);
   double get progress => level.mode == MzMode.survival
@@ -144,9 +156,15 @@ class MzSimulation {
     return null;
   }
 
+  /// Column of the track, or -1. A suspended game keeps the one it had.
+  int get rail => carts.isEmpty ? -1 : carts.first % 9;
+  bool openTrack(int row, int col) =>
+      col == rail && !carts.contains(row * 9 + col);
+
   bool free(int row, int col) =>
       validCell(row, col) &&
       !water(row, col) &&
+      !openTrack(row, col) &&
       !tombs.containsKey(row * 9 + col) &&
       at(row, col) == null;
   void say(String text, [double seconds = 3]) {
@@ -160,6 +178,9 @@ class MzSimulation {
     if (water(row, col)) return 'Esta casilla de agua necesita un puente.';
     if (tombs.containsKey(row * 9 + col)) {
       return 'Una lápida ocupa esta casilla.';
+    }
+    if (openTrack(row, col)) {
+      return 'En la vía solo se planta sobre un carrito.';
     }
     if (at(row, col) != null) return 'Ya hay un gato en esta casilla.';
     final needed = mzCats[kind]!.cost - catnip;
@@ -216,17 +237,18 @@ class MzSimulation {
   }
 
   bool moveCart(int fromRow, int toRow) {
+    final column = rail;
     if (ended ||
         paused ||
-        !carts.contains(fromRow * 9 + 1) ||
-        !validCell(toRow, 1) ||
-        carts.contains(toRow * 9 + 1) ||
-        at(toRow, 1) != null) {
+        !carts.contains(fromRow * 9 + column) ||
+        !validCell(toRow, column) ||
+        carts.contains(toRow * 9 + column) ||
+        at(toRow, column) != null) {
       return false;
     }
-    carts.remove(fromRow * 9 + 1);
-    carts.add(toRow * 9 + 1);
-    at(fromRow, 1)?.row = toRow;
+    carts.remove(fromRow * 9 + column);
+    carts.add(toRow * 9 + column);
+    at(fromRow, column)?.row = toRow;
     return true;
   }
 
@@ -264,9 +286,16 @@ class MzSimulation {
   }
 
   int node(int row, int col) =>
-      level.world == MzWorld.future && [1, 3, 5].contains(col) && row.isEven
-      ? (row + col) % 3
-      : -1;
+      level.world == MzWorld.future && _nodeAt(row, col) ? (row + col) % 3 : -1;
+
+  /// Three layouts take turns along the missions of the last world.
+  bool _nodeAt(int row, int col) => switch (const [
+    0, 0, 1, 1, 2, 2, 1, 0, 2, 0, //
+  ][level.number - 1]) {
+    1 => const [0, 2, 4].contains(col) && row.isEven,
+    2 => const [2, 3, 4].contains(col) && row.isOdd,
+    _ => const [1, 3, 5].contains(col) && row.isEven,
+  };
   bool hasCopySpace() {
     for (var r = 0; r < 5; r++) {
       for (var c = 0; c < 9; c++) {
@@ -503,6 +532,9 @@ class MzSimulation {
   void push(MzInvader e, double amount) {
     if (e.kind == MzEnemy.boss) return;
     final old = e.x;
+    e
+      ..slidFrom = e.shownX(time)
+      ..slidAt = time;
     e.x += amount;
     if (e.kind != MzEnemy.parrot && water(e.row, 6) && old < 7 && e.x >= 6) {
       e.hp = 0;
@@ -554,15 +586,23 @@ class MzSimulation {
     if (kind == MzEnemy.corsair) {
       e.x = 5.8;
       warnings.add(MzWarning(row, 5, 'landing', time + 2));
-      e.frozenUntil = time + 2;
+      e.landingUntil = time + 2;
     }
     if (kind == MzEnemy.miner) {
       e.x = 3.8;
       warnings.add(MzWarning(row, 3, 'landing', time + 2));
-      e.frozenUntil = time + 2;
+      e.landingUntil = time + 2;
     }
     if (kind == MzEnemy.flag) say('¡Se acerca una horda de michis!', 4);
-    if (kind == MzEnemy.giant) say('¡Maru Gatantúar! Aplasta lo que toca.', 4);
+    if (kind == MzEnemy.giant) {
+      if (level.chief) e.hp = MzLevel.chiefHealth;
+      say(
+        level.chief
+            ? '¡${level.chiefName}! Es el jefe de este mundo.'
+            : '¡Maru Gatantúar! Aplasta lo que toca.',
+        4,
+      );
+    }
     if (kind == MzEnemy.boss) {
       e.x = 8.7;
       e.special = 5;
@@ -712,7 +752,7 @@ class MzSimulation {
     _projectiles(dt);
     _deaths();
     for (final e in invaders.toList()) {
-      if (!e.alive || e.frozenUntil > time) continue;
+      if (!e.alive || e.still(time)) continue;
       _special(e, dt);
       if (e.kind == MzEnemy.boss) continue;
       if (e.lureUntil > 0) {
@@ -757,6 +797,8 @@ class MzSimulation {
             (d) =>
                 d.hp > 0 &&
                 d.row == e.row &&
+                // Ghosts walk through the wall and bite the rest.
+                (e.kind != MzEnemy.ghost || d.kind != MzCat.barrier) &&
                 e.x >= d.col + .25 &&
                 e.x <= d.col + 1.15,
           )
@@ -823,11 +865,15 @@ class MzSimulation {
   }
 
   void _throwImp(MzInvader e) {
-    if (e.kind != MzEnemy.giant || e.thrown || e.hp > e.kind.health / 2) return;
+    if (e.kind != MzEnemy.giant ||
+        e.thrown ||
+        e.hp > (level.chief ? MzLevel.chiefHealth : e.kind.health) / 2) {
+      return;
+    }
     e.thrown = true;
     if (e.x < 3.2) return; // It would land inside the house.
     spawn(MzEnemy.imp, e.row, x: e.x - 2.2);
-    invaders.last.frozenUntil = time + .7;
+    invaders.last.landingUntil = time + .7;
     effect(e.row, e.x - 2.2, 'place');
     say('¡Gatantúar lanzó a su diablilla!');
   }
@@ -1105,8 +1151,15 @@ class MzSimulation {
         say('¡Tablón roto! Empuja a los invasores al agua.');
       } else if (warning.type == 'sand') {
         spawn(MzEnemy.mummy, warning.row, x: warning.col + .5);
-        invaders.last.frozenUntil = time + .6;
+        invaders.last.landingUntil = time + .6;
         effect(warning.row, warning.col + .5, 'place');
+      } else if (warning.type == 'moon') {
+        // Breaking the stone in time leaves the ghost without a door.
+        if (tombs.containsKey(warning.row * 9 + warning.col)) {
+          spawn(MzEnemy.ghost, warning.row, x: warning.col + .5);
+          invaders.last.landingUntil = time + .8;
+          effect(warning.row, warning.col + .5, 'place');
+        }
       } else if (warning.type == 'stomp' || warning.type == 'bone') {
         final d = at(warning.row, warning.col);
         if (d != null) hurt(d, warning.type == 'stomp' ? 500 : 120);
@@ -1116,8 +1169,12 @@ class MzSimulation {
     }
     worldTimer -= dt;
     if (worldTimer > 0) return;
-    worldTimer += level.world == MzWorld.egypt ? 45 : 30;
-    if (level.stormSize > 0 && time > 45) _sandstorm();
+    worldTimer +=
+        level.world == MzWorld.egypt || level.world == MzWorld.cemetery
+        ? 45
+        : 30;
+    if (level.stormSize > 0) _sandstorm();
+    if (level.moonSize > 0) _fullMoon();
     if (level.world == MzWorld.pirates && level.number >= 4) {
       final cells = bridges.toList();
       if (cells.isNotEmpty) {
@@ -1136,6 +1193,21 @@ class MzSimulation {
       warnings.add(MzWarning((first + i * 2) % 5, 6, 'sand', time + 4));
     }
     say('¡Tormenta de arena! Trae momias a la casilla 7.', 4);
+  }
+
+  /// The full moon wakes a ghost under the stones left standing.
+  void _fullMoon() {
+    if (level.mode != MzMode.survival && spawnIndex >= schedule.length) return;
+    final stones = tombs.keys.toList();
+    if (stones.isEmpty) return;
+    for (var i = 0; i < level.moonSize && stones.isNotEmpty; i++) {
+      // Its own draw: the grass falling from the sky must not change.
+      final cell = stones.removeAt(
+        (time.floor() * 31 + level.id * 17 + i) % stones.length,
+      );
+      warnings.add(MzWarning(cell ~/ 9, cell % 9, 'moon', time + 4));
+    }
+    say('¡Luna llena! Rompe las lápidas que brillan.', 4);
   }
 
   Map<String, dynamic> toJson() => {

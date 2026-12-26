@@ -23,6 +23,10 @@ Objetivos: `jelly`, `frosting` y `churu` piden todo lo que trae el mapa; `collec
 
 Después del nivel 20 aparece el cierre de campaña y el selector para repetir niveles (sin sumar potenciadores extra al rejugar uno ya superado) o seguir en modo infinito, que repite los mapas desde el 5 con dos movimientos menos por vuelta y un mínimo de 15. Ganar otra vez el 20 lleva al nivel infinito más alto alcanzado.
 
+## Estrellas
+
+`SweetGame.stars` da una por ganar, dos si sobra un décimo de los movimientos y tres si sobra un cuarto. Se cuentan los que quedaban al cumplir el objetivo (`spareMoves`), antes del remate final.
+
 ## Reglas que conviene no romper
 
 - Las fichas caen rectas. Solo se deslizan en diagonal bajo un obstáculo (`_covered`).

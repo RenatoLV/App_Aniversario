@@ -45,6 +45,9 @@ class _SweetScreenState extends State<SweetScreen>
 
   /// Furthest level reached. Past the campaign any of them can be chosen.
   int _highest = 1;
+
+  /// Best stars of each level.
+  final _stars = <int, int>{};
   bool get _campaignDone => _highest > sweetLevels.length;
 
   /// Leaves the party of the spare moves and goes straight to the result.
@@ -86,6 +89,14 @@ class _SweetScreenState extends State<SweetScreen>
         if (paid is int) _paidBlasts = paid.clamp(0, _game.explosions);
         final highest = saved['highest'];
         if (highest is int) _highest = highest;
+        if (saved['stars'] case final Map stars) {
+          for (final e in stars.entries) {
+            final level = int.tryParse('${e.key}');
+            if (level != null && e.value is int) {
+              _stars[level] = (e.value as int).clamp(1, 3);
+            }
+          }
+        }
       }
     } catch (_) {
       /* Keep the new board if a saved board is damaged. */
@@ -179,10 +190,15 @@ class _SweetScreenState extends State<SweetScreen>
     _power.forward(from: 0);
   }
 
+  /// What the wallet showed before the move, while it plays out.
+  int? _walletHeld;
   int get _reached => _game.level + (_game.won ? 1 : 0);
 
   Future<void> _save() async {
     _highest = math.max(_highest, _reached);
+    if (_game.won) {
+      _stars[_game.level] = math.max(_stars[_game.level] ?? 0, _game.stars);
+    }
     try {
       await widget.store.rewardSweet(
         _game.id,
@@ -196,6 +212,7 @@ class _SweetScreenState extends State<SweetScreen>
           await widget.store.unlockAchievement('sweet:$level');
         }
       }
+      if (_highest > 20) await widget.store.unlockAchievement('sweet:20');
       if (_game.score > (widget.store.prefs.getInt('sweet.best') ?? 0)) {
         await widget.store.prefs.setInt('sweet.best', _game.score);
       }
@@ -205,6 +222,8 @@ class _SweetScreenState extends State<SweetScreen>
           ..._game.toJson(),
           'paidBlasts': _paidBlasts,
           'highest': _highest,
+          if (_stars.isNotEmpty)
+            'stars': {for (final e in _stars.entries) '${e.key}': e.value},
         }),
       );
       if (!ok) throw StateError('save');
@@ -244,20 +263,30 @@ class _SweetScreenState extends State<SweetScreen>
   }
 
   Future<void> _replay({String? caption}) async {
-    setState(() => _busy = true);
+    // The prize is saved first, but the wallet waits for the explosions.
+    setState(() {
+      _walletHeld = widget.store.coins;
+      _busy = true;
+    });
     await _save();
+    String? mixed;
     var signalledClear = false;
     _skipParty = false;
     _partying = false;
     for (final frame in _game.frames) {
       if (!mounted) return;
       if (_skipParty) break;
+      if (frame.phase == SweetPhase.shuffle) mixed = frame.caption;
       if (_game.won && frame.phase == SweetPhase.victory) _partying = true;
       if (frame.phase == SweetPhase.clear ||
           frame.phase == SweetPhase.enchant) {
         if (!_reduceMotion || !signalledClear) {
           GameAudio.instance.play(
-            frame.phase == SweetPhase.enchant ? GameSfx.reveal : GameSfx.clear,
+            frame.phase == SweetPhase.enchant
+                ? GameSfx.reveal
+                : frame.chain > 1
+                ? GameSfx.combo
+                : GameSfx.clear,
           );
           unawaited(HapticFeedback.lightImpact());
           signalledClear = true;
@@ -280,6 +309,7 @@ class _SweetScreenState extends State<SweetScreen>
     if (_game.won) GameAudio.instance.play(GameSfx.kitten);
     setState(() {
       _busy = false;
+      _walletHeld = null;
       _frame = SweetFrame(
         _game,
         _game.won
@@ -291,7 +321,10 @@ class _SweetScreenState extends State<SweetScreen>
             ? '¡Nivel superado! +100 monedas 🐾'
             : _game.lost
             ? '¡Maru y Lady creen en ti! Inténtalo otra vez.'
-            : caption ?? 'Desliza una ficha hacia su vecina para combinar 3.',
+            // The board changed by itself: say it for longer than its frame.
+            : mixed ??
+                  caption ??
+                  'Desliza una ficha hacia su vecina para combinar 3.',
       );
     });
     if (_game.won || _game.lost) unawaited(_showResult());
@@ -335,6 +368,33 @@ class _SweetScreenState extends State<SweetScreen>
       stat: '${_game.score} puntos',
       objective: Column(
         children: [
+          if (_game.won) ...[
+            Semantics(
+              label: '${_game.stars} de 3 estrellas',
+              excludeSemantics: true,
+              child: Row(
+                key: const ValueKey('sweet-stars'),
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < 3; i++)
+                    Icon(
+                      i < _game.stars
+                          ? Icons.star_rounded
+                          : Icons.star_outline_rounded,
+                      size: 34,
+                      color: const Color(0xffd99200),
+                    ),
+                ],
+              ),
+            ),
+            if (_game.stars < 3)
+              const Text(
+                'Termina con más movimientos libres para ganar las 3.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: Color(0xff70415b)),
+              ),
+            const SizedBox(height: 10),
+          ],
           for (final (n, g) in goals.indexed) ...[
             if (n > 0) const SizedBox(height: 10),
             Text(
@@ -406,6 +466,11 @@ class _SweetScreenState extends State<SweetScreen>
           ],
         ],
       ),
+      onKeep: _game.won
+          ? () => widget.store.keepMoment(
+              '🍬 Superamos el nivel ${_game.level} de Candy con ${_game.stars} de 3 estrellas.',
+            )
+          : null,
       caption: closing
           ? '¡Superaste los 20 niveles con Maru y Lady! +100 monedas. Sigue en el modo infinito, con menos movimientos en cada vuelta, o vuelve a tu nivel favorito.'
           : _game.won && _replaying
@@ -488,8 +553,10 @@ class _SweetScreenState extends State<SweetScreen>
                       ),
                       onPressed: () => Navigator.pop(sheet, n),
                       child: Text(
-                        '$n',
-                        semanticsLabel: 'Nivel $n, ${sweetLevels[n - 1].name}',
+                        '$n${_stars[n] == null ? '' : '\n${'★' * _stars[n]!}'}',
+                        textAlign: TextAlign.center,
+                        semanticsLabel:
+                            'Nivel $n, ${sweetLevels[n - 1].name}${_stars[n] == null ? '' : ', ${_stars[n]} de 3 estrellas'}',
                       ),
                     ),
                 ],
@@ -680,7 +747,7 @@ class _SweetScreenState extends State<SweetScreen>
           'Cada nivel muestra sus objetivos arriba del tablero: limpiar gelatina, juntar premios, romper glaseado, sumar puntos o bajar churus. Debes cumplirlos todos.\n\n'
           'Los churus no se combinan ni se rompen: combina debajo de ellos para bajarlos. Cuando uno esté justo sobre una flecha, deslízalo hacia ella.\n\n'
           'Combina junto al glaseado o al chocolate para romperlos; el chocolate crece si no lo tocas. Combina un premio atado para soltar su lazo.\n\n'
-          'Cada explosión de dulces da 5 monedas y completar un nivel da 100. Llegar a los niveles 5 y 10 desbloquea logros de premio único.\n\nEmpiezas con 3 martillos, 2 cambios libres y un +5; al superar un nivel recuperas uno de cada uno. El martillo y el cambio libre no gastan turno. El +5 también sirve si te quedas sin movimientos.\n\nSi te detienes unos segundos, dos fichas se moverán para darte una pista. Al ganar, los movimientos sobrantes se convierten en una fiesta de rayados: toca «Saltar» para ir al resultado.\n\nAl superar los 20 niveles se abre el modo infinito y puedes volver a cualquiera. Repetir un nivel no suma poderes.',
+          'Cada explosión de dulces da 5 monedas y completar un nivel da 100. Llegar a los niveles 5 y 10 y terminar la campaña desbloquea logros de premio único.\n\nEmpiezas con 3 martillos, 2 cambios libres y un +5; al superar un nivel recuperas uno de cada uno. El martillo y el cambio libre no gastan turno. El +5 también sirve si te quedas sin movimientos.\n\nSi te detienes unos segundos, dos fichas se moverán para darte una pista. Al ganar, los movimientos sobrantes se convierten en una fiesta de rayados: toca «Saltar» para ir al resultado.\n\nAl superar los 20 niveles se abre el modo infinito y puedes volver a cualquiera. Repetir un nivel no suma poderes.',
         ),
       ),
       actions: [
@@ -804,11 +871,12 @@ class _SweetScreenState extends State<SweetScreen>
                 AnimatedBuilder(
                   animation: widget.store,
                   builder: (context, _) => CoinBadge(
-                    widget.store.coins,
+                    _walletHeld ?? widget.store.coins,
                     key: const ValueKey('sweet-wallet'),
                     framed: false,
                     size: 15,
-                    label: 'Tu monedero: ${coinsText(widget.store.coins)}',
+                    label:
+                        'Tu monedero: ${coinsText(_walletHeld ?? widget.store.coins)}',
                     textKey: const ValueKey('sweet-wallet-balance'),
                   ),
                 ),
@@ -824,6 +892,12 @@ class _SweetScreenState extends State<SweetScreen>
                   widget.store.prefs.setBool('ui.sweet.wide', _wide);
                 },
               ),
+            IconButton(
+              key: const ValueKey('sweet-options'),
+              tooltip: 'Opciones',
+              onPressed: _options,
+              icon: const Icon(Icons.pause_circle_outline_rounded),
+            ),
             const AudioSettingsButton(),
             if (_campaignDone)
               IconButton(
@@ -1330,30 +1404,41 @@ class _SweetScreenState extends State<SweetScreen>
     );
   }
 
-  Widget _movementStat() => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(14),
-    ),
-    child: FittedBox(
-      fit: BoxFit.scaleDown,
-      child: AnimatedSwitcher(
-        duration: _reduceMotion
-            ? Duration.zero
-            : const Duration(milliseconds: 250),
-        transitionBuilder: (child, animation) => ScaleTransition(
-          scale: CurvedAnimation(parent: animation, curve: Curves.easeOutBack),
-          child: child,
+  Widget _movementStat() {
+    final few = _frame.moves <= 5 && !_game.won;
+    return TweenAnimationBuilder<double>(
+      key: ValueKey('sweet-moves-${_frame.moves}'),
+      tween: Tween(begin: _reduceMotion ? 0 : 1, end: 0),
+      duration: Duration(milliseconds: few ? 520 : 250),
+      curve: Curves.easeOut,
+      builder: (_, t, child) =>
+          Transform.scale(scale: few ? 1 + .12 * t : 1 - .12 * t, child: child),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+        decoration: BoxDecoration(
+          color: few ? const Color(0xffffe1dc) : Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: few
+              ? Border.all(color: const Color(0xffc0392b), width: 2)
+              : null,
         ),
-        child: Text(
-          '🐾 ${_frame.moves} movimientos',
-          key: ValueKey(_frame.moves),
-          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            _frame.moves == 1
+                ? '🐾 1 movimiento'
+                : '🐾 ${_frame.moves} movimientos',
+            style: TextStyle(
+              fontWeight: FontWeight.w900,
+              fontSize: 14,
+              color: few ? const Color(0xff8e2418) : null,
+            ),
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
+
   static const _toolName = TextStyle(fontSize: 12, height: 1.2);
 
   ButtonStyle _toolStyle(bool active) => OutlinedButton.styleFrom(

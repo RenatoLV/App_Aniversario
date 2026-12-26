@@ -36,7 +36,18 @@ Las oleadas grandes son la última y, desde ocho oleadas, también la del medio.
 
 Es el evento propio de Egipto. Cada 45 s, y nunca antes de los 45 s de partida, un remolino marca 4 s antes la casilla 7 de una fila (dos desde la quinta misión del mundo) y deja ahí una momia. Se detiene con la última oleada, para que ganar no dependa del clima. La momia no aparece junto a la casa: el jugador siempre alcanza a responder.
 
+La tormenta se escribe en `warnings`; una momia o un fantasma recién llegado queda quieto hasta `landingUntil`.
+
+## Reglas de cada mundo
+
+- **Cementerio:** desde la quinta misión hay luna llena cada 45 s (la primera a los 80 s). Marca una lápida, dos desde la octava, y a los 4 s sale un Michi Fantasma. Romper la lápida antes lo evita. Su sorteo no usa `random()`: si lo usara, cambiaría la hierba que cae y se perderían misiones ya ajustadas.
+- **Oeste:** la vía (`MzLevel.rail`) cambia de columna según la misión y solo se planta sobre un carrito.
+- **Futuro:** los nodos tienen tres disposiciones que se turnan (`_nodeAt`).
+- **Jefe de mundo:** el gigante que cierra los cinco primeros mundos tiene nombre propio y 3.900 de vida (`MzLevel.chief`). El último mundo termina con el Dr. Cat-trófico.
+
 ## Zombis con reglas propias
+
+- **Michi Fantasma:** 140 de vida, atraviesa la barrera y muerde al resto. Solo aparece en el Cementerio, desde la quinta misión.
 
 - **Lady Diario:** sin su diario camina 1,7 veces más rápido.
 - **Maru Gatantúar:** golpea cada 2,6 s con 1.500 de daño. A mitad de vida lanza a la diablilla 2,2 casillas adelante. Cierra el Patio y aparece desde la séptima misión de los demás mundos.
@@ -47,6 +58,8 @@ Es el evento propio de Egipto. Cada 45 s, y nunca antes de los 45 s de partida, 
 Cada uno tiene precio, recarga propia (`powerReady`) y cargas gratis que sueltan los zombis (`freePowers`, máximo tres). **Zarpazo** daña y empuja toda una fila. **Roomba nueva** repone la de una fila que ya la gastó.
 
 ## Dibujo
+
+`MzInvader.shownX(now)` suaviza en pantalla un empuje; las reglas usan siempre `x`.
 
 `_actor` guarda cada pose en `MzSceneryCache.actors` (`SpriteCache`, 64 MB): 12 cuadros por vuelta y pocos pasos por pose. Una pose nueva necesita su valor en la clave del caché; si falta, se ve congelada. Las sombras, el hielo y las latas van aparte.
 

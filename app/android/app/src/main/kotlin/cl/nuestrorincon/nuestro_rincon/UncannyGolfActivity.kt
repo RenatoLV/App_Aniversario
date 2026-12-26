@@ -55,9 +55,8 @@ class UncannyGolfActivity : GodotActivity() {
         val left = findViewById<View>(R.id.ucg_overlay_left)
         val right = findViewById<View>(R.id.ucg_overlay_right)
         ViewCompat.setOnApplyWindowInsetsListener(left.parent as View) { _, insets ->
-            val cutout = insets.getInsets(
-                WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.systemBars()
-            )
+            // The bars only pass by on a swipe: they must not move the buttons.
+            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
             left.translationX = cutout.left.toFloat()
             right.translationX = -cutout.right.toFloat()
             insets
@@ -72,12 +71,9 @@ class UncannyGolfActivity : GodotActivity() {
     }
 
     override fun onGodotForceQuit(instance: Godot) {
-        // Godot cannot initialize twice in one process. Finish only this screen,
-        // then terminate its dedicated process, preserving the Flutter task.
-        runOnUiThread {
-            finish()
-            android.os.Process.killProcess(android.os.Process.myPid())
-        }
+        // Only closes this screen. Its process ends in onDestroy, once Android
+        // has gone back to the Flutter task: killing it here cut that short.
+        runOnUiThread { finish() }
     }
 
     override fun onGodotMainLoopStarted() {
@@ -109,13 +105,19 @@ class UncannyGolfActivity : GodotActivity() {
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         view.isPressed = true
+                        // A quick second tap: the first release is still waiting
+                        // and would let go of this one.
+                        releases.remove(code)?.let {
+                            game.removeCallbacks(it)
+                            key(code, false)
+                        }
                         key(code, true)
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         view.isPressed = false
                         // Never shorter than a physics frame.
                         val held = event.eventTime - event.downTime
-                        game.postDelayed({ key(code, false) }, (60 - held).coerceAtLeast(0))
+                        release(code, (60 - held).coerceAtLeast(0))
                     }
                 }
                 true
@@ -133,6 +135,18 @@ class UncannyGolfActivity : GodotActivity() {
 
     private fun sendKey(code: Int) {
         key(code, true)
-        game.postDelayed({ key(code, false) }, 60)
+        release(code, 60)
+    }
+
+    private val releases = mutableMapOf<Int, Runnable>()
+
+    private fun release(code: Int, delay: Long) {
+        releases.remove(code)?.let(game::removeCallbacks)
+        val up = Runnable {
+            releases.remove(code)
+            key(code, false)
+        }
+        releases[code] = up
+        game.postDelayed(up, delay)
     }
 }

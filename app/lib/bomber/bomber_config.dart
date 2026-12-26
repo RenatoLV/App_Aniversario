@@ -8,6 +8,8 @@ class BomberConfig {
       duration = 180000,
       suddenDeath = 45000,
       closeWarning = 1500,
+      closeEvery = 2500,
+      closeBatches = 16,
       reconnectGrace = 10000;
   static const networkInterval = 100,
       maxRange = 5,

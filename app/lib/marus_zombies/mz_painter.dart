@@ -269,7 +269,7 @@ class MzBoardPainter extends CustomPainter {
           final label =
               alert ??
               (threats!.hasBoss
-                  ? '${MzEnemy.boss.label}: ${threats!.bossHp.ceil()} de ${threats!.bossMaximum.ceil()} de vida'
+                  ? '${threats!.bossName}: ${threats!.bossHp.ceil()} de ${threats!.bossMaximum.ceil()} de vida'
                   : null);
           if (label == null || sim.ended) return [];
           final board = MzBoardGeometry(size).board;
@@ -369,7 +369,7 @@ class MzBoardPainter extends CustomPainter {
             );
           }
         }
-        if (sim.level.world == MzWorld.west && col == 1) {
+        if (col == sim.rail) {
           for (final x in [rect.left + g.cw * .2, rect.right - g.cw * .2]) {
             c.drawLine(
               Offset(x, rect.top),
@@ -424,7 +424,17 @@ class MzBoardPainter extends CustomPainter {
             width: side,
             height: side,
           );
-          mzPaintTomb(c, stone);
+          final life = sim.tombs[r * 9 + col]! / MzSimulation.tombHealth;
+          mzPaintTomb(c, stone, cracks: ((1 - life) * 4).ceil().clamp(0, 3));
+          if (life < 1) {
+            _health(
+              c,
+              stone.bottomCenter.translate(0, 1),
+              side * .7,
+              life,
+              true,
+            );
+          }
         }
       }
       final moving = sim.roombaX[r] >= -.8 && sim.roombaX[r] < 11;
@@ -550,7 +560,13 @@ class MzBoardPainter extends CustomPainter {
         _actor(
           c,
           pos,
-          _size(g),
+          // It sprouts from the ground.
+          _size(g) *
+              (reducedMotion || d.age >= .34
+                  ? 1
+                  : Curves.easeOutBack.transform(
+                      (.25 + d.age / .34 * .75).clamp(0.0, 1.0),
+                    )),
           cat: d.kind,
           phase: reducedMotion ? 0 : phase + d.id * .31,
           attack: reducedMotion ? 0 : visuals?.attack(d.id, sim.time) ?? 0,
@@ -572,7 +588,7 @@ class MzBoardPainter extends CustomPainter {
         }
       } else {
         final e = entity.$4!;
-        final pos = g.point(e.row, e.x);
+        final pos = g.point(e.row, reducedMotion ? e.x : e.shownX(sim.time));
         if (e.kind == MzEnemy.boss) {
           _actor(
             c,
@@ -599,14 +615,13 @@ class MzBoardPainter extends CustomPainter {
           _actor(
             c,
             pos,
-            _size(g, e.kind),
+            _size(g, e.kind) *
+                (e.kind == MzEnemy.giant && sim.level.chief ? 1.14 : 1),
             enemy: e.kind,
-            performance: reducedMotion || e.frozenUntil > sim.time
+            performance: reducedMotion || e.still(sim.time)
                 ? 0
                 : visuals?.performance(e.id, sim.time) ?? 0,
-            phase: reducedMotion || e.frozenUntil > sim.time
-                ? 0
-                : phase + e.id * .31,
+            phase: reducedMotion || e.still(sim.time) ? 0 : phase + e.id * .31,
             attack: reducedMotion
                 ? 0
                 : e.kind == MzEnemy.giant
@@ -614,8 +629,7 @@ class MzBoardPainter extends CustomPainter {
                 : visuals?.attack(e.id, sim.time) ?? 0,
             hurt: reducedMotion ? 0 : visuals?.hurt(e.id, sim.time) ?? 0,
             armed: !e.thrown,
-            walking:
-                e.frozenUntil <= sim.time && (visuals?.walking(e.id) ?? true),
+            walking: !e.still(sim.time) && (visuals?.walking(e.id) ?? true),
             armor: e.armor > 0,
           );
           if (e.kind == MzEnemy.giant && e.hp < e.kind.health) {
@@ -693,6 +707,10 @@ class MzBoardPainter extends CustomPainter {
           1 - ((w.at - sim.time) / 4).clamp(0.0, 1.0),
           reducedMotion ? 0 : sim.time,
         );
+        continue;
+      }
+      if (w.type == 'moon') {
+        _moonGlow(c, pos, g, 1 - ((w.at - sim.time) / 4).clamp(0.0, 1.0));
         continue;
       }
       // A sight that closes in on the tile about to be hit.
@@ -836,10 +854,64 @@ class MzBoardPainter extends CustomPainter {
       c.drawOval(Rect.fromLTWH(-6, -56 + drift, 23, 42), leaves);
       c.restore();
     }
+    if (!reducedMotion) _ambient(c, b);
     if (threats != null && !sim.ended) {
       mzPaintThreatHeader(c, b, threats!, sim.time, reducedMotion);
     }
     c.restore();
+  }
+
+  /// A few specks in the air that tell each world apart.
+  void _ambient(Canvas c, Rect b) {
+    final (color, rise, drift, size) = switch (sim.level.world) {
+      MzWorld.patio => (const Color(0xfffff6b8), 6.0, 9.0, 2.0),
+      MzWorld.egypt => (const Color(0xffffe3a0), 2.0, 34.0, 1.6),
+      MzWorld.pirates => (const Color(0xffe8fbff), 14.0, 12.0, 2.4),
+      MzWorld.west => (const Color(0xffe0b987), 3.0, 26.0, 2.0),
+      MzWorld.future => (const Color(0xff8ff4ff), 18.0, 0.0, 1.8),
+      MzWorld.cemetery => (const Color(0xffb9a7ff), 9.0, 5.0, 2.6),
+    };
+    final paint = Paint();
+    for (var i = 0; i < 12; i++) {
+      final t = sim.time + i * 7.3;
+      final x = (i * .618 * b.width + t * drift) % b.width;
+      final y = b.height - (i * .37 * b.height + t * rise) % b.height;
+      paint.color = color.withValues(
+        alpha: .16 + .22 * math.sin(t * 1.4 + i).abs(),
+      );
+      c.drawCircle(
+        b.topLeft + Offset(x, y + math.sin(t + i) * 4),
+        size + i % 3 * .5,
+        paint,
+      );
+    }
+  }
+
+  /// The stone about to open, under a small moon that fills up.
+  void _moonGlow(Canvas c, Offset p, MzBoardGeometry g, double t) {
+    final size = math.min(g.cw, g.ch);
+    final beat = reducedMotion ? .5 : .5 + .5 * math.sin(sim.time * 5);
+    c.drawOval(
+      Rect.fromCenter(center: p, width: g.cw * .98, height: g.ch * .9),
+      Paint()
+        ..color = const Color(0xff9ec8ff).withValues(alpha: .2 + .2 * beat),
+    );
+    c.drawOval(
+      Rect.fromCenter(center: p, width: g.cw * .98, height: g.ch * .9),
+      Paint()
+        ..color = const Color(0xffe6f1ff)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5,
+    );
+    final moon = p.translate(0, -size * .5);
+    c.drawCircle(moon, size * .2, Paint()..color = const Color(0xff2f3d63));
+    c.drawArc(
+      Rect.fromCircle(center: moon, radius: size * .17),
+      -math.pi / 2,
+      math.pi * 2 * t,
+      true,
+      Paint()..color = const Color(0xfffff3c4),
+    );
   }
 
   void _health(Canvas c, Offset p, double w, double value, bool armor) {

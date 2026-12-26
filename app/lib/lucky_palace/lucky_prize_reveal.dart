@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../bloc_stickers.dart';
 import '../cat_character.dart';
 import '../game_audio.dart';
 import 'art/lucky_reward_burst.dart';
 import 'art/lucky_symbol_art.dart';
+import '../house_items_art.dart';
 import 'lucky_palace_theme.dart';
 import 'lucky_prizes.dart';
 
@@ -12,20 +14,22 @@ import 'lucky_prizes.dart';
 /// Returns true when the player wants to dress both cats right away.
 Future<bool> showLuckyPrizeReveal(
   BuildContext context,
-  LuckyPrize prize,
-) async {
+  LuckyPrize prize, {
+  Future<void> Function()? onKeep,
+}) async {
   GameAudio.instance.play(GameSfx.casinoPayout);
   unawaited(HapticFeedback.heavyImpact());
   return await showDialog<bool>(
         context: context,
         barrierColor: const Color(0xcc0b0716),
-        builder: (_) => _PrizeReveal(prize),
+        builder: (_) => _PrizeReveal(prize, onKeep),
       ) ??
       false;
 }
 
 class _PrizeReveal extends StatefulWidget {
-  const _PrizeReveal(this.prize);
+  const _PrizeReveal(this.prize, this.onKeep);
+  final Future<void> Function()? onKeep;
   final LuckyPrize prize;
   @override
   State<_PrizeReveal> createState() => _PrizeRevealState();
@@ -100,7 +104,15 @@ class _PrizeRevealState extends State<_PrizeReveal>
                 ),
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
-                  child: garment == null
+                  child: prize.decorId != null
+                      ? SizedBox(
+                          width: 220,
+                          height: 150,
+                          child: CustomPaint(
+                            painter: HouseItemThumb(prize.decorId!, null),
+                          ),
+                        )
+                      : garment == null
                       ? Icon(
                           prize.icon,
                           size: 110,
@@ -125,7 +137,9 @@ class _PrizeRevealState extends State<_PrizeReveal>
             Semantics(
               liveRegion: true,
               child: Text(
-                garment == null
+                prize.decorId != null
+                    ? 'Búscalo en la casita: Decorar › Objetos.'
+                    : garment == null
                     ? '+${prize.coins} monedas en tu monedero'
                     : 'Ya está en el probador de la casita.',
                 textAlign: TextAlign.center,
@@ -144,6 +158,8 @@ class _PrizeRevealState extends State<_PrizeReveal>
                 onPressed: () => Navigator.pop(context, true),
                 child: const Text('Vestir ahora', textAlign: TextAlign.center),
               ),
+            if (widget.onKeep case final keep?)
+              KeepMemoryButton(onKeep: keep, dark: true),
             TextButton(
               style: TextButton.styleFrom(
                 minimumSize: const Size(double.infinity, 48),

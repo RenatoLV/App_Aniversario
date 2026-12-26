@@ -60,8 +60,11 @@ String mergeTradeReceipts(String local, String remote) {
   final counts = <String, int>{}, rarities = <String, int>{};
   for (final entry in variants.entries) {
     final parts = entry.key.split(':');
+    if (parts.length < 2) continue;
     final id = parts[0], rarity = parts[1];
     counts[id] = (counts[id] ?? 0) + (entry.value as int);
+    // A rarity from a newer version: the cards stay, without a rank here.
+    if (!names.contains(rarity)) continue;
     if (!rarities.containsKey(id) ||
         ranks.indexOf(rarity) > ranks.indexOf(names[rarities[id]!])) {
       rarities[id] = names.indexOf(rarity);

@@ -1,7 +1,11 @@
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import '../../game_audio.dart';
 import 'scratch_mask.dart';
+
+/// Seconds a fleck of foil takes to fall and fade.
+const fleckLife = .42;
 
 class ScratchSurface extends StatefulWidget {
   const ScratchSurface({
@@ -28,26 +32,48 @@ class ScratchSurface extends StatefulWidget {
 }
 
 class _ScratchSurfaceState extends State<ScratchSurface>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
+  /// What is left of the foil slides away when the ticket is revealed.
+  late final _wipe = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 480),
+    value: 1,
+  );
   final pointers = <int, Offset>{};
   final revision = ValueNotifier<int>(0);
-  late final AnimationController dust;
+
+  /// Seconds since the scratching began. Each fleck falls from its own birth,
+  /// so they also move while the finger does not lift.
+  final dust = ValueNotifier<double>(0);
+  late final Ticker _fall;
+
+  void _drop(Duration elapsed) {
+    dust.value = elapsed.inMicroseconds / 1e6;
+    flecks.removeWhere((f) => dust.value - f.$2 > fleckLife);
+    if (flecks.isEmpty) _fall.stop();
+  }
+
   final holes = ScratchHoles();
-  final flecks = <Offset>[];
+  final flecks = <(Offset, double)>[];
   bool dragging = false;
   @override
   void initState() {
     super.initState();
-    dust = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 280),
-    );
+    _fall = createTicker(_drop);
     _rebuildPath();
   }
 
   @override
   void didUpdateWidget(ScratchSurface old) {
     super.didUpdateWidget(old);
+    if (widget.revealed &&
+        !old.revealed &&
+        old.foil == widget.foil &&
+        !MediaQuery.disableAnimationsOf(context)) {
+      _wipe.forward(from: 0);
+    } else if (!widget.revealed) {
+      _wipe.value = 1;
+    }
     if (old.mask != widget.mask) {
       _rebuildPath();
     }
@@ -87,9 +113,12 @@ class _ScratchSurfaceState extends State<ScratchSurface>
       ScratchSurface.brush,
     )) {
       if (!MediaQuery.disableAnimationsOf(context)) {
-        flecks.add(point);
-        if (flecks.length > 16) flecks.removeAt(0);
-        dust.value = 0;
+        if (!_fall.isActive) {
+          dust.value = 0;
+          _fall.start();
+        }
+        flecks.add((point, dust.value));
+        if (flecks.length > 24) flecks.removeAt(0);
       }
       GameAudio.instance.play(GameSfx.scratch);
       _rebuildPath(all: false);
@@ -102,7 +131,6 @@ class _ScratchSurfaceState extends State<ScratchSurface>
     pointers.remove(e.pointer);
     dragging = pointers.isNotEmpty;
     if (!dragging) {
-      if (!MediaQuery.disableAnimationsOf(context)) dust.forward(from: 0);
       widget.onGestureEnd();
     }
   }
@@ -110,7 +138,9 @@ class _ScratchSurfaceState extends State<ScratchSurface>
   @override
   void dispose() {
     pointers.clear();
+    _wipe.dispose();
     revision.dispose();
+    _fall.dispose();
     dust.dispose();
     super.dispose();
   }
@@ -135,11 +165,11 @@ class _ScratchSurfaceState extends State<ScratchSurface>
             widget.foil,
             () => holes.path,
             widget.revealed,
+            wipe: _wipe,
             flecks: flecks,
             dust: dust,
-            dragging: () => dragging,
             reduced: MediaQuery.disableAnimationsOf(context),
-            repaint: Listenable.merge([revision, dust]),
+            repaint: Listenable.merge([revision, dust, _wipe]),
           ),
         ),
       ),
@@ -152,23 +182,35 @@ class _FoilPainter extends CustomPainter {
     this.foil,
     this.holes,
     this.revealed, {
+    required this.wipe,
     required this.flecks,
     required this.dust,
-    required this.dragging,
     required this.reduced,
     required Listenable repaint,
   }) : super(repaint: repaint);
+  final Animation<double> wipe;
   final ui.Image foil;
   final Path Function() holes;
   final bool revealed, reduced;
-  final List<Offset> flecks;
-  final Animation<double> dust;
-  final bool Function() dragging;
+  final List<(Offset, double)> flecks;
+  final ValueNotifier<double> dust;
   @override
   void paint(Canvas canvas, Size size) {
-    if (revealed || size.isEmpty) return;
+    if (size.isEmpty || (revealed && wipe.value >= 1)) return;
     final rect = Offset.zero & size;
     canvas.save();
+    if (revealed) {
+      final edge = size.width * 1.2 * Curves.easeInOut.transform(wipe.value);
+      final slant = size.width * .2;
+      canvas.clipPath(
+        Path()
+          ..moveTo(edge, 0)
+          ..lineTo(size.width * 1.4, 0)
+          ..lineTo(size.width * 1.4, size.height)
+          ..lineTo(edge - slant, size.height)
+          ..close(),
+      );
+    }
     canvas.clipRRect(
       RRect.fromRectAndRadius(
         rect,
@@ -197,10 +239,10 @@ class _FoilPainter extends CustomPainter {
     canvas.restore();
     canvas.restore();
     if (!reduced) {
-      final alpha = dragging() ? 1.0 : 1 - dust.value;
       for (var i = 0; i < flecks.length; i++) {
-        final origin = flecks[i];
-        final drift = dust.value;
+        final (origin, born) = flecks[i];
+        final drift = ((dust.value - born) / fleckLife).clamp(0.0, 1.0);
+        final alpha = 1 - drift;
         final p = Offset(
           origin.dx * size.width / ScratchMask.width + (i % 3 - 1) * drift * 12,
           origin.dy * size.height / ScratchMask.height +

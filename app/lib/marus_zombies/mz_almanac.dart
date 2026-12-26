@@ -88,6 +88,7 @@ class _Entry {
           MzEnemy.paper => Icons.newspaper,
           MzEnemy.giant => Icons.fitness_center,
           MzEnemy.imp => Icons.local_fire_department,
+          MzEnemy.ghost => Icons.nightlight_round,
           _ => Icons.pets,
         }
       : switch (cat!) {
@@ -272,9 +273,19 @@ class _MzAlmanacScreenState extends State<MzAlmanacScreen>
                     ),
                     child: Row(
                       children: [
-                        Expanded(child: _tab('Defensores · 11', false)),
+                        Expanded(
+                          child: _tab(
+                            'Defensores · ${MzCat.values.length}',
+                            false,
+                          ),
+                        ),
                         const SizedBox(width: 10),
-                        Expanded(child: _tab('Invasores · 15', true)),
+                        Expanded(
+                          child: _tab(
+                            'Invasores · ${MzEnemy.values.length}',
+                            true,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -288,8 +299,8 @@ class _MzAlmanacScreenState extends State<MzAlmanacScreen>
                       children: [
                         Text(
                           _enemies
-                              ? 'Bestiario · 15 fichas de consulta libre'
-                              : 'Colección · $count/11 gatos     Equipo guardado · $team/6',
+                              ? 'Bestiario · ${MzEnemy.values.length} fichas de consulta libre'
+                              : 'Colección · $count/${MzCat.values.length} gatos     Equipo guardado · $team/6',
                           style: const TextStyle(
                             color: _paper,
                             fontWeight: FontWeight.w800,
@@ -574,7 +585,7 @@ class _MzAlmanacScreenState extends State<MzAlmanacScreen>
       selected: selected,
       onTap: () => _select(e),
       label:
-          '${e.name}, ${e.role}, $status${!unlocked ? ', completa ${e.requirement} niveles' : ''}',
+          '${e.name}, ${e.role}, $status${!unlocked ? ', completa ${e.campaignRequirement} misiones' : ''}',
       excludeSemantics: true,
       child: Material(
         color: Colors.transparent,
@@ -661,7 +672,9 @@ class _MzAlmanacScreenState extends State<MzAlmanacScreen>
                   ),
                 ),
                 Text(
-                  !unlocked ? 'Completa nivel ${e.requirement}' : status,
+                  !unlocked
+                      ? 'Completa misión ${e.campaignRequirement}'
+                      : status,
                   maxLines: 2,
                   textAlign: TextAlign.center,
                   style: const TextStyle(
@@ -911,9 +924,10 @@ class _MzAlmanacScreenState extends State<MzAlmanacScreen>
         ],
         if (e.ancestral && !p.lion) ...[
           _requirement(
-            'Niveles de Patio, Egipto y Piratas',
-            math.min(p.highest, 30),
-            30,
+            'Misiones de Patio, Cementerio, Egipto y Piratas',
+            // Campaigns from before the Cemetery already meet it.
+            p.highest >= 30 ? mzCampaignNumber(29) : p.completedToward(29),
+            mzCampaignNumber(29),
           ),
           _requirement('Mentitas', math.min(p.mints, 100), 100),
           if (p.highest >= 30 && p.mints >= 100)
@@ -1000,6 +1014,8 @@ String _enemyAbility(MzEnemy e) => switch (e) {
     'Aplasta de un golpe casi cualquier defensa. Cuando pierde la mitad de la vida, lanza a su diablilla por encima de tus gatos.',
   MzEnemy.imp =>
     'Pequeña, rápida y frágil. Llega volando desde la espalda del Gatantúar.',
+  MzEnemy.ghost =>
+    'Sale de las lápidas con la luna llena. Atraviesa a Maru Wuatón, pero los demás gatos sí la detienen.',
   MzEnemy.miner => 'Aparece detrás de las líneas defensoras.',
   MzEnemy.corsair => 'Entra al tablero balanceándose desde una cuerda.',
   _ =>

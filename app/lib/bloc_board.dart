@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'game_audio.dart';
 import 'bloc_stickers.dart';
 import 'cat_character.dart';
 import 'store.dart';
@@ -229,7 +231,10 @@ class BlocBoardState extends State<BlocBoard> {
                 key: const ValueKey('bloc-presence'),
                 padding: const EdgeInsets.fromLTRB(6, 3, 12, 3),
                 decoration: BoxDecoration(
-                  color: const Color(0xffe3f1e6),
+                  // Green says somebody is there; without connection, amber.
+                  color: RegExp(r'^\d').hasMatch(status)
+                      ? const Color(0xffe3f1e6)
+                      : const Color(0xfffbeecb),
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Row(
@@ -240,10 +245,12 @@ class BlocBoardState extends State<BlocBoard> {
                     Flexible(
                       child: Text(
                         status,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
-                          color: Color(0xff2b5a40),
+                          color: RegExp(r'^\d').hasMatch(status)
+                              ? const Color(0xff2b5a40)
+                              : const Color(0xff6b4a08),
                         ),
                       ),
                     ),
@@ -311,6 +318,8 @@ class BlocBoardState extends State<BlocBoard> {
   Future<void> _delete() async {
     final n = selected;
     if (n == null) return;
+    GameAudio.instance.play(GameSfx.paper);
+    unawaited(HapticFeedback.lightImpact());
     widget.store.beginNoteEdit(n);
     await widget.store.deleteNote(n);
     if (!mounted) return;

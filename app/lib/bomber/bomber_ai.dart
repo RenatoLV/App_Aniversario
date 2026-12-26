@@ -91,7 +91,7 @@ class BomberAi {
     // Squares about to become walls never open again.
     for (final e in sim.closing.entries) {
       if (e.value - sim.now < 5000 && !sim.walls.contains(e.key)) {
-        burn([e.key], e.value, 1 << 52);
+        burn([e.key], e.value, e.value + BomberConfig.duration);
       }
     }
     for (final v in sim.events.values) {

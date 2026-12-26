@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 class FoamPatch {
@@ -65,4 +66,47 @@ class BathFoam {
       }
     }
   }
+}
+
+/// Soap bubbles that float away once the bath is over.
+class BathBubblesPainter extends CustomPainter {
+  const BathBubblesPainter(this.t);
+  final double t;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (t <= 0 || t >= 1) return;
+    for (var i = 0; i < 14; i++) {
+      final k = (t * 1.35 - i % 5 * .07).clamp(0.0, 1.0);
+      if (k == 0 || k == 1) continue;
+      final at = Offset(
+        size.width * (.14 + i * .618 % .72) + math.sin(k * 6 + i) * 9,
+        size.height * (.85 - k * .85 - i % 3 * .06),
+      );
+      final r = size.width * (.018 + i % 4 * .009) * (k < .1 ? k * 10 : 1);
+      final fade = ((1 - k) * 2.5).clamp(0.0, 1.0);
+      canvas
+        ..drawCircle(
+          at,
+          r,
+          Paint()..color = const Color(0xffbfeaff).withValues(alpha: .4 * fade),
+        )
+        ..drawCircle(
+          at,
+          r,
+          Paint()
+            ..color = Colors.white.withValues(alpha: .9 * fade)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5,
+        )
+        ..drawCircle(
+          at - Offset(r * .35, r * .35),
+          r * .2,
+          Paint()..color = Colors.white.withValues(alpha: fade),
+        );
+    }
+  }
+
+  @override
+  bool shouldRepaint(BathBubblesPainter old) => old.t != t;
 }

@@ -37,11 +37,15 @@ class LuckyPrize {
     this.icon, {
     this.coins = 0,
     this.clothingId,
+    this.decorId,
   });
   final String id, name, description;
   final int cost, games, coins;
   final IconData icon;
   final String? clothingId;
+
+  /// A piece for the casita that no shop sells.
+  final String? decorId;
   String get claimId => 'casino.prize.v1:$id';
 }
 
@@ -126,6 +130,24 @@ final luckyPrizes = [
     75,
     Icons.redeem_rounded,
     coins: 2000,
+  ),
+  LuckyPrize(
+    'rug',
+    'Alfombra VIP',
+    'Alfombra vino con flecos de oro para la casita. Muévela donde quieras.',
+    260,
+    18,
+    Icons.table_restaurant_rounded,
+    decorId: 'viprug',
+  ),
+  LuckyPrize(
+    'machine',
+    'Mini Lucky 777',
+    'La máquina del palacio en miniatura, para decorar la casita.',
+    520,
+    30,
+    Icons.casino_rounded,
+    decorId: 'lucky777',
   ),
 ]..sort((a, b) => a.games.compareTo(b.games));
 

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'juice.dart';
 import 'christmas_season.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -49,8 +50,8 @@ class _FootballScreenState extends State<FootballScreen>
   CatKind get kicker => keeper == CatKind.maru ? CatKind.lady : CatKind.maru;
   String get _keeperName => CatSelector.nameOf(keeper);
   String get _kickerName => CatSelector.nameOf(kicker);
-  bool _manualPaused = false, _backgrounded = false;
-  bool get _paused => _manualPaused || _backgrounded;
+  bool _manualPaused = false, _backgrounded = false, _window = false;
+  bool get _paused => _manualPaused || _backgrounded || _window;
   bool _wasReady = true;
 
   /// The shots of the running shoot-out; null while playing freely.
@@ -110,14 +111,69 @@ class _FootballScreenState extends State<FootballScreen>
     }
   }
 
-  void _setRound(bool on) {
-    if (!game.ready || _pointer != null || on == (_round != null)) return;
+  /// A shoot-out already begun is not thrown away by a stray touch.
+  bool get _roundRunning => (_round?.isNotEmpty ?? false) && !_roundOver;
+  bool get _idle => game.ready && _pointer == null;
+
+  Future<bool> _confirmLeave() async {
+    if (!_roundRunning) return true;
+    _hold(true);
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        key: const ValueKey('goal-leave-round'),
+        scrollable: true,
+        title: const Text('¿Dejar la tanda?'),
+        content: Text(
+          'Van ${_round!.length} de $roundShots tiros. Las monedas de tus goles ya son tuyas, pero esta tanda no contará.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Dejarla'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Seguir jugando'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return false;
+    _hold(false);
+    return leave == true;
+  }
+
+  Future<void> _setRound(bool on) async {
+    if (!_idle || on == (_round != null)) return;
+    if (!on && !await _confirmLeave()) return;
+    if (!mounted) return;
+    on ? _startRound() : _freeShots();
+  }
+
+  void _startRound() {
+    game.restartCount();
     setState(() {
-      _round = on ? [] : null;
-      _message = on
-          ? 'Tanda de $roundShots: marca $roundWin o más para ganarle a $_keeperName'
-          : 'Desliza la pelota hacia el arco';
+      _round = [];
+      _message =
+          'Tanda de $roundShots: marca $roundWin o más para ganarle a $_keeperName';
     });
+  }
+
+  void _freeShots() => setState(() {
+    _round = null;
+    _message = 'Desliza la pelota hacia el arco';
+  });
+
+  Future<void> _exit() async {
+    if (await _confirmLeave() && mounted) Navigator.pop(context);
+  }
+
+  /// Help, sound and questions stop the game without the pause sheet.
+  void _hold(bool on) {
+    if (!mounted) return;
+    setState(() => _window = on);
+    _syncPause();
   }
 
   bool _showingResult = false;
@@ -125,6 +181,8 @@ class _FootballScreenState extends State<FootballScreen>
     if (_showingResult || !mounted) return;
     _showingResult = true;
     final goals = _round!.where((v) => v).length, won = goals >= roundWin;
+    if (won) unawaited(widget.store.unlockAchievement('football:shootout'));
+    var free = false;
     final again = await showGameResult(
       context,
       game: ResultTheme.football,
@@ -137,14 +195,20 @@ class _FootballScreenState extends State<FootballScreen>
       caption:
           'Récord de racha: ${widget.store.footballBestStreak}\nLas monedas de cada gol ya están guardadas.',
       again: 'Otra tanda',
+      onKeep: won
+          ? () => widget.store.keepMoment(
+              '⚽ $_kickerName ganó la tanda con $goals de $roundShots goles.',
+            )
+          : null,
+      other: 'Tiros libres',
+      onOther: () => free = true,
     );
     _showingResult = false;
     if (!mounted) return;
     if (again == true) {
-      setState(() {
-        _round = [];
-        _message = 'Tanda nueva: marca $roundWin o más';
-      });
+      _startRound();
+    } else if (free) {
+      _freeShots();
     } else {
       Navigator.pop(context);
     }
@@ -155,8 +219,13 @@ class _FootballScreenState extends State<FootballScreen>
     _syncPause();
   }
 
+  bool _silent = false;
   void _syncPause() {
     _syncTicker();
+    if (_silent != _paused) {
+      _silent = _paused;
+      GameAudio.instance.pauseGame(_paused);
+    }
     _pointer = null;
     game.cancelAim();
     if (_paused || MediaQuery.disableAnimationsOf(context)) {
@@ -217,8 +286,9 @@ class _FootballScreenState extends State<FootballScreen>
     }
   }
 
-  void _help() {
-    showDialog<void>(
+  Future<void> _help() async {
+    _hold(true);
+    await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
@@ -239,6 +309,7 @@ class _FootballScreenState extends State<FootballScreen>
         ],
       ),
     );
+    _hold(false);
   }
 
   @override
@@ -251,6 +322,7 @@ class _FootballScreenState extends State<FootballScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    if (_silent) GameAudio.instance.pauseGame(false);
     ticker.dispose();
     breeze.dispose();
     clouds.dispose();
@@ -261,361 +333,382 @@ class _FootballScreenState extends State<FootballScreen>
   @override
   Widget build(BuildContext context) => HouseDayCycle(
     clock: widget.clock,
-    builder: (context, light) => EscapeShortcut(
-      onEscape: _togglePause,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text('Fútbol de patitas'),
-          ),
-          actions: [
-            IconButton(
-              tooltip: 'Cómo jugar',
-              icon: const Icon(Icons.help_outline_rounded),
-              onPressed: _help,
+    builder: (context, light) => PopScope(
+      canPop: !_roundRunning,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) unawaited(_exit());
+      },
+      child: EscapeShortcut(
+        onEscape: _togglePause,
+        child: Scaffold(
+          appBar: AppBar(
+            title: const FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text('Fútbol de patitas'),
             ),
-            const AudioSettingsButton(),
-            IconButton(
-              key: const ValueKey('goal-pause'),
-              tooltip: _manualPaused ? 'Reanudar' : 'Pausar',
-              icon: Icon(
-                _manualPaused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+            actions: [
+              IconButton(
+                tooltip: 'Cómo jugar',
+                icon: const Icon(Icons.help_outline_rounded),
+                onPressed: _help,
               ),
-              onPressed: _togglePause,
-            ),
-          ],
-        ),
-        body: Stack(
-          children: [
-            SafeArea(
-              child: LayoutBuilder(
-                builder: (context, bounds) {
-                  final lines = MediaQuery.textScalerOf(context).scale(12) > 16
-                      ? 3
-                      : 2;
-                  final panels = <Widget>[
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: PatioWeatherBar(
-                        weather: widget.weather,
-                        light: light,
+              AudioSettingsButton(
+                onOpen: () => _hold(true),
+                onClose: () => _hold(false),
+              ),
+              IconButton(
+                key: const ValueKey('goal-pause'),
+                tooltip: _manualPaused ? 'Reanudar' : 'Pausar',
+                icon: Icon(
+                  _manualPaused
+                      ? Icons.play_arrow_rounded
+                      : Icons.pause_rounded,
+                ),
+                onPressed: _togglePause,
+              ),
+            ],
+          ),
+          body: Stack(
+            children: [
+              SafeArea(
+                child: LayoutBuilder(
+                  builder: (context, bounds) {
+                    final lines =
+                        MediaQuery.textScalerOf(context).scale(12) > 16 ? 3 : 2;
+                    final panels = <Widget>[
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: PatioWeatherBar(
+                          weather: widget.weather,
+                          light: light,
+                        ),
                       ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 18),
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: Wrap(
-                          alignment: WrapAlignment.spaceBetween,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: 8,
-                          children: [
-                            Text(
-                              '${game.goals} ${game.goals == 1 ? 'gol' : 'goles'}',
-                              key: const ValueKey('goal-score'),
-                              style: const TextStyle(
-                                fontSize: 21,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            AnimatedBuilder(
-                              animation: widget.store,
-                              builder: (context, _) => CoinBadge(
-                                widget.store.coins,
-                                framed: false,
-                                size: 15,
-                                textKey: const ValueKey('goal-coins'),
-                              ),
-                            ),
-                            if (_round case final List<bool> shots)
-                              Semantics(
-                                label:
-                                    'Tanda: ${shots.where((v) => v).length} goles en ${shots.length} de $roundShots tiros',
-                                child: Row(
-                                  key: const ValueKey('goal-round'),
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    for (var i = 0; i < roundShots; i++)
-                                      Icon(
-                                        i >= shots.length
-                                            ? Icons.circle_outlined
-                                            : shots[i]
-                                            ? Icons.sports_soccer_rounded
-                                            : Icons.cancel_rounded,
-                                        size: 18,
-                                        color: i >= shots.length
-                                            ? const Color(0xff63776c)
-                                            : shots[i]
-                                            ? const Color(0xff2f7a4f)
-                                            : const Color(0xffb3492c),
-                                      ),
-                                  ],
-                                ),
-                              )
-                            else
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 18),
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            children: [
                               Text(
-                                'Racha: ${game.streak} · Récord: ${widget.store.footballBestStreak}',
+                                '${game.goals} ${game.goals == 1 ? 'gol' : 'goles'}',
+                                key: const ValueKey('goal-score'),
                                 style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
+                                  fontSize: 21,
+                                  fontWeight: FontWeight.w800,
                                 ),
                               ),
+                              AnimatedBuilder(
+                                animation: widget.store,
+                                builder: (context, _) => CoinBadge(
+                                  widget.store.coins,
+                                  framed: false,
+                                  size: 15,
+                                  textKey: const ValueKey('goal-coins'),
+                                ),
+                              ),
+                              if (_round case final List<bool> shots)
+                                Semantics(
+                                  label:
+                                      'Tanda: ${shots.where((v) => v).length} goles en ${shots.length} de $roundShots tiros',
+                                  child: Row(
+                                    key: const ValueKey('goal-round'),
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      for (var i = 0; i < roundShots; i++)
+                                        Icon(
+                                          i >= shots.length
+                                              ? Icons.circle_outlined
+                                              : shots[i]
+                                              ? Icons.sports_soccer_rounded
+                                              : Icons.cancel_rounded,
+                                          size: 18,
+                                          color: i >= shots.length
+                                              ? const Color(0xff63776c)
+                                              : shots[i]
+                                              ? const Color(0xff2f7a4f)
+                                              : const Color(0xffb3492c),
+                                        ),
+                                    ],
+                                  ),
+                                )
+                              else
+                                Text(
+                                  'Racha: ${game.streak} · Récord: ${widget.store.footballBestStreak}',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Wrap(
+                          alignment: WrapAlignment.center,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            const Text(
+                              'Arquero: ',
+                              style: TextStyle(fontSize: 12),
+                            ),
+                            CatSelector(
+                              selected: keeper,
+                              keyPrefix: 'goal-keeper-',
+                              // In a shoot-out the duel is already set.
+                              onSelected: _idle && (_round?.isEmpty ?? true)
+                                  ? (cat) => setState(() => keeper = cat)
+                                  : null,
+                            ),
+                            const SizedBox(width: 8),
+                            ChoiceChip(
+                              key: const ValueKey('goal-round-toggle'),
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.padded,
+                              label: const Text('Tanda de 5'),
+                              selected: _round != null,
+                              onSelected: _idle ? _setRound : null,
+                            ),
                           ],
                         ),
                       ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Wrap(
-                        alignment: WrapAlignment.center,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          const Text(
-                            'Arquero: ',
-                            style: TextStyle(fontSize: 12),
-                          ),
-                          CatSelector(
-                            selected: keeper,
-                            keyPrefix: 'goal-keeper-',
-                            onSelected: (cat) {
-                              // In a shoot-out the duel is already set.
-                              if (game.ready &&
-                                  _pointer == null &&
-                                  (_round?.isEmpty ?? true)) {
-                                setState(() => keeper = cat);
-                              }
-                            },
-                          ),
-                          const SizedBox(width: 8),
-                          ChoiceChip(
-                            key: const ValueKey('goal-round-toggle'),
-                            materialTapTargetSize: MaterialTapTargetSize.padded,
-                            label: const Text('Tanda de 5'),
-                            selected: _round != null,
-                            onSelected: _setRound,
-                          ),
-                        ],
-                      ),
-                    ),
-                    Expanded(
-                      child: LayoutBuilder(
-                        builder: (context, bounds) {
-                          final width = math.min(
-                            bounds.maxWidth - 24,
-                            bounds.maxHeight *
-                                FootballGame.width /
-                                FootballGame.height,
-                          );
-                          final height =
-                              width * FootballGame.height / FootballGame.width;
-                          Offset position(Offset local) => Offset(
-                            local.dx * FootballGame.width / width,
-                            local.dy * FootballGame.height / height,
-                          );
-                          return Center(
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(24),
-                              child: SizedBox(
-                                width: width,
-                                height: height,
-                                child: Semantics(
-                                  label:
-                                      'Pelota de fútbol: tócala, desliza hacia el arco y suelta para tirar. Dibuja una curva para darle efecto',
-                                  child: Listener(
-                                    key: const ValueKey('goal-field'),
-                                    behavior: HitTestBehavior.opaque,
-                                    onPointerDown: (event) {
-                                      if (_paused ||
-                                          _roundOver ||
-                                          _pointer != null ||
-                                          (position(event.localPosition) -
-                                                      FootballGame.origin)
-                                                  .distance >
-                                              math.max(
-                                                64,
-                                                48 * FootballGame.width / width,
-                                              ) ||
-                                          !game.rearm()) {
-                                        return;
-                                      }
-                                      _pointer = event.pointer;
-                                      _start = _end = position(
-                                        event.localPosition,
-                                      );
-                                      _path
-                                        ..clear()
-                                        ..add(_start);
-                                      _downAt = event.timeStamp;
-                                      game.point(game.ball);
-                                    },
-                                    onPointerMove: (event) {
-                                      if (_pointer != event.pointer) return;
-                                      _end = position(event.localPosition);
-                                      _path.add(_end);
-                                      game.point(
-                                        game.ball + _end - _start,
-                                        curve: FootballGame.curveOf(_path),
-                                      );
-                                    },
-                                    onPointerCancel: (event) {
-                                      if (_pointer == event.pointer) {
+                      Expanded(
+                        child: LayoutBuilder(
+                          builder: (context, bounds) {
+                            final width = math.min(
+                              bounds.maxWidth - 24,
+                              bounds.maxHeight *
+                                  FootballGame.width /
+                                  FootballGame.height,
+                            );
+                            final height =
+                                width *
+                                FootballGame.height /
+                                FootballGame.width;
+                            Offset position(Offset local) => Offset(
+                              local.dx * FootballGame.width / width,
+                              local.dy * FootballGame.height / height,
+                            );
+                            return Center(
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(24),
+                                child: SizedBox(
+                                  width: width,
+                                  height: height,
+                                  child: Semantics(
+                                    label:
+                                        'Pelota de fútbol: tócala, desliza hacia el arco y suelta para tirar. Dibuja una curva para darle efecto',
+                                    child: Listener(
+                                      key: const ValueKey('goal-field'),
+                                      behavior: HitTestBehavior.opaque,
+                                      onPointerDown: (event) {
+                                        if (_paused ||
+                                            _roundOver ||
+                                            _pointer != null ||
+                                            (position(event.localPosition) -
+                                                        FootballGame.origin)
+                                                    .distance >
+                                                math.max(
+                                                  64,
+                                                  48 *
+                                                      FootballGame.width /
+                                                      width,
+                                                ) ||
+                                            !game.rearm()) {
+                                          return;
+                                        }
+                                        _pointer = event.pointer;
+                                        _start = _end = position(
+                                          event.localPosition,
+                                        );
+                                        _path
+                                          ..clear()
+                                          ..add(_start);
+                                        _downAt = event.timeStamp;
+                                        game.point(game.ball);
+                                      },
+                                      onPointerMove: (event) {
+                                        if (_pointer != event.pointer) return;
+                                        _end = position(event.localPosition);
+                                        _path.add(_end);
+                                        game.point(
+                                          game.ball + _end - _start,
+                                          curve: FootballGame.curveOf(_path),
+                                        );
+                                      },
+                                      onPointerCancel: (event) {
+                                        if (_pointer == event.pointer) {
+                                          _pointer = null;
+                                          game.cancelAim();
+                                        }
+                                      },
+                                      onPointerUp: (event) {
+                                        if (_pointer != event.pointer) return;
                                         _pointer = null;
-                                        game.cancelAim();
-                                      }
-                                    },
-                                    onPointerUp: (event) {
-                                      if (_pointer != event.pointer) return;
-                                      _pointer = null;
-                                      if (_paused) {
-                                        game.cancelAim();
-                                        return;
-                                      }
-                                      _end = position(event.localPosition);
-                                      if (game.shoot(
-                                        _start,
-                                        _end,
-                                        (event.timeStamp - _downAt)
-                                                .inMicroseconds /
-                                            1000000,
-                                        curve: FootballGame.curveOf([
-                                          ..._path,
+                                        if (_paused) {
+                                          game.cancelAim();
+                                          return;
+                                        }
+                                        _end = position(event.localPosition);
+                                        if (game.shoot(
+                                          _start,
                                           _end,
-                                        ]),
-                                      )) {
-                                        GameAudio.instance.play(
-                                          GameSfx.footballKick,
-                                        );
-                                        setState(() => _message = '');
-                                      } else {
-                                        setState(
-                                          () => _message =
-                                              'Desliza hacia arriba y suelta para tirar',
-                                        );
-                                      }
-                                    },
-                                    child: RepaintBoundary(
-                                      child: CustomPaint(
-                                        painter: FootballPainter(
-                                          game: game,
-                                          light: light,
-                                          weather: widget.weather,
-                                          breeze: breeze,
-                                          clouds: clouds,
-                                          keeper: keeper,
-                                          outfit: widget.store.catCare.outfit(
-                                            keeper,
+                                          (event.timeStamp - _downAt)
+                                                  .inMicroseconds /
+                                              1000000,
+                                          curve: FootballGame.curveOf([
+                                            ..._path,
+                                            _end,
+                                          ]),
+                                        )) {
+                                          GameAudio.instance.play(
+                                            GameSfx.footballKick,
+                                          );
+                                          setState(() => _message = '');
+                                        } else {
+                                          setState(
+                                            () => _message =
+                                                'Desliza hacia arriba y suelta para tirar',
+                                          );
+                                        }
+                                      },
+                                      child: RepaintBoundary(
+                                        child: CustomPaint(
+                                          painter: FootballPainter(
+                                            game: game,
+                                            light: light,
+                                            weather: widget.weather,
+                                            breeze: breeze,
+                                            clouds: clouds,
+                                            keeper: keeper,
+                                            outfit: widget.store.catCare.outfit(
+                                              keeper,
+                                            ),
+                                            kickerOutfit: widget.store.catCare
+                                                .outfit(kicker),
+                                            reducedMotion:
+                                                MediaQuery.disableAnimationsOf(
+                                                  context,
+                                                ),
                                           ),
-                                          kickerOutfit: widget.store.catCare
-                                              .outfit(kicker),
-                                          reducedMotion:
-                                              MediaQuery.disableAnimationsOf(
-                                                context,
-                                              ),
                                         ),
                                       ),
                                     ),
                                   ),
                                 ),
                               ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                    SizedBox(
-                      // Reserved up front so a longer message never moves the pitch.
-                      height: math.max(
-                        40,
-                        MediaQuery.textScalerOf(context).scale(12) *
-                                1.4 *
-                                lines +
-                            4,
-                      ),
-                      child: Center(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: Text(
-                            _paused ? 'En pausa' : _message,
-                            maxLines: lines,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: game.result == FootballResult.goal
-                                  ? const Color(0xff44865d)
-                                  : const Color(0xff63776c),
-                            ),
-                          ),
+                            );
+                          },
                         ),
                       ),
-                    ),
-                  ];
-                  if (bounds.maxWidth > bounds.maxHeight &&
-                      bounds.maxWidth >= 600) {
-                    // On a wide window, the pitch and its score stay together.
-                    return Center(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: math.max(600, bounds.maxHeight * .7 + 340),
+                      SizedBox(
+                        // Reserved up front so a longer message never moves the pitch.
+                        height: math.max(
+                          40,
+                          MediaQuery.textScalerOf(context).scale(12) *
+                                  1.4 *
+                                  lines +
+                              4,
                         ),
-                        child: Row(
-                          children: [
-                            SizedBox(
-                              width: bounds.maxWidth >= 900 ? 300 : 220,
-                              child: SingleChildScrollView(
-                                child: Column(
-                                  children: [
-                                    panels[0],
-                                    panels[1],
-                                    panels[2],
-                                    panels[4],
-                                  ],
-                                ),
+                        child: Center(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            child: Text(
+                              _paused ? 'En pausa' : _message,
+                              maxLines: lines,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: game.result == FootballResult.goal
+                                    ? const Color(0xff44865d)
+                                    : const Color(0xff63776c),
                               ),
                             ),
-                            panels[3],
-                          ],
-                        ),
-                      ),
-                    );
-                  }
-                  if (lines == 3) {
-                    // Large text: the pitch keeps a playable size and the details
-                    // scroll below it, outside the area used for swiping.
-                    return Column(
-                      children: [
-                        SizedBox(
-                          height: bounds.maxHeight * .6,
-                          child: Column(children: [panels[3]]),
-                        ),
-                        panels[4],
-                        Expanded(
-                          child: SingleChildScrollView(
-                            child: Column(
-                              children: [panels[1], panels[2], panels[0]],
-                            ),
                           ),
                         ),
-                      ],
-                    );
-                  }
-                  return Column(children: panels);
-                },
-              ),
-            ),
-            if (_manualPaused)
-              Positioned.fill(
-                child: GamePauseSheet(
-                  message: 'Tus monedas y tu récord ya están guardados.',
-                  hint: 'Arrastra la pelota con el mouse · Esc: pausa',
-                  actions: GamePauseActions(
-                    onResume: _togglePause,
-                    onExit: () => Navigator.pop(context),
-                  ),
+                      ),
+                    ];
+                    if (bounds.maxWidth > bounds.maxHeight &&
+                        bounds.maxWidth >= 600) {
+                      // On a wide window, the pitch and its score stay together.
+                      return Center(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: math.max(
+                              600,
+                              bounds.maxHeight * .7 + 340,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: bounds.maxWidth >= 900 ? 300 : 220,
+                                child: SingleChildScrollView(
+                                  child: Column(
+                                    children: [
+                                      panels[0],
+                                      panels[1],
+                                      panels[2],
+                                      panels[4],
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              panels[3],
+                            ],
+                          ),
+                        ),
+                      );
+                    }
+                    if (lines == 3) {
+                      // Large text: the pitch keeps a playable size and the details
+                      // scroll below it, outside the area used for swiping.
+                      return Column(
+                        children: [
+                          SizedBox(
+                            height: bounds.maxHeight * .6,
+                            child: Column(children: [panels[3]]),
+                          ),
+                          panels[4],
+                          Expanded(
+                            child: SingleChildScrollView(
+                              child: Column(
+                                children: [panels[1], panels[2], panels[0]],
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    }
+                    return Column(children: panels);
+                  },
                 ),
               ),
-          ],
+              if (_manualPaused)
+                Positioned.fill(
+                  child: GamePauseSheet(
+                    message: 'Tus monedas y tu récord ya están guardados.',
+                    hint: 'Arrastra la pelota con el mouse · Esc: pausa',
+                    actions: GamePauseActions(
+                      onResume: _togglePause,
+                      onRestart: _round == null
+                          ? null
+                          : () {
+                              _togglePause();
+                              _startRound();
+                            },
+                      restartLabel: 'Reiniciar tanda',
+                      onExit: _exit,
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     ),
@@ -673,11 +766,41 @@ class FootballPainter extends CustomPainter {
           .tint(const Color(0xff699c73), const Color(0xff75a18a))
           .withValues(alpha: .65)
       ..strokeWidth = 1;
+    // The ball stretches the net where it went in, and it swings back.
+    final hitNet =
+        !reducedMotion &&
+        game.result == FootballResult.goal &&
+        game.resultAge < .9;
+    final push = hitNet
+        ? math.exp(-game.resultAge * 4) * math.cos(game.resultAge * 18) * 13
+        : 0.0;
+    final center = Offset(
+      game.ball.dx.clamp(FootballGame.leftPost, FootballGame.rightPost),
+      105,
+    );
+    Offset knot(double x, double y) {
+      if (push == 0) return Offset(x, y);
+      final gap = Offset(x, y) - center;
+      return Offset(x, y) +
+          Offset(gap.dx * .06, -1) *
+              (push * math.exp(-gap.distanceSquared / 2600));
+    }
+
+    void thread(Offset Function(double t) at, int steps) {
+      if (push == 0) {
+        c.drawLine(at(0), at(1), net);
+        return;
+      }
+      for (var i = 0; i < steps; i++) {
+        c.drawLine(at(i / steps), at((i + 1) / steps), net);
+      }
+    }
+
     for (var x = 64.0; x < 338; x += 14) {
-      c.drawLine(Offset(x, 65), Offset(x, 145), net);
+      thread((t) => knot(x, 65 + 80 * t), 6);
     }
     for (var y = 76.0; y < 144; y += 13) {
-      c.drawLine(Offset(55, y), Offset(345, y), net);
+      thread((t) => knot(55 + 290 * t, y), 20);
     }
     c.restore();
     c.drawPath(
@@ -703,6 +826,20 @@ class FootballPainter extends CustomPainter {
           radius + beat + (hit ? 5 : 0),
           Paint()..color = color,
         );
+      }
+      if (hit && !reducedMotion && game.resultAge < .6) {
+        final t = game.resultAge / .6;
+        final spark = Paint()
+          ..color = const Color(0xfffff3b0).withValues(alpha: 1 - t);
+        for (var i = 0; i < 8; i++) {
+          paintSpark(
+            c,
+            Offset(x, FootballGame.goalY - 14) +
+                Offset.fromDirection(i * math.pi / 4, 20 + 34 * t),
+            9 * (1 - t * .6),
+            spark,
+          );
+        }
       }
     }
     if (isChristmasSeason) {
@@ -860,7 +997,8 @@ class FootballPainter extends CustomPainter {
         label.paint(c, Offset(268, 555 - label.height / 2));
       }
       for (var n = 28.0; n < length; n += 17) {
-        c.drawLine(along(n), along(n + 7), p);
+        // The last dash stops where the ball does.
+        c.drawLine(along(n), along(math.min(n + 7, length)), p);
       }
       final end = game.ball + dir * length;
       c.drawLine(end, end - dir * 12 + side * 8, p);
@@ -961,6 +1099,19 @@ class FootballPainter extends CustomPainter {
         c.drawCircle(at, 3, p);
       }
     }
+    if (game.result == FootballResult.goal && !reducedMotion) {
+      paintConfetti(
+        c,
+        const Rect.fromLTWH(
+          0,
+          0,
+          FootballGame.width,
+          FootballGame.height * .75,
+        ),
+        game.resultAge / 1.25,
+        seed: game.goals,
+      );
+    }
     final settle = ((game.resultAge - .09) / .63).clamp(0.0, 1.0);
     if (!reducedMotion &&
         settle > 0 &&
@@ -1037,30 +1188,47 @@ class FootballPainter extends CustomPainter {
   /// The other cat of the couple takes the shot, seen from behind.
   void _kicker(Canvas c) {
     final cat = keeper == CatKind.maru ? CatKind.lady : CatKind.maru;
-    // It runs to the ball with the kick and goes back to its place.
-    final run = reducedMotion || !game.flying || game.age > .55
-        ? 0.0
-        : math.sin((game.age / .55) * math.pi);
+    // It steps back as the shot gathers strength, reaches the ball with the
+    // kick and goes back to its place.
+    final aiming = reducedMotion || game.aim == null ? 0.0 : game.aimPower;
+    final run = reducedMotion || !game.flying || game.age > .6
+        ? -aiming * .5
+        : game.age < .06
+        ? game.age / .06
+        : 1 - Curves.easeInOut.transform((game.age - .06) / .54);
     final scored = game.result == FootballResult.goal;
+    final missed = game.result != null && !scored;
+    // Head down for a moment when it does not go in.
+    final slump = missed && !reducedMotion
+        ? math.sin((game.resultAge / 1.25).clamp(0.0, 1.0) * math.pi)
+        : 0.0;
     final hop = scored && !reducedMotion
         ? math.sin(game.resultAge * math.pi * 3).abs() *
               14 *
               (1 - (game.resultAge / 1.25).clamp(0.0, 1.0))
         : 0.0;
-    final feet = Offset(88 + run * 50, 556 - run * 14 - hop);
+    // At full run its paw is on the ball.
+    final feet = Offset(88 + run * 78, 556 - run * 14 - hop);
     c.drawOval(
       Rect.fromCenter(center: feet.translate(0, hop), width: 66, height: 12),
       Paint()..color = const Color(0x2e304636),
     );
     c.save();
-    c.translate(feet.dx - 50, feet.dy - 94);
+    c.translate(feet.dx, feet.dy);
+    if (slump > 0) {
+      c.rotate(math.sin(game.resultAge * 14) * .05 * slump);
+      c.scale(1 + slump * .05, 1 - slump * .1);
+    }
+    c.translate(-50, -94);
     WalkingCatPainter(
       cat: cat,
       outfit: kickerOutfit,
       phase: breeze.value,
       // After the shot it turns round to share the result.
       turn: game.result == null ? .86 : 0,
-      step: run > 0 ? math.sin(game.age * 26) : 0,
+      step: run > 0
+          ? math.sin(game.age * 26)
+          : math.sin(aiming * math.pi * 3) * .5,
       joy: scored && !reducedMotion ? 1 : 0,
     ).paint(c, const Size(100, 100));
     c.restore();
