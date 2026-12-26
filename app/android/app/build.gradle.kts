@@ -82,6 +82,6 @@ flutter {
 
 dependencies {
     // Same engine version as the supplied original Windows executable.
-    implementation("org.godotengine:godot:4.4.1.stable")
+    implementation("org.godotengine:godot:4.8.0.stable")
     testImplementation("junit:junit:4.13.2")
 }
