@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../../sprite_cache.dart';
 import '../../cat_character.dart';
 import '../lucky_palace_theme.dart';
 import 'lucky_symbol_art.dart';
@@ -182,6 +183,11 @@ class LuckyCabinetPainter extends CustomPainter {
     LuckySymbol.churu,
     LuckySymbol.yarn,
   ];
+
+  static final _symbols = SpriteCache(maxBytes: 12 << 20);
+
+  /// When the machine closes.
+  static void release() => _symbols.clear();
 
   @override
   void paint(Canvas c, Size size) {
@@ -956,6 +962,8 @@ class LuckyCabinetPainter extends CustomPainter {
         final fraction = pos - base;
         c.save();
         c.clipRect(strip);
+        // Fifteen symbols of dozens of strokes each: drawn once, then copied.
+        _symbols.begin(c);
         for (var row = -1; row <= 3; row++) {
           final center = Offset(
             strip.center.dx,
@@ -987,10 +995,17 @@ class LuckyCabinetPainter extends CustomPainter {
             depth * aspect * pulse * (1 - landing),
           );
           c.translate(-symbolSize / 2, -symbolSize / 2);
-          LuckySymbolPainter(
-            frame.symbolAt(column, base + row),
-            opticalSize: symbolSize * (rect.width / 760) * viewportScale,
-          ).paint(c, Size.square(symbolSize));
+          final symbol = frame.symbolAt(column, base + row);
+          final optical = symbolSize * (rect.width / 760) * viewportScale;
+          _symbols.paint(
+            c,
+            (symbol, symbolSize, optical <= 40),
+            Offset.zero & Size.square(symbolSize),
+            (c) => LuckySymbolPainter(
+              symbol,
+              opticalSize: optical,
+            ).paint(c, Size.square(symbolSize)),
+          );
           c.restore();
         }
         _reelEffects(c, strip, column, cellH);
@@ -1056,7 +1071,10 @@ class LuckyCabinetPainter extends CustomPainter {
         }
         final color = colors[i % colors.length];
         if (frame.lineReveal >= 1) {
-          c.drawPath(path, LuckyDrawing.stroke(color.withValues(alpha: .72), 3));
+          c.drawPath(
+            path,
+            LuckyDrawing.stroke(color.withValues(alpha: .72), 3),
+          );
         } else {
           for (final metric in path.computeMetrics()) {
             final reach = metric.length * frame.lineReveal;
@@ -1073,8 +1091,9 @@ class LuckyCabinetPainter extends CustomPainter {
       }
     }
     c.restore();
+    // The layer in front draws them all; behind it they would only be hidden.
     // Off, lit and highlighted bulbs with bounded radial light on the metal.
-    for (var i = 0; i < 27; i++) {
+    for (var i = 0; foreground && i < 27; i++) {
       final x = 27.0 + i * 27.2;
       for (final y in [16.0, 388.0]) {
         c.drawCircle(
@@ -1082,14 +1101,10 @@ class LuckyCabinetPainter extends CustomPainter {
           5,
           LuckyDrawing.fill(const Color(0xff62213d)),
         );
-        _bulb(
-          c,
-          Offset(x, y),
-          (i + _lightStep) % 5,
-        );
+        _bulb(c, Offset(x, y), (i + _lightStep) % 5);
       }
     }
-    for (var i = 0; i < 11; i++) {
+    for (var i = 0; foreground && i < 11; i++) {
       for (final x in [15.0, 745.0]) {
         _bulb(c, Offset(x, 42 + i * 31), (i + _lightStep) % 5);
       }
@@ -1169,10 +1184,7 @@ class LuckyCabinetPainter extends CustomPainter {
         );
         c.drawRect(
           strip.deflate(3),
-          LuckyDrawing.stroke(
-            glow.withValues(alpha: .7 + .3 * beat),
-            10,
-          ),
+          LuckyDrawing.stroke(glow.withValues(alpha: .7 + .3 * beat), 10),
         );
       } else if (column < target) {
         for (var row = 0; row < 3; row++) {

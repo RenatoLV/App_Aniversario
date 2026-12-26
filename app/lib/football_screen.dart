@@ -77,7 +77,17 @@ class _FootballScreenState extends State<FootballScreen>
   }
 
   static const _best = GameStore.footballGoalCoins;
+
+  /// Between shots nothing moves but the sky, which has its own clock.
+  void _syncTicker() {
+    final still = _paused || !game.flying;
+    if (ticker.muted == still) return;
+    ticker.muted = still;
+    _last = Duration.zero;
+  }
+
   void _readyChanged() {
+    _syncTicker();
     if (game.ready == _wasReady) return;
     _wasReady = game.ready;
     if (game.ready && mounted) {
@@ -95,8 +105,7 @@ class _FootballScreenState extends State<FootballScreen>
   }
 
   void _syncPause() {
-    ticker.muted = _paused;
-    _last = Duration.zero;
+    _syncTicker();
     _pointer = null;
     game.cancelAim();
     if (_paused || MediaQuery.disableAnimationsOf(context)) {
@@ -126,7 +135,9 @@ class _FootballScreenState extends State<FootballScreen>
       HapticFeedback.lightImpact();
       GameAudio.instance.play(GameSfx.footballGoal);
     } else {
-      GameAudio.instance.play(GameSfx.footballSave);
+      GameAudio.instance.play(
+        result == FootballResult.save ? GameSfx.footballSave : GameSfx.jump,
+      );
     }
     if (mounted) {
       setState(
@@ -594,7 +605,8 @@ class FootballPainter extends CustomPainter {
         (6.0, const Color(0xffe9535c)),
       ]) {
         c.drawCircle(
-          Offset(x, 108),
+          // Where the ball ends up when it scores.
+          Offset(x, FootballGame.goalY - 14),
           radius + beat + (hit ? 5 : 0),
           Paint()..color = color,
         );

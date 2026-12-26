@@ -64,7 +64,14 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
   /// Only the arena repaints on every frame; the widgets around it rebuild
   /// when something they show has changed.
   final _frame = ValueNotifier(0);
-  Object? _shown;
+  final _hud = ValueNotifier<Object?>(null);
+  bool _shownEnd = false;
+
+  /// Coins of this run that are still not in the wallet. Every payment writes
+  /// the whole save, so they travel together: see [_flushCoins].
+  int _unpaid = 0, _unpaidWaves = 0;
+  double _sincePay = 0;
+  static const _payEvery = 5.0;
 
   @override
   void initState() {
@@ -95,7 +102,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
     _bestBefore = _best;
     _victoryReward = null;
     _firstVictory = false;
-    _endSaved = false;
+    _endSaved = _shownEnd = false;
     _lastTick = null;
   }
 
@@ -108,7 +115,10 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Also when already paused: Android may close the app from here.
-    if (state != AppLifecycleState.resumed) _saveBest();
+    if (state != AppLifecycleState.resumed) {
+      _saveBest();
+      _flushCoins();
+    }
     if (state != AppLifecycleState.resumed && _started && !_paused && !_ended) {
       setState(() {
         _paused = true;
@@ -124,10 +134,15 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
   @override
   void dispose() {
     _saveBest();
+    // Leaving halfway is worth the same as losing there.
+    if (_started && !_endSaved) _payScoreBonus();
+    _flushCoins(leaving: true);
     GameAudio.instance.pauseGame(false);
     WidgetsBinding.instance.removeObserver(this);
     _ticker.dispose();
     _frame.dispose();
+    _hud.dispose();
+    SpaceInvadersPainter.release();
     _focusNode.dispose();
     super.dispose();
   }
@@ -148,19 +163,38 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
     _game.step(dt, moveInput: moveInput, firing: _autoFire || _fireHeld);
     _drainEvents();
     _syncRewards();
+    _sincePay += dt;
+    if (_sincePay >= _payEvery) _flushCoins();
 
     if (_ended && !_endSaved) {
       _finishRun();
     }
     if (!mounted) return;
     _frame.value++;
-    final now = (SpaceHudState(_game), _ended, _runCoins);
-    if (now != _shown) setState(() => _shown = now);
+    _hud.value = (SpaceHudState(_game), _runCoins);
+    if (_ended != _shownEnd) setState(() => _shownEnd = _ended);
   }
 
-  void _pay(int coins, {DailyGoal? goal}) {
+  void _pay(int coins, {bool wave = false}) {
     _runCoins += coins;
-    unawaited(widget.store.collectLeapCoins(coins, goal: goal, steps: 1));
+    _unpaid += coins;
+    if (wave) _unpaidWaves++;
+  }
+
+  void _flushCoins({bool leaving = false}) {
+    _sincePay = 0;
+    if (_unpaid == 0) return;
+    final coins = _unpaid, waves = _unpaidWaves;
+    _unpaid = _unpaidWaves = 0;
+    void pay() => unawaited(
+      widget.store.collectLeapCoins(
+        coins,
+        goal: waves > 0 ? DailyGoal.waves : null,
+        steps: waves,
+      ),
+    );
+    // The menu listens to the wallet and cannot rebuild while this closes.
+    leaving ? scheduleMicrotask(pay) : pay();
   }
 
   void _syncRewards() {
@@ -179,7 +213,8 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
       final clearedWave = _lastPaidWave;
       _lastPaidWave = _game.wave;
       final isBossClear = clearedWave % 3 == 0;
-      _pay(isBossClear ? 60 : 25, goal: DailyGoal.waves);
+      _pay(isBossClear ? 60 : 25, wave: true);
+      _flushCoins();
     }
     if (_game.campaignCompleted && _victoryReward == null) _payVictory();
   }
@@ -195,6 +230,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
     } else {
       _victoryReward = GameStore.spaceRepeatVictoryCoins;
       _pay(_victoryReward!);
+      _flushCoins();
     }
     HapticFeedback.heavyImpact();
   }
@@ -202,7 +238,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
   void _continueAfterVictory() {
     setState(() {
       _game.continueAfterVictory();
-      _endSaved = false;
+      _endSaved = _shownEnd = false;
       _lastTick = null;
       _leftHeld = _rightHeld = _fireHeld = false;
     });
@@ -274,6 +310,11 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
     _endSaved = true;
     _syncRewards();
     _saveBest();
+    _payScoreBonus();
+    _flushCoins();
+  }
+
+  void _payScoreBonus() {
     if (_game.score > 0) {
       final bonus = (_game.score ~/ 25).clamp(5, 100);
       // A run that goes on after the ending only adds what is missing.
@@ -288,6 +329,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
   void _selectLead(SpaceCat cat) {
     setState(() {
       _game.leadCat = cat;
+      _frame.value++;
       unawaited(widget.store.prefs.setString('space.cat', cat.name));
     });
   }
@@ -306,11 +348,14 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
     setState(() {
       _selectedLevel = level;
       _game.startLevel(level);
+      _frame.value++;
     });
   }
 
   void _startOrRestart([SpaceCat? cat]) {
     _saveBest();
+    if (_started && !_endSaved) _payScoreBonus();
+    _flushCoins();
     GameAudio.instance.pauseGame(false);
     setState(() {
       _initRun(cat ?? _game.leadCat, _selectedLevel);
@@ -332,6 +377,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
 
   void _togglePause() {
     if (!_started || _ended) return;
+    _flushCoins();
     setState(() {
       _paused = !_paused;
       _lastTick = null;
@@ -419,7 +465,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
       return KeyEventResult.handled;
     }
     // Outside the game, space presses the focused button.
-    if (key == LogicalKeyboardKey.space && !_started) {
+    if (key == LogicalKeyboardKey.space && (!_started || _paused || _ended)) {
       return KeyEventResult.ignored;
     }
     if (key == LogicalKeyboardKey.space || key == LogicalKeyboardKey.arrowUp) {
@@ -461,17 +507,20 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
         body: SafeArea(
           child: Column(
             children: [
-              SpaceHudBar(
-                game: _game,
-                best: math.max(_best, _game.score),
-                coins: _runCoins,
-                started: _started,
-                paused: _paused,
-                reduceMotion: _reduceMotion,
-                onPause: _started && !_ended ? _togglePause : null,
-                onHelp: _showHelp,
-                onAudioOpen: _hold,
-                onAudioClose: _release,
+              ListenableBuilder(
+                listenable: _hud,
+                builder: (context, _) => SpaceHudBar(
+                  game: _game,
+                  best: math.max(_best, _game.score),
+                  coins: _runCoins,
+                  started: _started,
+                  paused: _paused,
+                  reduceMotion: _reduceMotion,
+                  onPause: _started && !_ended ? _togglePause : null,
+                  onHelp: _showHelp,
+                  onAudioOpen: _hold,
+                  onAudioClose: _release,
+                ),
               ),
               Expanded(
                 child: LayoutBuilder(
@@ -515,9 +564,12 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
                         ),
                       ),
                       if (_started && !_ended)
-                        SpaceContextBar(
-                          game: _game,
-                          reduceMotion: _reduceMotion,
+                        ListenableBuilder(
+                          listenable: _hud,
+                          builder: (context, _) => SpaceContextBar(
+                            game: _game,
+                            reduceMotion: _reduceMotion,
+                          ),
                         ),
                       if (!_started)
                         _PilotStartOverlay(
@@ -538,7 +590,7 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
                           actions: GamePauseActions(
                             dark: true,
                             onResume: _togglePause,
-                            onRestart: () => _startOrRestart(),
+                            onRestart: _retry,
                             onExit: () => Navigator.pop(context),
                           ),
                         ),
@@ -572,22 +624,24 @@ class _SpaceInvadersScreenState extends State<SpaceInvadersScreen>
                   ),
                 ),
               ),
-              SpaceControlsBar(
-                enabled: playing,
-                miauCharge: _game.miauCharge,
-                onMiau: _useMiau,
-                autoFire: _autoFire,
-                onLeftChanged: (v) => setState(() => _leftHeld = v),
-                onRightChanged: (v) => setState(() => _rightHeld = v),
-                onFireTap: () {
-                  if (playing) {
-                    _game.tryFire();
-                  }
-                },
-                onToggleAutoFire: () {
-                  setState(() => _autoFire = !_autoFire);
-                  _focusNode.requestFocus();
-                },
+              ListenableBuilder(
+                listenable: _hud,
+                builder: (context, _) => SpaceControlsBar(
+                  enabled: playing,
+                  miauCharge: _game.miauCharge,
+                  onMiau: _useMiau,
+                  autoFire: _autoFire,
+                  onLeftChanged: (v) => setState(() => _leftHeld = v),
+                  onRightChanged: (v) => setState(() => _rightHeld = v),
+                  onFireChanged: (held) {
+                    _fireHeld = held;
+                    if (held && playing) _game.tryFire();
+                  },
+                  onToggleAutoFire: () {
+                    setState(() => _autoFire = !_autoFire);
+                    _focusNode.requestFocus();
+                  },
+                ),
               ),
             ],
           ),

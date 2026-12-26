@@ -63,9 +63,10 @@ class MzSimulation {
       accumulator = 0,
       sky = 3,
       worldTimer = 30,
-      humanUntil = 0,
       lionUntil = 0,
-      survivalAt = 20;
+      survivalAt = 20,
+      rush = 0;
+  final powerReady = List<double>.filled(MzPower.values.length, 0);
   bool won = false,
       lost = false,
       lionUsed = false,
@@ -85,6 +86,43 @@ class MzSimulation {
   double get progress => level.mode == MzMode.survival
       ? (time % 30) / 30
       : (spawnIndex / schedule.length).clamp(0, 1);
+
+  /// The wave on the garden, from 1. In survival it is the one that counts.
+  int get currentWave => level.mode == MzMode.survival
+      ? wave
+      : schedule[math.max(0, spawnIndex - 1)].wave;
+
+  /// Clock of the invasion: it runs ahead of [time] when waves are cleared.
+  double get clock => time + rush;
+
+  /// Where the flags stand along the progress bar.
+  late final List<double> flags = [
+    for (var i = 0; i < schedule.length; i++)
+      if (i > 0 &&
+          schedule[i].wave != schedule[i - 1].wave &&
+          level.hugeWave(schedule[i].wave))
+        i / schedule.length,
+  ];
+  late final Map<int, double> _waveHealth = () {
+    final total = <int, double>{};
+    for (final s in schedule) {
+      total[s.wave] = (total[s.wave] ?? 0) + s.kind.health + s.kind.protection;
+    }
+    return total;
+  }();
+
+  /// With little left of a wave the next one stops waiting.
+  void _hurry() {
+    if (spawnIndex == 0 || spawnIndex >= schedule.length) return;
+    final next = schedule[spawnIndex], last = schedule[spawnIndex - 1];
+    if (next.wave == last.wave) return;
+    // The flag needs time for its warning.
+    final wait = level.hugeWave(next.wave) ? 6.0 : 3.0;
+    if (next.time - clock <= wait || clock - last.time < 5) return;
+    final left = invaders.fold(0.0, (v, e) => v + e.hp + e.armor);
+    if (left <= .3 * _waveHealth[last.wave]!) rush += next.time - clock - wait;
+  }
+
   int random(int max) {
     // Product stays below 2^53 on web, so seeds agree with native Dart.
     rng = (rng * 1664525 + 1013904223) & 0x7fffffff;
@@ -252,8 +290,7 @@ class MzSimulation {
   List<MzInvader> lightningTargets(MzDefender d) =>
       invaders
           .where(
-            (e) =>
-                e.alive && (e.row - d.row).abs() <= 1 && e.x >= d.col + .2,
+            (e) => e.alive && (e.row - d.row).abs() <= 1 && e.x >= d.col + .2,
           )
           .toList()
         ..sort((a, b) {
@@ -324,8 +361,40 @@ class MzSimulation {
 
   /// Caller persists the spent balance and resulting snapshot together.
   bool human(MzPower power, int row, double x) {
-    if (ended || paused || time < humanUntil || !validCell(row, x.floor())) {
+    if (ended ||
+        paused ||
+        time < powerReady[power.index] ||
+        !validCell(row, x.floor())) {
       return false;
+    }
+    if (power == MzPower.mower) {
+      if (roombas[row] || (roombaX[row] >= -.8 && roombaX[row] < 11)) {
+        say('Esa fila todavía tiene su Roomba.');
+        return false;
+      }
+      roombas[row] = true;
+      roombaX[row] = -2;
+      effect(row, .3, 'powerCollect');
+      powerReady[power.index] = time + power.cooldown;
+      return true;
+    }
+    if (power == MzPower.toss) {
+      final lane = invaders
+          .where((e) => e.alive && e.row == row && e.kind != MzEnemy.boss)
+          .toList();
+      if (lane.isEmpty) {
+        say('Apunta a una fila con invasores.');
+        return false;
+      }
+      for (final e in lane) {
+        hit(e, 80);
+        push(e, e.kind == MzEnemy.giant ? 1 : 3);
+        effect(e.row, e.x, 'hit', .3);
+      }
+      effect(row, 4.5, 'swipe', .5);
+      powerReady[power.index] = time + power.cooldown;
+      _deaths();
+      return true;
     }
     final area = invaders
         .where(
@@ -370,8 +439,10 @@ class MzSimulation {
           freeze(e, e.kind == MzEnemy.boss ? .5 : 2);
           effect(e.row, e.x, 'electric');
         }
+      case MzPower.toss || MzPower.mower:
+        break; // Resolved above: they act on a whole row.
     }
-    humanUntil = time + 15;
+    powerReady[power.index] = time + power.cooldown;
     _deaths();
     return true;
   }
@@ -432,10 +503,7 @@ class MzSimulation {
     if (e.kind == MzEnemy.boss) return;
     final old = e.x;
     e.x += amount;
-    if (e.kind != MzEnemy.parrot &&
-        water(e.row, 6) &&
-        old < 7 &&
-        e.x >= 6) {
+    if (e.kind != MzEnemy.parrot && water(e.row, 6) && old < 7 && e.x >= 6) {
       e.hp = 0;
     }
     if (e.x > 10) {
@@ -493,6 +561,7 @@ class MzSimulation {
       e.frozenUntil = time + 2;
     }
     if (kind == MzEnemy.flag) say('¡Se acerca una horda de michis!', 4);
+    if (kind == MzEnemy.giant) say('¡Maru Gatantúar! Aplasta lo que toca.', 4);
     if (kind == MzEnemy.boss) {
       e.x = 8.7;
       e.special = 5;
@@ -503,22 +572,28 @@ class MzSimulation {
   void _tick(double dt) {
     time += dt;
     if (level.mode != MzMode.survival) {
+      _hurry();
       while (spawnIndex < schedule.length &&
-          schedule[spawnIndex].time <= time) {
+          schedule[spawnIndex].time <= clock) {
         final s = schedule[spawnIndex++];
         spawn(s.kind, s.row, shiny: s.shiny);
       }
     } else if (time >= survivalAt) {
       wave++;
       survivalAt += 30;
-      final choices = level.enemies.where((e) => e != MzEnemy.boss).toList();
-      for (var i = 0; i < math.min(15, 3 + wave); i++) {
-        spawn(
-          choices[random(choices.length)],
-          random(5),
-          shiny: i == 0,
-          x: 9.6 + i * .25,
-        );
+      // Same budget as the campaign, without a ceiling on the difficulty.
+      final huge = wave % 5 == 0;
+      var budget = ((2 + wave * 1.3) * (huge ? 1.5 : 1)).round();
+      final choices = level.enemies
+          .where((e) => ![MzEnemy.boss, MzEnemy.imp].contains(e))
+          .toList();
+      for (var i = 0; i < 24 && budget > 0; i++) {
+        final open = choices
+            .where((e) => e.threat <= budget && (e != MzEnemy.giant || huge))
+            .toList();
+        final kind = open[random(open.length)];
+        budget -= kind.threat;
+        spawn(kind, random(5), shiny: i == 0, x: 9.6 + i * .3);
       }
       say('Supervivencia · oleada $wave', 4);
       if (wave % 3 == 0) {
@@ -527,7 +602,7 @@ class MzSimulation {
     }
     sky -= dt;
     if (sky <= 0) {
-      sky += 8;
+      sky += 7;
       pickups.add(
         MzPickup(
           nextId++,
@@ -565,7 +640,7 @@ class MzSimulation {
       }
       if (d.kind == MzCat.sunflower && d.attack <= 0) {
         pickups.add(MzPickup(nextId++, d.row, d.col + .5));
-        d.attack += 24;
+        d.attack += spec.interval;
         effect(d.row, d.col + .5, 'sun');
       }
       if (d.kind == MzCat.bomb && d.age >= .8) {
@@ -659,7 +734,14 @@ class MzSimulation {
         }
         push(e, 2);
       }
-      final speed = e.slowUntil > time ? .6 : 1.0;
+      _throwImp(e);
+      // Reading in peace she strolls; without her paper she runs.
+      final furious = e.kind == MzEnemy.paper && e.armor <= 0;
+      final speed =
+          (e.slowUntil > time ? .55 : 1.0) *
+          (furious ? 1.7 : 1) *
+          // No two walk exactly alike, so a wave does not become a block.
+          (e.kind == MzEnemy.giant ? 1 : .94 + (e.id * 37 % 13) * .01);
       if (e.captive != null) {
         e.x += .4 * dt;
         if (e.x > 10) {
@@ -681,11 +763,19 @@ class MzSimulation {
       if (blockers.isNotEmpty && e.kind != MzEnemy.parrot) {
         e.attack -= dt * speed;
         if (e.attack <= 0) {
-          hurt(blockers.last, 50);
-          e.attack += 1;
-          effect(e.row, e.x, 'bite', .2);
+          if (e.kind == MzEnemy.giant) {
+            hurt(blockers.last, 1500);
+            e.attack += 2.6;
+            effect(e.row, e.x - .5, 'smash', .5);
+          } else {
+            hurt(blockers.last, 50);
+            e.attack += .6;
+            effect(e.row, e.x, 'bite', .2);
+          }
         }
       } else {
+        // It raises the post again before the next blow.
+        if (e.kind == MzEnemy.giant) e.attack = math.max(e.attack, 1.2);
         e.x -= e.kind.speed * dt * speed;
       }
       // Walking they wade across: only a push or a breaking plank sinks them.
@@ -729,6 +819,16 @@ class MzSimulation {
         warnings.isEmpty) {
       won = true;
     }
+  }
+
+  void _throwImp(MzInvader e) {
+    if (e.kind != MzEnemy.giant || e.thrown || e.hp > e.kind.health / 2) return;
+    e.thrown = true;
+    if (e.x < 3.2) return; // It would land inside the house.
+    spawn(MzEnemy.imp, e.row, x: e.x - 2.2);
+    invaders.last.frozenUntil = time + .7;
+    effect(e.row, e.x - 2.2, 'place');
+    say('¡Gatantúar lanzó a su diablilla!');
   }
 
   void _tombHit(int cell, double damage) {
@@ -859,7 +959,7 @@ class MzSimulation {
       final hash = (level.seed ^ (kills * 104729)) & 0x7fffffff;
       final roll = ((hash * 1664525 + 1013904223) & 0x7fffffff) % 200;
       if (e.shiny ||
-          (roll < 9 &&
+          (roll < 6 + MzPower.values.length &&
               pickups.where((p) => p.tuna || p.power != null).length < 16)) {
         if (e.shiny || roll < 6) {
           pickups.add(
@@ -1036,7 +1136,8 @@ class MzSimulation {
     'spawn': spawnIndex,
     'sky': sky,
     'worldTimer': worldTimer,
-    'human': humanUntil,
+    'powers': [...powerReady],
+    'rush': rush,
     'lion': lionUntil,
     'lionUsed': lionUsed,
     'bought': boughtTuna,
@@ -1090,10 +1191,19 @@ class MzSimulation {
     ) {
       sim.freePowers[i] = (savedPowers[i] as int).clamp(0, 3);
     }
-    sim.spawnIndex = j['spawn'] as int;
+    sim.spawnIndex = (j['spawn'] as int).clamp(0, sim.schedule.length);
     sim.sky = mzNum(j, 'sky');
     sim.worldTimer = mzNum(j, 'worldTimer');
-    sim.humanUntil = mzNum(j, 'human');
+    // Older saves had one wait for every power and no early waves.
+    final ready = j['powers'] as List?;
+    for (var i = 0; i < sim.powerReady.length; i++) {
+      sim.powerReady[i] = ready == null
+          ? mzNum(j, 'human')
+          : i < ready.length
+          ? (ready[i] as num).toDouble()
+          : 0;
+    }
+    sim.rush = mzNum(j, 'rush');
     sim.lionUntil = mzNum(j, 'lion');
     sim.lionUsed = j['lionUsed'] == true;
     sim.boughtTuna = j['bought'] == true;

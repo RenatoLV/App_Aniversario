@@ -46,6 +46,17 @@ Un reinicio desde la pausa debe llamar `GameAudio.pauseGame(false)`; si no, la m
 - `KeyboardHint` escribe las teclas solo en Windows, macOS y Linux, también dentro del navegador. En un teléfono no ocupa espacio.
 - Una escena dibujada no debe estirarse con la ventana: el patio llega a 760 px y Fútbol mantiene el marcador junto a la cancha. Colección usa hasta 1120 px y cinco columnas.
 
+## Pantallas y tacto
+
+- En una ventana horizontal de 840 px o más, `RinconHome` usa una barra lateral en vez de la inferior.
+- Las listas se arrastran también con el mouse; la conducta está en `RinconApp`, no la repitas por pantalla.
+- `MenuSwipe` cambia de pestaña solo desde la barra superior: más abajo compite con el desplazamiento.
+- Un área que se dibuja movida (`Transform.translate`) lleva el `GestureDetector` adentro; si queda afuera, se toca donde ya no está.
+- Un botón propio con `GestureDetector` necesita `MouseRegion` con cursor de mano.
+- Un tamaño calculado con la pantalla lleva un mínimo: en pantalla dividida puede dar negativo o cero.
+
+`test/wave_seven_test.dart` recorre las pantallas en 320 × 640 al 200 %, 390 × 844 y 1024 × 768.
+
 ## Español de Chile
 
 | Usa | En vez de |

@@ -315,37 +315,39 @@ class _CatActorState extends State<CatActor> with TickerProviderStateMixin {
                 SizedBox(
                   width: widget.size,
                   height: widget.size,
-                  child: CustomPaint(
-                    painter: _CatPainter(
-                      cat: widget.cat,
-                      outfit:
-                          widget.outfit ??
-                          CatCareScope.outfitOf(context, widget.cat),
-                      cleanliness:
-                          widget.cleanliness ??
-                          CatCareScope.cleanlinessOf(context, widget.cat),
-                      action: widget.action,
-                      active: widget.active,
-                      phase:
-                          widget.mealProgress ??
-                          (_idle.value * _idleCycles) % 1,
-                      pet: _pet.value,
-                      focus: widget.focus,
-                      sleeping: resting || _sleeping,
-                      reaction: _reaction,
-                      idleCue:
-                          reduced || resting || _sleeping || _pet.isAnimating
-                          ? null
-                          : _idleCue(),
-                      feeding: widget.feeding,
-                      munching: widget.munching,
-                      mealProgress: widget.mealProgress,
-                      digging: widget.digging,
-                      crying: widget.crying,
-                      packProgress: widget.packProgress,
-                      showShadow: widget.showShadow,
-                      turn: widget.turn,
-                      anger: anger,
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      painter: _CatPainter(
+                        cat: widget.cat,
+                        outfit:
+                            widget.outfit ??
+                            CatCareScope.outfitOf(context, widget.cat),
+                        cleanliness:
+                            widget.cleanliness ??
+                            CatCareScope.cleanlinessOf(context, widget.cat),
+                        action: widget.action,
+                        active: widget.active,
+                        phase:
+                            widget.mealProgress ??
+                            (_idle.value * _idleCycles) % 1,
+                        pet: _pet.value,
+                        focus: widget.focus,
+                        sleeping: resting || _sleeping,
+                        reaction: _reaction,
+                        idleCue:
+                            reduced || resting || _sleeping || _pet.isAnimating
+                            ? null
+                            : _idleCue(),
+                        feeding: widget.feeding,
+                        munching: widget.munching,
+                        mealProgress: widget.mealProgress,
+                        digging: widget.digging,
+                        crying: widget.crying,
+                        packProgress: widget.packProgress,
+                        showShadow: widget.showShadow,
+                        turn: widget.turn,
+                        anger: anger,
+                      ),
                     ),
                   ),
                 ),
@@ -534,6 +536,9 @@ void paintCatForeleg(
 /// The same cat on its feet, for games where it walks around.
 /// [step] swings between -1 and 1 and lifts one paw or the other; 0 is still.
 /// A [turn] of 1 shows the back.
+/// What to draw of the shared cat: some games dress only its head.
+enum CatPart { all, head, body }
+
 class WalkingCatPainter extends CustomPainter {
   const WalkingCatPainter({
     required this.cat,
@@ -543,11 +548,18 @@ class WalkingCatPainter extends CustomPainter {
     this.step = 0,
     this.joy = 0,
     this.blink = false,
+    this.part = CatPart.all,
+    this.undead = false,
+    this.anger = 0,
   });
   final CatKind cat;
   final CatOutfit outfit;
-  final double phase, turn, step, joy;
+  final double phase, turn, step, joy, anger;
   final bool blink;
+  final CatPart part;
+
+  /// The face of Marus vs Zombies: uneven dull eyes and a hanging jaw.
+  final bool undead;
   @override
   void paint(Canvas canvas, Size size) => _CatPainter(
     cat: cat,
@@ -568,6 +580,9 @@ class WalkingCatPainter extends CustomPainter {
     forcedBlink: blink,
     turn: turn,
     step: step,
+    part: part,
+    undead: undead,
+    anger: anger,
   ).paint(canvas, size);
   @override
   bool shouldRepaint(WalkingCatPainter old) =>
@@ -577,7 +592,10 @@ class WalkingCatPainter extends CustomPainter {
       old.turn != turn ||
       old.step != step ||
       old.joy != joy ||
-      old.blink != blink;
+      old.blink != blink ||
+      old.part != part ||
+      old.undead != undead ||
+      old.anger != anger;
 }
 
 /// The opening scene draws both forelegs at the wrapper's actual grip.
@@ -660,6 +678,8 @@ class _CatPainter extends CustomPainter {
   final double turn;
   final double anger;
   final double step;
+  final CatPart part;
+  final bool undead;
 
   const _CatPainter({
     required this.cat,
@@ -686,6 +706,8 @@ class _CatPainter extends CustomPainter {
     this.turn = 0,
     this.anger = 0,
     this.step = 0,
+    this.part = CatPart.all,
+    this.undead = false,
   });
 
   bool get maru => cat == CatKind.maru;
@@ -1180,7 +1202,7 @@ class _CatPainter extends CustomPainter {
     }
 
     // If viewing from the front/3-4, the tail is painted behind the torso.
-    if (!isBack) {
+    if (!isBack && part != CatPart.head) {
       _paintTail(
         canvas,
         wave: wave,
@@ -1200,286 +1222,301 @@ class _CatPainter extends CustomPainter {
     );
     canvas.translate(-50, -94);
 
-    final torso = _plushTorsoSilhouette(sleeping);
-    final torsoBounds = const Rect.fromLTWH(20, 48, 60, 48);
-    shadedPath(
-      canvas,
-      torso,
-      torsoBounds,
-      top: furLight,
-      mid: fur,
-      bottom: furShade,
-      border: furOutline,
-      borderWidth: 1.1,
-    );
+    if (part != CatPart.head) {
+      final torso = _plushTorsoSilhouette(sleeping);
+      final torsoBounds = const Rect.fromLTWH(20, 48, 60, 48);
+      shadedPath(
+        canvas,
+        torso,
+        torsoBounds,
+        top: furLight,
+        mid: fur,
+        bottom: furShade,
+        border: furOutline,
+        borderWidth: 1.1,
+      );
 
-    // Body markings (clipped to torso).
-    canvas.save();
-    canvas.clipPath(torso);
-    if (maru) {
-      if (isBack) {
-        // Maru's real mackerel-tabby back from Photos 4 & 5:
-        // Dark dorsal spine stripe, dark shoulder mantle, and curved rib stripes.
-        ellipse(canvas, 50, 60, 26, 12, dark.withValues(alpha: .88));
-        line(canvas, 50 + bodyShift * .3, 50, 50 + bodyShift * .3, 94, dark, 5);
-        for (final y in [58.0, 66.0, 74.0, 82.0, 89.0]) {
-          for (final side in [-1.0, 1.0]) {
+      // Body markings (clipped to torso).
+      canvas.save();
+      canvas.clipPath(torso);
+      if (maru) {
+        if (isBack) {
+          // Maru's real mackerel-tabby back from Photos 4 & 5:
+          // Dark dorsal spine stripe, dark shoulder mantle, and curved rib stripes.
+          ellipse(canvas, 50, 60, 26, 12, dark.withValues(alpha: .88));
+          line(
+            canvas,
+            50 + bodyShift * .3,
+            50,
+            50 + bodyShift * .3,
+            94,
+            dark,
+            5,
+          );
+          for (final y in [58.0, 66.0, 74.0, 82.0, 89.0]) {
+            for (final side in [-1.0, 1.0]) {
+              path(
+                canvas,
+                Path()
+                  ..moveTo(50 + bodyShift * .3, y - 2)
+                  ..quadraticBezierTo(
+                    50 + side * 16,
+                    y - 1,
+                    50 + side * 29,
+                    y + 4,
+                  )
+                  ..quadraticBezierTo(
+                    50 + side * 16,
+                    y + 3,
+                    50 + bodyShift * .3,
+                    y + 2,
+                  )
+                  ..close(),
+                dark,
+              );
+            }
+          }
+        } else {
+          // Maru's front/side view: dark charcoal shoulder cape, warm cream-buff belly cloud,
+          // and mackerel stripes wrapping around his sides.
+          ellipse(
+            canvas,
+            50 - bodyShift * .3,
+            62,
+            29,
+            13,
+            dark.withValues(alpha: .72),
+          );
+          // Fluffy cream-buff belly cloud (seen when Maru stretches in Photo 1).
+          ellipse(
+            canvas,
+            50 + bodyShift * .45,
+            79,
+            16.5,
+            18.5,
+            const Color(0xffcbbd9e),
+          );
+          ellipse(
+            canvas,
+            50 + bodyShift * .5,
+            80,
+            12.5,
+            14.5,
+            const Color(0xffdfd3b8),
+          );
+          for (final y in [58.0, 66.5, 75.0, 83.5]) {
+            for (final side in [-1.0, 1.0]) {
+              path(
+                canvas,
+                Path()
+                  ..moveTo(50 + side * 29, y - 2)
+                  ..quadraticBezierTo(
+                    50 + side * 20 + bodyShift * .3,
+                    y - 2,
+                    50 + side * 12 + bodyShift * .4,
+                    y + 4,
+                  )
+                  ..quadraticBezierTo(
+                    50 + side * 22 + bodyShift * .3,
+                    y + 3,
+                    50 + side * 29,
+                    y + 3,
+                  )
+                  ..close(),
+                dark,
+              );
+            }
+          }
+          // Tabby necklace arcs across the chest/belly.
+          for (final y in [73.0, 81.5, 89.5]) {
             path(
               canvas,
               Path()
-                ..moveTo(50 + bodyShift * .3, y - 2)
+                ..moveTo(41 + bodyShift * .4, y - 2)
                 ..quadraticBezierTo(
-                  50 + side * 16,
-                  y - 1,
-                  50 + side * 29,
+                  50 + bodyShift * .5,
                   y + 4,
-                )
-                ..quadraticBezierTo(
-                  50 + side * 16,
-                  y + 3,
-                  50 + bodyShift * .3,
-                  y + 2,
-                )
-                ..close(),
-              dark,
+                  59 + bodyShift * .4,
+                  y - 2,
+                ),
+              dark.withValues(alpha: .58),
+              style: PaintingStyle.stroke,
+              width: 1.5,
             );
           }
         }
       } else {
-        // Maru's front/side view: dark charcoal shoulder cape, warm cream-buff belly cloud,
-        // and mackerel stripes wrapping around his sides.
-        ellipse(
-          canvas,
-          50 - bodyShift * .3,
-          62,
-          29,
-          13,
-          dark.withValues(alpha: .72),
-        );
-        // Fluffy cream-buff belly cloud (seen when Maru stretches in Photo 1).
-        ellipse(
-          canvas,
-          50 + bodyShift * .45,
-          79,
-          16.5,
-          18.5,
-          const Color(0xffcbbd9e),
-        );
-        ellipse(
-          canvas,
-          50 + bodyShift * .5,
-          80,
-          12.5,
-          14.5,
-          const Color(0xffdfd3b8),
-        );
-        for (final y in [58.0, 66.5, 75.0, 83.5]) {
-          for (final side in [-1.0, 1.0]) {
-            path(
-              canvas,
-              Path()
-                ..moveTo(50 + side * 29, y - 2)
-                ..quadraticBezierTo(
-                  50 + side * 20 + bodyShift * .3,
-                  y - 2,
-                  50 + side * 12 + bodyShift * .4,
-                  y + 4,
-                )
-                ..quadraticBezierTo(
-                  50 + side * 22 + bodyShift * .3,
-                  y + 3,
-                  50 + side * 29,
-                  y + 3,
-                )
-                ..close(),
-              dark,
-            );
-          }
-        }
-        // Tabby necklace arcs across the chest/belly.
-        for (final y in [73.0, 81.5, 89.5]) {
+        // Lady's real calico body markings from Photos 3, 4, 6 & 7:
+        // Pure snowy-white chest/belly, two large rounded dark charcoal-black saddle patches
+        // on her back/flank, and a warm apricot-ginger spot between them and near the tail base!
+        if (isBack) {
+          // Upper dark saddle patch.
           path(
             canvas,
             Path()
-              ..moveTo(41 + bodyShift * .4, y - 2)
-              ..quadraticBezierTo(
-                50 + bodyShift * .5,
-                y + 4,
-                59 + bodyShift * .4,
-                y - 2,
-              ),
-            dark.withValues(alpha: .58),
-            style: PaintingStyle.stroke,
-            width: 1.5,
+              ..moveTo(35 + bodyShift * .3, 56)
+              ..cubicTo(48, 52, 64, 55, 62, 67)
+              ..cubicTo(59, 74, 38, 72, 34, 65)
+              ..close(),
+            ladyMask,
           );
+          // Small warm apricot-ginger spot between the two black patches (Photo 7!).
+          ellipse(canvas, 42 + bodyShift * .3, 73, 6.5, 4.5, caramel);
+          // Lower large dark saddle patch on the back/rump.
+          path(
+            canvas,
+            Path()
+              ..moveTo(37 + bodyShift * .3, 75)
+              ..cubicTo(54, 71, 69, 76, 65, 89)
+              ..cubicTo(59, 95, 36, 93, 35, 83)
+              ..close(),
+            ladyMask,
+          );
+          // Warm peach-apricot touch near the right hip/tail base.
+          ellipse(
+            canvas,
+            64 + bodyShift * .2,
+            89,
+            7,
+            5,
+            caramel.withValues(alpha: .85),
+          );
+        } else {
+          final patchShift = -bodyShift * .55;
+          // Right flank dark saddle patch peeking around the side.
+          final p1 = Path()
+            ..moveTo(64 + patchShift, 53)
+            ..cubicTo(79, 54, 85, 64, 78, 77)
+            ..quadraticBezierTo(68, 83, 63 + patchShift, 71)
+            ..quadraticBezierTo(59 + patchShift, 62, 64 + patchShift, 53)
+            ..close();
+          // Left flank dark saddle patch peeking around the side.
+          final p2 = Path()
+            ..moveTo(23 + patchShift, 58)
+            ..cubicTo(
+              36 + patchShift,
+              55,
+              38 + patchShift,
+              67,
+              31 + patchShift,
+              75,
+            )
+            ..quadraticBezierTo(21, 81, 19, 68)
+            ..close();
+          path(canvas, p1, ladyMask);
+          path(canvas, p2, ladyMask.withValues(alpha: .92));
+          // Warm apricot-ginger accent spots near the lower flank/hip.
+          path(
+            canvas,
+            Path()
+              ..moveTo(21 + patchShift, 77)
+              ..quadraticBezierTo(33 + patchShift, 74, 34 + patchShift, 84)
+              ..quadraticBezierTo(30, 94, 22, 87)
+              ..close(),
+            caramel.withValues(alpha: .88),
+          );
+          path(
+            canvas,
+            Path()
+              ..moveTo(72 + patchShift, 77)
+              ..quadraticBezierTo(80, 80, 75, 91)
+              ..quadraticBezierTo(67, 89, 67 + patchShift, 82)
+              ..close(),
+            caramel.withValues(alpha: .78),
+          );
+          // Pure snowy-white breast/belly center.
+          ellipse(canvas, 50 + bodyShift * .4, 76, 17.5, 20, chest);
         }
       }
-    } else {
-      // Lady's real calico body markings from Photos 3, 4, 6 & 7:
-      // Pure snowy-white chest/belly, two large rounded dark charcoal-black saddle patches
-      // on her back/flank, and a warm apricot-ginger spot between them and near the tail base!
-      if (isBack) {
-        // Upper dark saddle patch.
+      canvas.restore();
+
+      // Fluffy chest ruff / mane (visible in front & 3/4 views).
+      if (!isBack) {
+        final mane = _fluffyChestMane(bodyShift);
+        path(canvas, mane, chest);
+        if (maru) {
+          // Inner brighter cream-white chest tuft highlight for Maru's plush mane.
+          canvas.save();
+          canvas.scale(.78, .78);
+          canvas.translate(14, 14);
+          path(canvas, mane, chestBright.withValues(alpha: .75));
+          canvas.restore();
+        }
         path(
           canvas,
-          Path()
-            ..moveTo(35 + bodyShift * .3, 56)
-            ..cubicTo(48, 52, 64, 55, 62, 67)
-            ..cubicTo(59, 74, 38, 72, 34, 65)
-            ..close(),
-          ladyMask,
+          mane,
+          (maru ? dark : furOutline).withValues(alpha: .35),
+          style: PaintingStyle.stroke,
+          width: .85,
         );
-        // Small warm apricot-ginger spot between the two black patches (Photo 7!).
-        ellipse(canvas, 42 + bodyShift * .3, 73, 6.5, 4.5, caramel);
-        // Lower large dark saddle patch on the back/rump.
-        path(
-          canvas,
-          Path()
-            ..moveTo(37 + bodyShift * .3, 75)
-            ..cubicTo(54, 71, 69, 76, 65, 89)
-            ..cubicTo(59, 95, 36, 93, 35, 83)
-            ..close(),
-          ladyMask,
-        );
-        // Warm peach-apricot touch near the right hip/tail base.
-        ellipse(
-          canvas,
-          64 + bodyShift * .2,
-          89,
-          7,
-          5,
-          caramel.withValues(alpha: .85),
-        );
+      }
+
+      paintCatBodyClothing(canvas, outfit, turn: clampedTurn);
+      paintCatDirt(canvas, cleanliness, turn: clampedTurn);
+
+      // Paws: in front/3-4 views, one foreleg reaches toward the current activity;
+      // in back view, the haunches rest at the base and the tail wags in front.
+      if (!isBack) {
+        if (!hideRestingPaw) {
+          _paintPaw(
+            canvas,
+            37 + bodyShift * .25 - 6 * stretch + clampedTurn * step * 9,
+            86.5 + 2 * stretch - math.max(0.0, step) * 7,
+            showPads: !maru && sleeping,
+          );
+        }
+        if (!hideWorkingPaw && groom == 0) {
+          canvas.save();
+          canvas.translate(-reach * 9, -reach * 12);
+          canvas.rotate(-reach * .15);
+          _paintPaw(
+            canvas,
+            65 + bodyShift * .25 + 6 * stretch - clampedTurn * step * 9,
+            86.5 + 2 * stretch + math.min(0.0, step) * 7,
+            showPads: reach > .3 || (!maru && sleeping),
+          );
+          canvas.restore();
+        }
       } else {
-        final patchShift = -bodyShift * .55;
-        // Right flank dark saddle patch peeking around the side.
-        final p1 = Path()
-          ..moveTo(64 + patchShift, 53)
-          ..cubicTo(79, 54, 85, 64, 78, 77)
-          ..quadraticBezierTo(68, 83, 63 + patchShift, 71)
-          ..quadraticBezierTo(59 + patchShift, 62, 64 + patchShift, 53)
-          ..close();
-        // Left flank dark saddle patch peeking around the side.
-        final p2 = Path()
-          ..moveTo(23 + patchShift, 58)
-          ..cubicTo(
-            36 + patchShift,
-            55,
-            38 + patchShift,
-            67,
-            31 + patchShift,
-            75,
-          )
-          ..quadraticBezierTo(21, 81, 19, 68)
-          ..close();
-        path(canvas, p1, ladyMask);
-        path(canvas, p2, ladyMask.withValues(alpha: .92));
-        // Warm apricot-ginger accent spots near the lower flank/hip.
-        path(
+        if (step != 0) {
+          _paintPaw(
+            canvas,
+            38,
+            91 - math.max(0.0, step) * 6,
+            showPads: step > .5,
+          );
+          _paintPaw(
+            canvas,
+            62,
+            91 + math.min(0.0, step) * 6,
+            showPads: step < -.5,
+          );
+        }
+        // Back view: tail wags prominently over the lower back!
+        _paintTail(
           canvas,
-          Path()
-            ..moveTo(21 + patchShift, 77)
-            ..quadraticBezierTo(33 + patchShift, 74, 34 + patchShift, 84)
-            ..quadraticBezierTo(30, 94, 22, 87)
-            ..close(),
-          caramel.withValues(alpha: .88),
+          wave: wave,
+          isBack: true,
+          clampedTurn: clampedTurn,
+          gestureWag: gestureWag,
         );
-        path(
-          canvas,
-          Path()
-            ..moveTo(72 + patchShift, 77)
-            ..quadraticBezierTo(80, 80, 75, 91)
-            ..quadraticBezierTo(67, 89, 67 + patchShift, 82)
-            ..close(),
-          caramel.withValues(alpha: .78),
-        );
-        // Pure snowy-white breast/belly center.
-        ellipse(canvas, 50 + bodyShift * .4, 76, 17.5, 20, chest);
       }
-    }
-    canvas.restore();
 
-    // Fluffy chest ruff / mane (visible in front & 3/4 views).
-    if (!isBack) {
-      final mane = _fluffyChestMane(bodyShift);
-      path(canvas, mane, chest);
-      if (maru) {
-        // Inner brighter cream-white chest tuft highlight for Maru's plush mane.
-        canvas.save();
-        canvas.scale(.78, .78);
-        canvas.translate(14, 14);
-        path(canvas, mane, chestBright.withValues(alpha: .75));
-        canvas.restore();
-      }
-      path(
+      // Soft cast shadow of the head onto the chest/collar.
+      ellipse(
         canvas,
-        mane,
-        (maru ? dark : furOutline).withValues(alpha: .35),
-        style: PaintingStyle.stroke,
-        width: .85,
+        50 + faceShift * .35,
+        sleeping ? 67 : 61.5,
+        20,
+        4.8,
+        const Color(0x241a1317),
       );
     }
-
-    paintCatBodyClothing(canvas, outfit, turn: clampedTurn);
-    paintCatDirt(canvas, cleanliness, turn: clampedTurn);
-
-    // Paws: in front/3-4 views, one foreleg reaches toward the current activity;
-    // in back view, the haunches rest at the base and the tail wags in front.
-    if (!isBack) {
-      if (!hideRestingPaw) {
-        _paintPaw(
-          canvas,
-          37 + bodyShift * .25 - 6 * stretch + clampedTurn * step * 9,
-          86.5 + 2 * stretch - math.max(0.0, step) * 7,
-          showPads: !maru && sleeping,
-        );
-      }
-      if (!hideWorkingPaw && groom == 0) {
-        canvas.save();
-        canvas.translate(-reach * 9, -reach * 12);
-        canvas.rotate(-reach * .15);
-        _paintPaw(
-          canvas,
-          65 + bodyShift * .25 + 6 * stretch - clampedTurn * step * 9,
-          86.5 + 2 * stretch + math.min(0.0, step) * 7,
-          showPads: reach > .3 || (!maru && sleeping),
-        );
-        canvas.restore();
-      }
-    } else {
-      if (step != 0) {
-        _paintPaw(
-          canvas,
-          38,
-          91 - math.max(0.0, step) * 6,
-          showPads: step > .5,
-        );
-        _paintPaw(
-          canvas,
-          62,
-          91 + math.min(0.0, step) * 6,
-          showPads: step < -.5,
-        );
-      }
-      // Back view: tail wags prominently over the lower back!
-      _paintTail(
-        canvas,
-        wave: wave,
-        isBack: true,
-        clampedTurn: clampedTurn,
-        gestureWag: gestureWag,
-      );
+    if (part == CatPart.body) {
+      canvas.restore();
+      canvas.restore();
+      return;
     }
-
-    // Soft cast shadow of the head onto the chest/collar.
-    ellipse(
-      canvas,
-      50 + faceShift * .35,
-      sleeping ? 67 : 61.5,
-      20,
-      4.8,
-      const Color(0x241a1317),
-    );
 
     // Independent head tilt follows a target, a petting tap, or a meal lean.
     canvas.save();
@@ -2016,6 +2053,10 @@ class _CatPainter extends CustomPainter {
     for (final baseX in [38.0, 62.0]) {
       final x = baseX + faceShift;
       final isLeftEye = baseX < 50;
+      if (undead) {
+        _paintUndeadEye(canvas, x, isLeftEye, angerLevel);
+        continue;
+      }
       final eyeBlink = isLeftEye == maru
           ? math.max(blinkAmount, wink)
           : blinkAmount;
@@ -2216,7 +2257,9 @@ class _CatPainter extends CustomPainter {
 
     final mouthColor = maru ? dark : const Color(0xff84787c);
     line(canvas, nx, 56, nx, 59.8, mouthColor, 1.45);
-    if (angerLevel >= .45 && !sleeping && !crying) {
+    if (undead) {
+      _paintHangingJaw(canvas, nx, chirp);
+    } else if (angerLevel >= .45 && !sleeping && !crying) {
       final frown = Path()
         ..moveTo(nx - 6.5, 63.5)
         ..quadraticBezierTo(nx, 58.2, nx + 6.5, 63.5);
@@ -2356,7 +2399,9 @@ class _CatPainter extends CustomPainter {
         );
       }
     }
-    if (angerLevel >= 1.0 && !isBack) {
+    if (undead) {
+      // The dead show no comic symbols over the head.
+    } else if (angerLevel >= 1.0 && !isBack) {
       final pulseScale = 1 + math.sin(phase * math.pi * 8) * .12;
       _paintAngerMark(canvas, maru ? 74.0 : 26.0, 20.0, pulseScale);
     } else if (angerLevel >= .45 && !isBack) {
@@ -2438,6 +2483,75 @@ class _CatPainter extends CustomPainter {
     canvas.restore();
   }
 
+  void _paintUndeadEye(Canvas canvas, double x, bool left, double anger) {
+    final y = left ? 43.6 : 42.6, r = left ? 9.6 : 8.2;
+    ellipse(canvas, x, y + .6, r + 2.2, r + 2, const Color(0xff4b3f4d));
+    ellipse(
+      canvas,
+      x,
+      y,
+      r,
+      r,
+      Color.lerp(const Color(0xfffdf6cf), const Color(0xffff9a7a), anger)!,
+    );
+    // The gaze never quite agrees.
+    final px = x + turn * 5 + (left ? -1.2 : 1.6), py = y + (left ? 1.4 : -.6);
+    ellipse(canvas, px, py, 2.9, 3.1, const Color(0xff251d25));
+    ellipse(canvas, px - .9, py - 1.1, .9, .9, Colors.white);
+    canvas.save();
+    canvas.clipPath(
+      Path()..addOval(Rect.fromCircle(center: Offset(x, y), radius: r + .4)),
+    );
+    final lid = Path()
+      ..moveTo(x - 13, y - 14)
+      ..lineTo(x + 13, y - 14)
+      ..lineTo(x + 13, y - (left ? 1.5 : 6) - (left ? -3 : 2) * anger)
+      ..lineTo(x - 13, y - (left ? 4.5 : 3) + (left ? -4 : 5) * anger)
+      ..close();
+    path(canvas, lid, maru ? furShade : const Color(0xff8e8489));
+    path(
+      canvas,
+      lid,
+      const Color(0xff332a33),
+      style: PaintingStyle.stroke,
+      width: 1.5,
+    );
+    canvas.restore();
+  }
+
+  void _paintHangingJaw(Canvas canvas, double x, double open) {
+    final drop = 6 + open * 3;
+    final jaw = Path()
+      ..moveTo(x - 9, 59.4)
+      ..quadraticBezierTo(x, 57.6, x + 8.5, 60.2)
+      ..quadraticBezierTo(x + 6.5, 60 + drop * 1.5, x - 1, 60 + drop * 1.35)
+      ..quadraticBezierTo(x - 8, 59.5 + drop, x - 9, 59.4)
+      ..close();
+    path(canvas, jaw, const Color(0xff3a2230));
+    canvas.save();
+    canvas.clipPath(jaw);
+    ellipse(canvas, x + 1, 62 + drop, 5, 3.6, const Color(0xffb9697d));
+    canvas.restore();
+    for (final (dx, w, h) in const [(-6.2, 2.2, 4.2), (4.4, 2.5, 4.8)]) {
+      path(
+        canvas,
+        Path()
+          ..moveTo(x + dx - w / 2, 59)
+          ..lineTo(x + dx + w / 2, 59)
+          ..lineTo(x + dx, 59 + h)
+          ..close(),
+        const Color(0xfffff4d2),
+      );
+    }
+    path(
+      canvas,
+      jaw,
+      const Color(0xff2b1d28),
+      style: PaintingStyle.stroke,
+      width: 1.2,
+    );
+  }
+
   void _paintGestureAccent(
     Canvas canvas,
     _CatGesture gesture,
@@ -2517,5 +2631,7 @@ class _CatPainter extends CustomPainter {
       old.hideWorkingPaw != hideWorkingPaw ||
       old.hideRestingPaw != hideRestingPaw ||
       old.turn != turn ||
+      old.part != part ||
+      old.undead != undead ||
       old.anger != anger;
 }

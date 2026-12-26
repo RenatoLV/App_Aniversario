@@ -106,6 +106,11 @@ class _BomberJoystickState extends State<BomberJoystick>
     setState(() => _knob = delta);
     if (delta.distance < 9) return _send(Offset.zero);
     final x = delta.dx.abs(), y = delta.dy.abs();
+    // A clear diagonal keeps both axes: the kitten takes whichever is open,
+    // so a corner can be asked for before reaching it.
+    if (!widget.arrows && math.min(x, y) > math.max(x, y) * .55) {
+      return _send(Offset(delta.dx.sign, delta.dy.sign));
+    }
     // Stay on the current axis until the thumb clearly leaves it.
     final keepX = _sent.dx != 0 && x * 1.25 > y,
         keepY = _sent.dy != 0 && y * 1.25 > x;
@@ -194,7 +199,9 @@ class _StickPainter extends CustomPainter {
       Offset(0, 1),
       Offset(0, -1),
     ]) {
-      final on = d == direction,
+      final on =
+              d.dx != 0 && d.dx == direction.dx ||
+              d.dy != 0 && d.dy == direction.dy,
           at = centre + d * (arrows ? radius - square : radius * .74),
           half = arrows ? square : radius * .15;
       if (arrows) {

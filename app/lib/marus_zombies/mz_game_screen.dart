@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import '../game_audio.dart';
 import '../game_pause_sheet.dart';
+import '../pc_controls.dart';
 import '../store.dart';
 import 'mz_catalog.dart';
 import 'mz_levels.dart';
@@ -57,6 +58,9 @@ class _MzGameScreenState extends State<MzGameScreen>
   String tool = '';
   bool expandedPowers = false;
   (int, int) cursor = (2, 0);
+
+  /// The cursor of the arrows shows once someone uses them.
+  bool _arrows = false;
   (int, int)? preview;
   bool _inspectCell = false;
   int? cartRow;
@@ -92,7 +96,7 @@ class _MzGameScreenState extends State<MzGameScreen>
     if (tool == 'tuna') {
       return 'Atún: toca un gato. Desactiva el atún para recoger hierba.';
     }
-    if (tool == 'human') return '${power!.label}: toca el área de la horda.';
+    if (tool == 'human') return '${power!.label}: ${power!.hint}';
     if (selected != null) {
       return '${mzCats[selected]!.name}: toca una casilla libre.';
     }
@@ -138,8 +142,12 @@ class _MzGameScreenState extends State<MzGameScreen>
     final lives = sim.roombas.where((v) => v).length;
     final previousKills = sim.kills;
     final beforeEffects = sim.effects.toSet();
+    final before = sim.time;
     combatAudio.capture(sim);
     sim.advance(math.min(dt, 5 * MzSimulation.step) * speed);
+    // The garden thinks 60 times a second. A 120 Hz screen has frames in
+    // between where nothing happened: looking again would drop the flashes.
+    if (sim.time == before && !sim.ended && flights.isEmpty) return;
     final audioEvents = combatAudio.events(sim);
     visuals.observe(sim);
     final warnings = threats.observe(sim);
@@ -168,7 +176,7 @@ class _MzGameScreenState extends State<MzGameScreen>
       unawaited(_finish());
     } else if (sim.time >= nextSave) {
       nextSave = sim.time + 10;
-      unawaited(_save());
+      unawaited(_autosave());
     }
     if (!mounted) return;
     _boardFrame.value++;
@@ -206,12 +214,31 @@ class _MzGameScreenState extends State<MzGameScreen>
   /// Defeats of this run already told to the wallet.
   int _reportedKills = 0;
   Future<void> _transferCoins() async {
+    // The fight goes on while this travels: count now, not on the way back.
     final fresh = sim.kills - _reportedKills;
-    await widget.store?.rewardMarusCoins(
-      widget.progress.coinsEarned,
-      defeats: fresh,
-    );
-    _reportedKills = sim.kills;
+    _reportedKills += fresh;
+    try {
+      await widget.store?.rewardMarusCoins(
+        widget.progress.coinsEarned,
+        defeats: fresh,
+      );
+    } catch (_) {
+      _reportedKills -= fresh;
+      rethrow;
+    }
+  }
+
+  /// Every ten seconds, without stopping the fight: the progress copies the
+  /// garden at once and writes one save after another by itself.
+  Future<void> _autosave() async {
+    try {
+      await widget.progress.checkpoint(sim);
+      await _transferCoins();
+    } catch (e) {
+      if (!mounted || completed || sim.ended) return;
+      saveError = '$e';
+      _pause();
+    }
   }
 
   Future<bool> _save({int spent = 0}) async {
@@ -426,6 +453,8 @@ class _MzGameScreenState extends State<MzGameScreen>
     if (saving || sim.paused || sim.ended) return;
     setState(() {
       _quickCart = false;
+      // Its place on the garden comes next: uncover it.
+      if (value == 'human') expandedPowers = false;
       tool = tool == value && power == p ? '' : value;
       power = p;
       selected = null;
@@ -433,23 +462,6 @@ class _MzGameScreenState extends State<MzGameScreen>
       cartRow = null;
     });
     focus.requestFocus();
-  }
-
-  final _powersKey = GlobalKey();
-
-  /// Brings the balance and the powers into view: on a phone they open past
-  /// the edge of the row.
-  void _togglePowers() {
-    setState(() => expandedPowers = !expandedPowers);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final box = _powersKey.currentContext;
-      if (!mounted || !expandedPowers || box == null) return;
-      Scrollable.ensureVisible(
-        box,
-        duration: _still ? Duration.zero : const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-      );
-    });
   }
 
   Future<void> _paid(bool Function() action, int price) async {
@@ -621,17 +633,25 @@ class _MzGameScreenState extends State<MzGameScreen>
     );
   }
 
+  /// A finger covers what it touches: the cat floats above it and lands where
+  /// it is seen. A pointer hides nothing.
+  static final _lift = Offset(0, hasKeyboard ? 0 : -40);
+
   void _dragMove(Offset global) {
     final box = boardKey.currentContext?.findRenderObject() as RenderBox?;
     if (box == null) return;
-    final cell = MzBoardGeometry(box.size).cell(box.globalToLocal(global));
+    final cell = MzBoardGeometry(
+      box.size,
+    ).cell(box.globalToLocal(global + _lift));
     if (cell != preview) setState(() => preview = cell);
   }
 
   void _drop(MzCat cat, Offset global) {
     final box = boardKey.currentContext?.findRenderObject() as RenderBox?;
     if (box == null || saving || sim.paused || sim.ended) return;
-    final cell = MzBoardGeometry(box.size).cell(box.globalToLocal(global));
+    final cell = MzBoardGeometry(
+      box.size,
+    ).cell(box.globalToLocal(global + _lift));
     if (cell != null) cursor = cell;
     _inspectCell =
         cell != null && sim.placementProblem(cat, cell.$1, cell.$2) != null;
@@ -688,8 +708,9 @@ class _MzGameScreenState extends State<MzGameScreen>
     ].contains(key)) {
       preview = null;
       _inspectCell = true;
-      setState(
-        () => cursor = (
+      setState(() {
+        _arrows = true;
+        cursor = (
           (cursor.$1 +
                   (key == LogicalKeyboardKey.arrowDown
                       ? 1
@@ -704,8 +725,8 @@ class _MzGameScreenState extends State<MzGameScreen>
                       ? -1
                       : 0))
               .clamp(0, 8),
-        ),
-      );
+        );
+      });
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -758,23 +779,32 @@ class _MzGameScreenState extends State<MzGameScreen>
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 12,
                                     ),
-                                    child: Semantics(
-                                      liveRegion:
-                                          _inspectCell &&
-                                          selected != null &&
-                                          dragging == null,
-                                      child: Text(
-                                        guidance,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        textAlign: TextAlign.center,
-                                        style: const TextStyle(
-                                          fontFamily: 'Nunito',
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w800,
-                                          color: Color(0xffe4efce),
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        _invasion(),
+                                        Flexible(
+                                          child: Semantics(
+                                            liveRegion:
+                                                _inspectCell &&
+                                                selected != null &&
+                                                dragging == null,
+                                            child: Text(
+                                              guidance,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              textAlign: TextAlign.center,
+                                              style: const TextStyle(
+                                                fontFamily: 'Nunito',
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w800,
+                                                color: Color(0xffe4efce),
+                                              ),
+                                            ),
+                                          ),
                                         ),
-                                      ),
+                                      ],
                                     ),
                                   ),
                                 ),
@@ -791,138 +821,92 @@ class _MzGameScreenState extends State<MzGameScreen>
                           ),
                           SizedBox(height: 96, child: _cards()),
                         ],
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  sim.level.mode == MzMode.survival
-                                      ? 'Supervivencia · oleada ${sim.wave}'
-                                      : sim.level.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: 12,
-                                    color: Color(0xfff9e4b3),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              SizedBox(
-                                width: wide ? 110 : 42,
-                                child: LinearProgressIndicator(
-                                  value: sim.progress,
-                                  minHeight: 6,
-                                  borderRadius: BorderRadius.circular(4),
-                                  color: const Color(0xff548d46),
-                                  backgroundColor: const Color(0xffcbd6ab),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                        if (!wide) _invasion(),
                         Expanded(
-                          child: LayoutBuilder(
-                            builder: (context, constraints) {
-                              final size = Size(
-                                constraints.maxWidth,
-                                constraints.maxHeight,
-                              );
-                              return DragTarget<MzCat>(
-                                onWillAcceptWithDetails: (_) =>
-                                    !saving && !sim.paused && !sim.ended,
-                                onMove: (details) => _dragMove(details.offset),
-                                onLeave: (_) => setState(() => preview = null),
-                                onAcceptWithDetails: (details) =>
-                                    _drop(details.data, details.offset),
-                                builder: (context, candidates, rejected) =>
-                                    GestureDetector(
-                                      key: const ValueKey('mz-board'),
-                                      onTapUp: (details) =>
-                                          _tap(details.localPosition, size),
-                                      onSecondaryTap: () => setState(() {
-                                        selected = null;
-                                        tool = '';
-                                        preview = null;
-                                        power = null;
-                                      }),
-                                      child: RepaintBoundary(
-                                        key: boardKey,
-                                        child: Semantics(
-                                          label:
-                                              'Jardín de cinco filas y nueve columnas. Arrastra un gato hasta una casilla.',
-                                          child: CustomPaint(
-                                            size: size,
-                                            painter: MzBoardPainter(
-                                              sim,
-                                              scenery: scenery,
-                                              visuals: visuals,
-                                              threats: threats,
-                                              selected: dragging ?? selected,
-                                              focusCell: preview ?? cursor,
-                                              reducedMotion: _still,
-                                              repaint: _boardFrame,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              LayoutBuilder(
+                                builder: (context, constraints) {
+                                  final size = Size(
+                                    constraints.maxWidth,
+                                    constraints.maxHeight,
+                                  );
+                                  return DragTarget<MzCat>(
+                                    onWillAcceptWithDetails: (_) =>
+                                        !saving && !sim.paused && !sim.ended,
+                                    onMove: (details) =>
+                                        _dragMove(details.offset),
+                                    onLeave: (_) =>
+                                        setState(() => preview = null),
+                                    onAcceptWithDetails: (details) =>
+                                        _drop(details.data, details.offset),
+                                    builder: (context, candidates, rejected) =>
+                                        GestureDetector(
+                                          key: const ValueKey('mz-board'),
+                                          onTapUp: (details) =>
+                                              _tap(details.localPosition, size),
+                                          onSecondaryTap: () => setState(() {
+                                            selected = null;
+                                            tool = '';
+                                            preview = null;
+                                            power = null;
+                                          }),
+                                          child: RepaintBoundary(
+                                            key: boardKey,
+                                            child: Semantics(
+                                              label:
+                                                  'Jardín de cinco filas y nueve columnas. Arrastra un gato hasta una casilla.',
+                                              child: CustomPaint(
+                                                size: size,
+                                                painter: MzBoardPainter(
+                                                  sim,
+                                                  scenery: scenery,
+                                                  visuals: visuals,
+                                                  threats: threats,
+                                                  selected:
+                                                      dragging ?? selected,
+                                                  focusCell:
+                                                      preview ??
+                                                      (_arrows ? cursor : null),
+                                                  reducedMotion: _still,
+                                                  repaint: _boardFrame,
+                                                ),
+                                              ),
                                             ),
                                           ),
                                         ),
-                                      ),
-                                    ),
-                              );
-                            },
+                                  );
+                                },
+                              ),
+                              if (preview != null &&
+                                  dragging == null &&
+                                  !sim.paused &&
+                                  !sim.ended)
+                                Positioned(
+                                  left: 0,
+                                  right: 0,
+                                  top: preview!.$1 > 2 ? 4 : null,
+                                  bottom: preview!.$1 > 2 ? null : 4,
+                                  child: Center(child: _confirm()),
+                                ),
+                              if (expandedPowers &&
+                                  sim.level.mode != MzMode.challenge &&
+                                  !sim.paused &&
+                                  !sim.ended)
+                                Positioned(
+                                  left: 0,
+                                  right: 0,
+                                  top: 4,
+                                  bottom: 4,
+                                  child: Align(
+                                    alignment: Alignment.bottomCenter,
+                                    child: _powers(),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
-                        if (preview != null &&
-                            dragging == null &&
-                            !sim.paused &&
-                            !sim.ended)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: Wrap(
-                              alignment: WrapAlignment.end,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              spacing: 6,
-                              children: [
-                                Text(
-                                  'Fila ${preview!.$1 + 1} · casilla ${preview!.$2 + 1}',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w800,
-                                    color: Color(0xfffff6df),
-                                  ),
-                                ),
-                                TextButton(
-                                  style: TextButton.styleFrom(
-                                    foregroundColor: const Color(0xffffe39c),
-                                    minimumSize: const Size(48, 48),
-                                  ),
-                                  onPressed: () =>
-                                      setState(() => preview = null),
-                                  child: const Text('Cancelar'),
-                                ),
-                                FilledButton(
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: const Color(0xffffcd6a),
-                                    foregroundColor: const Color(0xff302e22),
-                                    minimumSize: const Size(48, 48),
-                                  ),
-                                  onPressed: () => _cell(
-                                    preview!.$1,
-                                    preview!.$2,
-                                    confirm: true,
-                                  ),
-                                  child: Text(
-                                    tool == 'shovel'
-                                        ? 'Retirar'
-                                        : tool == 'tuna'
-                                        ? 'Potenciar'
-                                        : 'Colocar',
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
                         if (!wide)
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 4),
@@ -943,101 +927,11 @@ class _MzGameScreenState extends State<MzGameScreen>
                               ),
                             ),
                           ),
-                        SizedBox(
-                          height: 72,
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: ListView(
-                                  scrollDirection: Axis.horizontal,
-                                  reverse: true,
-                                  children: [
-                                    _tool(
-                                      'Atún ${sim.tuna}/3',
-                                      Icons.set_meal_outlined,
-                                      tool == 'tuna',
-                                      () => _chooseTool('tuna'),
-                                    ),
-                                    _tool(
-                                      'Pala',
-                                      Icons.yard_outlined,
-                                      tool == 'shovel',
-                                      () => _chooseTool('shovel'),
-                                    ),
-                                    if (sim.level.world == MzWorld.west)
-                                      _tool(
-                                        'Carrito',
-                                        Icons.shopping_cart_outlined,
-                                        tool == 'cart',
-                                        () => _chooseTool('cart'),
-                                      ),
-                                    if (sim.level.mode != MzMode.challenge)
-                                      KeyedSubtree(
-                                        key: _powersKey,
-                                        child: _tool(
-                                          'Poderes',
-                                          Icons.auto_awesome,
-                                          expandedPowers,
-                                          _togglePowers,
-                                        ),
-                                      ),
-                                    if (expandedPowers &&
-                                        sim.level.mode != MzMode.challenge) ...[
-                                      _cookies(),
-                                      for (final p in MzPower.values)
-                                        _tool(
-                                          sim.time < sim.humanUntil
-                                              ? '${p.label} · ${(sim.humanUntil - sim.time).ceil()} s'
-                                              : sim.freePowers[p.index] > 0
-                                              ? '${p.label} ×${sim.freePowers[p.index]} · Gratis'
-                                              : '${p.label} ${p.cost}',
-                                          p == MzPower.spray
-                                              ? Icons.water_drop_outlined
-                                              : p == MzPower.pointer
-                                              ? Icons.ads_click
-                                              : Icons.back_hand_outlined,
-                                          power == p && tool == 'human',
-                                          (sim.freePowers[p.index] > 0 ||
-                                                      widget.progress.cookies >=
-                                                          p.cost) &&
-                                                  sim.time >= sim.humanUntil
-                                              ? () => _chooseTool('human', p)
-                                              : null,
-                                        ),
-                                      _tool(
-                                        'Atún +1 · 75',
-                                        Icons.add_circle_outline,
-                                        false,
-                                        !sim.boughtTuna &&
-                                                sim.tuna < 3 &&
-                                                widget.progress.cookies >= 75
-                                            ? () => _paid(sim.buyTuna, 75)
-                                            : null,
-                                      ),
-                                    ],
-                                    if (widget.progress.lion &&
-                                        sim.level.mode != MzMode.challenge)
-                                      _tool(
-                                        'Gran León',
-                                        Icons.auto_awesome,
-                                        false,
-                                        !sim.lionUsed
-                                            ? () {
-                                                sim.summonLion();
-                                                HapticFeedback.lightImpact();
-                                                setState(() {});
-                                              }
-                                            : null,
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                        if (!wide) SizedBox(height: 72, child: _tools()),
                       ],
                     ),
                   ),
+                  if (wide) SizedBox(width: 78, child: _tools()),
                 ],
               ),
               for (final flight in flights)
@@ -1055,6 +949,195 @@ class _MzGameScreenState extends State<MzGameScreen>
             ],
           ),
         ),
+      ),
+    ),
+  );
+
+  /// Where the invasion stands: garden, wave and flags.
+  Widget _invasion() {
+    final survival = sim.level.mode == MzMode.survival;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 3,
+            child: Text(
+              survival
+                  ? 'Supervivencia · oleada ${sim.wave}'
+                  : '${sim.level.title} · ${sim.currentWave > sim.level.waveCount ? 'jefe final' : 'oleada ${sim.currentWave}/${sim.level.waveCount}'}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontWeight: FontWeight.w900,
+                fontSize: 12,
+                color: Color(0xfff9e4b3),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            flex: 2,
+            child: MzWaveBar(
+              progress: sim.progress,
+              flags: survival ? const [] : sim.flags,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Over the garden, away from the chosen tile: the board used to jump when
+  /// this opened below it.
+  Widget _confirm() => DecoratedBox(
+    decoration: BoxDecoration(
+      color: const Color(0xe6273f32),
+      borderRadius: BorderRadius.circular(14),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      child: Wrap(
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 6,
+        children: [
+          Text(
+            'Fila ${preview!.$1 + 1} · casilla ${preview!.$2 + 1}',
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              color: Color(0xfffff6df),
+            ),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(
+              foregroundColor: const Color(0xffffe39c),
+              minimumSize: const Size(48, 48),
+            ),
+            onPressed: () => setState(() => preview = null),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xffffcd6a),
+              foregroundColor: const Color(0xff302e22),
+              minimumSize: const Size(48, 48),
+            ),
+            onPressed: () => _cell(preview!.$1, preview!.$2, confirm: true),
+            child: Text(
+              tool == 'shovel'
+                  ? 'Retirar'
+                  : tool == 'tuna'
+                  ? 'Potenciar'
+                  : 'Colocar',
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _tools() => ListView(
+    scrollDirection: wide ? Axis.vertical : Axis.horizontal,
+    reverse: !wide,
+    padding: EdgeInsets.zero,
+    children: [
+      _tool(
+        'Atún ${sim.tuna}/3',
+        Icons.set_meal_outlined,
+        tool == 'tuna',
+        () => _chooseTool('tuna'),
+      ),
+      _tool(
+        'Pala',
+        Icons.yard_outlined,
+        tool == 'shovel',
+        () => _chooseTool('shovel'),
+      ),
+      if (sim.level.world == MzWorld.west)
+        _tool(
+          'Carrito',
+          Icons.shopping_cart_outlined,
+          tool == 'cart',
+          () => _chooseTool('cart'),
+        ),
+
+      if (sim.level.mode != MzMode.challenge)
+        _tool(
+          'Poderes',
+          Icons.auto_awesome,
+          expandedPowers || tool == 'human',
+          () => setState(() => expandedPowers = !expandedPowers),
+        ),
+      if (widget.progress.lion && sim.level.mode != MzMode.challenge)
+        _tool(
+          'Gran León',
+          Icons.auto_awesome,
+          false,
+          !sim.lionUsed
+              ? () {
+                  sim.summonLion();
+                  HapticFeedback.lightImpact();
+                  setState(() {});
+                }
+              : null,
+        ),
+    ],
+  );
+
+  /// All the powers at once: in the row of tools half of them stayed hidden.
+  Widget _powers() => Container(
+    key: const ValueKey('mz-powers'),
+    margin: const EdgeInsets.symmetric(horizontal: 4),
+    padding: const EdgeInsets.fromLTRB(2, 6, 8, 2),
+    decoration: BoxDecoration(
+      color: const Color(0xf0273f32),
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: const Color(0xff8a6a34), width: 2),
+    ),
+    child: SingleChildScrollView(
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          SizedBox(height: 70, child: _cookies()),
+          for (final p in MzPower.values)
+            SizedBox(
+              height: 70,
+              child: _tool(
+                sim.time < sim.powerReady[p.index]
+                    ? '${p.label} · ${(sim.powerReady[p.index] - sim.time).ceil()} s'
+                    : sim.freePowers[p.index] > 0
+                    ? '${p.label} ×${sim.freePowers[p.index]} · Gratis'
+                    : '${p.label} ${p.cost}',
+                switch (p) {
+                  MzPower.spray => Icons.water_drop_outlined,
+                  MzPower.pointer => Icons.ads_click,
+                  MzPower.toss => Icons.swipe_right_alt,
+                  MzPower.mower => Icons.cleaning_services_outlined,
+                  _ => Icons.back_hand_outlined,
+                },
+                power == p && tool == 'human',
+                (sim.freePowers[p.index] > 0 ||
+                            widget.progress.cookies >= p.cost) &&
+                        sim.time >= sim.powerReady[p.index]
+                    ? () => _chooseTool('human', p)
+                    : null,
+              ),
+            ),
+          SizedBox(
+            height: 70,
+            child: _tool(
+              'Atún +1 · 75',
+              Icons.add_circle_outline,
+              false,
+              !sim.boughtTuna && sim.tuna < 3 && widget.progress.cookies >= 75
+                  ? () => _paid(sim.buyTuna, 75)
+                  : null,
+            ),
+          ),
+        ],
       ),
     ),
   );
@@ -1104,7 +1187,7 @@ class _MzGameScreenState extends State<MzGameScreen>
         ),
         saving || sim.paused || sim.ended
             ? null
-            : () => setState(() => speed = speed == 1 ? 2 : 1),
+            : () => setState(() => speed = speed % 3 + 1),
         key: const ValueKey('mz-speed'),
       ),
     ],
@@ -1158,7 +1241,7 @@ class _MzGameScreenState extends State<MzGameScreen>
           saving || sim.paused || sim.ended || dragging != null ? 0 : 1,
       dragAnchorStrategy: pointerDragAnchorStrategy,
       feedback: Transform.translate(
-        offset: const Offset(-28, -82),
+        offset: const Offset(-28, -28) + _lift,
         child: Material(
           color: Colors.transparent,
           child: Opacity(opacity: .85, child: MzCatPortrait(cat, size: 56)),

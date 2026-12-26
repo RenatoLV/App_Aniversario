@@ -22,7 +22,8 @@ class _MenuSwipeState extends State<MenuSwipe> {
       }
       _pointer = event.pointer;
       // Header only: never mistake moving a note/card/cat for navigation.
-      _start = event.localPosition.dy < 170 ? event.position : null;
+      final header = MediaQuery.paddingOf(context).top + kToolbarHeight + 8;
+      _start = event.localPosition.dy < header ? event.position : null;
       _time = event.timeStamp;
     },
     onPointerCancel: (_) {

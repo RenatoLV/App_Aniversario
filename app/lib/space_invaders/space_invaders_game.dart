@@ -241,7 +241,12 @@ class SpaceBullet {
   final bool piercing;
   final int damage;
   final int colorHex;
-  final Set<SpaceEnemy> hitEnemies = {};
+
+  /// Leaves at the end of the frame.
+  bool spent = false;
+
+  /// Only shots that go through need to remember.
+  Set<SpaceEnemy>? hitEnemies;
 }
 
 class SpacePowerDrop {
@@ -354,7 +359,9 @@ class SpaceInvadersGame {
   static const double playerY = 446.0;
 
   /// Tall screens show sky above the arena; shots shrink and end here.
-  static const double fadeOutY = -60.0;
+  /// Where shots vanish: just past the top of the visible space, which is
+  /// taller on long phones. The painter keeps it up to date.
+  double fadeOutY = -60.0;
 
   /// Half of what the ship takes up on screen, fins and lean included. The
   /// player is hit in a smaller area, see [_updateBullets].
@@ -504,6 +511,7 @@ class SpaceInvadersGame {
     weapon = next;
     weaponTimer = seconds;
   }
+
   double waveBannerTimer = 2.0;
   String waveBannerText = '';
 
@@ -813,7 +821,7 @@ class SpaceInvadersGame {
   }
 
   bool tryFire() {
-    if (over || _fireCooldown > 0 || bossIntro > 0) return false;
+    if (over || victory || _fireCooldown > 0 || bossIntro > 0) return false;
     muzzle = .09;
     final currentWeapon = weaponTimer > 0 ? weapon : SpaceWeapon.normal;
     final overdrive = weaponTimer > 0 && weaponLevel >= 2;
@@ -1114,9 +1122,7 @@ class SpaceInvadersGame {
       _marched += speed * dt;
       var hitEdge = false;
       for (final e in formation) {
-        e.age += dt;
         e.x += _marchDir * speed * dt;
-        if (e.flash > 0) e.flash = math.max(0, e.flash - dt);
         if ((_marchDir > 0 && e.x >= arenaWidth - 22) ||
             (_marchDir < 0 && e.x <= 22)) {
           hitEdge = true;
@@ -1587,7 +1593,6 @@ class SpaceInvadersGame {
       );
 
   void _updateBullets(double dt) {
-    final removedBullets = <SpaceBullet>{};
     for (final b in bullets) {
       b.age += dt;
       b.x += b.vx * dt;
@@ -1596,7 +1601,7 @@ class SpaceInvadersGame {
           b.y > arenaHeight + 16 ||
           b.x < -16 ||
           b.x > arenaWidth + 16) {
-        removedBullets.add(b);
+        b.spent = true;
         continue;
       }
 
@@ -1619,18 +1624,28 @@ class SpaceInvadersGame {
         }
       }
       if (hitBunker) {
-        removedBullets.add(b);
+        b.spent = true;
         continue;
       }
 
       if (b.fromPlayer) {
         if (bossIntro > 0 || enterTimer > 0) continue;
-        for (final e in enemies.toList()) {
-          if (b.hitEnemies.contains(e)) continue;
+        // A hit adds and removes enemies, but only a shot that goes through
+        // keeps looking after it: the copy is made then, not for every shot.
+        var targets = enemies;
+        for (var i = 0; i < targets.length; i++) {
+          final e = targets[i];
           if ((b.x - e.x).abs() <= e.width / 2 + b.radius &&
-              (b.y - e.y).abs() <= e.height / 2 + b.radius) {
-            b.hitEnemies.add(e);
-            if (!b.piercing) removedBullets.add(b);
+              // Everything it flew over in this step counts, or a fast shot
+              // would jump past a thin enemy on a slow frame.
+              (b.y - b.vy * dt / 2 - e.y).abs() <=
+                  e.height / 2 + b.radius + (b.vy * dt / 2).abs()) {
+            if (b.piercing) {
+              if (!(b.hitEnemies ??= {}).add(e)) continue;
+              if (identical(targets, enemies)) targets = enemies.toList();
+            } else {
+              b.spent = true;
+            }
             _hurtEnemy(e, b.damage, hitX: b.x, hitY: b.y);
             _chargePaw(b.volley);
             if (!b.piercing) break;
@@ -1641,15 +1656,13 @@ class SpaceInvadersGame {
             (b.x - playerX).abs() <= 14 + b.radius * 0.5 &&
             (b.y - playerY).abs() <= 14;
         if (hitMain) {
-          removedBullets.add(b);
+          b.spent = true;
           _damagePlayer(SpaceDefeat.shot);
         }
       }
     }
     // A beaten boss takes its shots along.
-    bullets.removeWhere(
-      (b) => removedBullets.contains(b) || (bossFall != null && !b.fromPlayer),
-    );
+    bullets.removeWhere((b) => b.spent || (bossFall != null && !b.fromPlayer));
   }
 
   void _hurtEnemy(SpaceEnemy e, int damage, {double? hitX, double? hitY}) {

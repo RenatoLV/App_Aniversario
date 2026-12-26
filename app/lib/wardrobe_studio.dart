@@ -758,83 +758,77 @@ class _FittingRoomPanel extends StatelessWidget {
                                 ? Duration.zero
                                 : const Duration(milliseconds: 220),
                             curve: Curves.easeOutCubic,
-                            builder: (context, animatedTurn, _) =>
-                                GestureDetector(
-                                  key: const ValueKey('care-pelaje'),
-                                  onHorizontalDragUpdate: (d) => onTurnChanged(
-                                    (turn + d.delta.dx / (catSize * .52)).clamp(
-                                      -1.0,
-                                      1.0,
+                            builder: (context, animatedTurn, _) => GestureDetector(
+                              key: const ValueKey('care-pelaje'),
+                              onHorizontalDragUpdate: (d) => onTurnChanged(
+                                // Past the back it goes on around, without a stop.
+                                ((turn + d.delta.dx / (catSize * .52) + 1) %
+                                        2) -
+                                    1,
+                              ),
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  AnimatedSwitcher(
+                                    duration: reduced
+                                        ? Duration.zero
+                                        : const Duration(milliseconds: 260),
+                                    transitionBuilder: (child, anim) =>
+                                        FadeTransition(
+                                          opacity: anim,
+                                          child: ScaleTransition(
+                                            scale: Tween(
+                                              begin: .94,
+                                              end: 1.0,
+                                            ).animate(anim),
+                                            child: child,
+                                          ),
+                                        ),
+                                    child: Transform.translate(
+                                      key: ValueKey(cat),
+                                      offset: Offset(
+                                        0,
+                                        -math.sin(
+                                              dressAnimation.value * math.pi,
+                                            ) *
+                                            5,
+                                      ),
+                                      child: CatActor(
+                                        key: ValueKey('care-cat-${cat.name}'),
+                                        cat: cat,
+                                        size: catSize,
+                                        active: true,
+                                        showLabel: false,
+                                        turn: animatedTurn,
+                                        outfit: displayedOutfit,
+                                        onPet: onPetCat,
+                                      ),
                                     ),
                                   ),
-                                  child: Stack(
-                                    alignment: Alignment.center,
-                                    children: [
-                                      AnimatedSwitcher(
-                                        duration: reduced
-                                            ? Duration.zero
-                                            : const Duration(milliseconds: 260),
-                                        transitionBuilder: (child, anim) =>
-                                            FadeTransition(
-                                              opacity: anim,
-                                              child: ScaleTransition(
-                                                scale: Tween(
-                                                  begin: .94,
-                                                  end: 1.0,
-                                                ).animate(anim),
-                                                child: child,
-                                              ),
-                                            ),
-                                        child: Transform.translate(
-                                          key: ValueKey(cat),
-                                          offset: Offset(
-                                            0,
-                                            -math.sin(
-                                                  dressAnimation.value *
-                                                      math.pi,
-                                                ) *
-                                                5,
-                                          ),
-                                          child: CatActor(
-                                            key: ValueKey(
-                                              'care-cat-${cat.name}',
-                                            ),
-                                            cat: cat,
-                                            size: catSize,
-                                            active: true,
-                                            showLabel: false,
-                                            turn: animatedTurn,
-                                            outfit: displayedOutfit,
-                                            onPet: onPetCat,
-                                          ),
+                                  if (dressAnimation.isAnimating && !reduced)
+                                    IgnorePointer(
+                                      child: CustomPaint(
+                                        size: Size.square(catSize),
+                                        painter: DressingSparklesPainter(
+                                          dressAnimation.value,
                                         ),
                                       ),
-                                      if (dressAnimation.isAnimating &&
-                                          !reduced)
-                                        IgnorePointer(
-                                          child: CustomPaint(
-                                            size: Size.square(catSize),
-                                            painter: DressingSparklesPainter(
-                                              dressAnimation.value,
-                                            ),
-                                          ),
-                                        ),
-                                      if (dressAnimation.isAnimating &&
-                                          !reduced)
-                                        Positioned.fill(
-                                          child: MotionAccent(
-                                            progress: dressAnimation.value,
-                                            motif: cat == CatKind.maru
-                                                ? MotionMotif.ribbon
-                                                : MotionMotif.glint,
-                                            color: const Color(0xff9d73c3),
-                                            origin: const Alignment(.52, .15),
-                                            variant: cat.index,
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ),
+                                    ),
+                                  if (dressAnimation.isAnimating && !reduced)
+                                    Positioned.fill(
+                                      child: MotionAccent(
+                                        progress: dressAnimation.value,
+                                        motif: cat == CatKind.maru
+                                            ? MotionMotif.ribbon
+                                            : MotionMotif.glint,
+                                        color: const Color(0xff9d73c3),
+                                        origin: const Alignment(.52, .15),
+                                        variant: cat.index,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
                           );
                         },
                       ),
@@ -1118,50 +1112,51 @@ class _OrientationControlBar extends StatelessWidget {
       ),
     );
 
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      child: Container(
-        padding: const EdgeInsets.all(4),
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: .94),
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: const Color(0xffebdff1)),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x12715780),
-              blurRadius: 10,
-              offset: Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            angleChip(
-              key: const ValueKey('turn-front'),
-              label: 'Frente',
-              icon: Icons.pets_rounded,
-              target: 0.0,
-              selected: isFront,
-            ),
-            angleChip(
-              key: const ValueKey('turn-profile'),
-              label: 'Perfil',
-              icon: Icons.switch_left_rounded,
-              target: 0.48,
-              selected: isProfile,
-            ),
-            angleChip(
-              key: const ValueKey('turn-back'),
-              label: 'Espalda',
-              icon: Icons.flip_camera_android_rounded,
-              target: 1.0,
-              selected: isBack,
-            ),
-          ],
-        ),
+    final bar = Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: .94),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: const Color(0xffebdff1)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x12715780),
+            blurRadius: 10,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          angleChip(
+            key: const ValueKey('turn-front'),
+            label: 'Frente',
+            icon: Icons.pets_rounded,
+            target: 0.0,
+            selected: isFront,
+          ),
+          angleChip(
+            key: const ValueKey('turn-profile'),
+            label: 'Perfil',
+            icon: Icons.switch_left_rounded,
+            target: 0.48,
+            selected: isProfile,
+          ),
+          angleChip(
+            key: const ValueKey('turn-back'),
+            label: 'Espalda',
+            icon: Icons.flip_camera_android_rounded,
+            target: 1.0,
+            selected: isBack,
+          ),
+        ],
       ),
     );
+    // Large text scrolls sideways; shrinking it made the chips too small.
+    return MediaQuery.textScalerOf(context).scale(1) > 1.3
+        ? SingleChildScrollView(scrollDirection: Axis.horizontal, child: bar)
+        : FittedBox(fit: BoxFit.scaleDown, child: bar);
   }
 }
 

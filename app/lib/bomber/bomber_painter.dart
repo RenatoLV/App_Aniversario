@@ -1,9 +1,8 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../sprite_cache.dart';
 import '../text_cache.dart';
 import '../cat_care.dart';
 import 'bomber_art.dart';
@@ -15,71 +14,82 @@ const bomberRivalColor = Color(0xffff8a75);
 
 /// The arena only changes when a crate breaks, so it is recorded once: the
 /// floor in one picture and each row of blocks in another, to put cats between.
+/// Floor and rows of blocks as pixels. When a box breaks, only its row is
+/// drawn again.
 class _ArenaCache {
+  final _sprites = SpriteCache(maxBytes: 32 << 20);
   Object? board;
   double cell = 0;
-  ui.Picture? floor;
-  List<ui.Picture> rows = const [];
-  Set<String> walls = {};
+  int map = 0;
+  List<String> rows = const [];
 
-  void prepare(BomberSimulation sim, int map, double size) {
+  void prepare(Canvas c, BomberSimulation sim, int map, double size) {
+    _sprites.begin(c);
+    if (size != cell || map != this.map) _sprites.clear();
+    cell = size;
+    this.map = map;
     final ref = sim.state['board'];
-    if (identical(ref, board) && size == cell) return;
-    if (size != cell || floor == null || !setEquals(walls, sim.walls)) {
-      floor?.dispose();
-      floor = _record((c) {
-        for (var y = 0; y < sim.rows; y++) {
-          for (var x = 0; x < sim.columns; x++) {
-            _tile(c, x, y, size, () {
-              paintFloor(c, map, x, y, bomberHash(7, x, y) % 1000);
-            });
-          }
-        }
-      });
-    }
-    for (final row in rows) {
-      row.dispose();
-    }
+    if (identical(ref, board)) return;
+    board = ref;
     rows = [
       for (var y = 0; y < sim.rows; y++)
-        _record((c) {
-          for (var x = 0; x < sim.columns; x++) {
-            final k = cellKey(x, y), seed = bomberHash(7, x, y) % 1000;
-            if (sim.walls.contains(k)) {
-              final border =
-                  x == 0 || y == 0 || x == sim.columns - 1 || y == sim.rows - 1;
-              _tile(
-                c,
-                x,
-                y,
-                size,
-                () => paintWall(c, map, seed, border: border),
-              );
-            } else if (sim.crates.contains(k)) {
-              _tile(c, x, y, size, () => paintCrate(c, map, seed));
-            }
-          }
-        }),
+        [
+          for (var x = 0; x < sim.columns; x++)
+            sim.walls.contains(cellKey(x, y))
+                ? 'w'
+                : sim.crates.contains(cellKey(x, y))
+                ? 'c'
+                : ' ',
+        ].join(),
     ];
-    board = ref;
-    cell = size;
-    walls = sim.walls;
+  }
+
+  void floor(Canvas c, BomberSimulation sim) => _sprites.paint(
+    c,
+    ('floor', sim.rows, sim.columns),
+    Rect.fromLTWH(0, 0, sim.columns * cell, sim.rows * cell),
+    (c) {
+      for (var y = 0; y < sim.rows; y++) {
+        for (var x = 0; x < sim.columns; x++) {
+          _tile(c, x, y, cell, () {
+            paintFloor(c, map, x, y, bomberHash(7, x, y) % 1000);
+          });
+        }
+      }
+    },
+  );
+
+  void row(Canvas c, int y, int total) {
+    final blocks = rows[y];
+    if (blocks.trim().isEmpty) return;
+    _sprites.paint(
+      c,
+      (y, blocks),
+      // Blocks are taller than their square and cast some shadow.
+      Rect.fromLTWH(
+        -cell,
+        (y - 1) * cell,
+        (blocks.length + 2) * cell,
+        cell * 3,
+      ),
+      (c) {
+        for (var x = 0; x < blocks.length; x++) {
+          final seed = bomberHash(7, x, y) % 1000;
+          if (blocks[x] == 'w') {
+            final border =
+                x == 0 || y == 0 || x == blocks.length - 1 || y == total - 1;
+            _tile(c, x, y, cell, () => paintWall(c, map, seed, border: border));
+          } else if (blocks[x] == 'c') {
+            _tile(c, x, y, cell, () => paintCrate(c, map, seed));
+          }
+        }
+      },
+    );
   }
 
   void dispose() {
-    floor?.dispose();
-    floor = null;
-    for (final row in rows) {
-      row.dispose();
-    }
-    rows = const [];
+    _sprites.clear();
     board = null;
-  }
-
-  static ui.Picture _record(void Function(Canvas) draw) {
-    final recorder = ui.PictureRecorder();
-    draw(Canvas(recorder));
-    return recorder.endRecording();
   }
 }
 
@@ -130,9 +140,9 @@ class BomberBoardPainter extends CustomPainter {
         map = valueNum(sim.board['mapId']).toInt().clamp(0, 3),
         arena = bomberArenas[map],
         cache = _caches[sim] ??= _ArenaCache();
-    cache.prepare(sim, map, cell);
     c.save();
     c.clipRect(Offset.zero & size);
+    cache.prepare(c, sim, map, cell);
     final fires = [
       for (final v in sim.events.values)
         if (valueNum(objectMap(v)['until']) > sim.now) objectMap(v),
@@ -147,7 +157,7 @@ class BomberBoardPainter extends CustomPainter {
         }
       }
     }
-    c.drawPicture(cache.floor!);
+    cache.floor(c, sim);
     _danger(c, cell);
     _coins(c, cell);
     _powers(c, cell, arena);
@@ -157,7 +167,7 @@ class BomberBoardPainter extends CustomPainter {
       ..sort((a, b) => a.value.dy.compareTo(b.value.dy));
     final bombs = sim.bombs.values.toList();
     for (var y = 0; y < sim.rows; y++) {
-      c.drawPicture(cache.rows[y]);
+      cache.row(c, y, sim.rows);
       for (final b in bombs) {
         if (_at(b).dy.toInt() == y) _bomb(c, cell, objectMap(b), arena);
       }
@@ -194,7 +204,7 @@ class BomberBoardPainter extends CustomPainter {
       if (sim.crates.contains(k)) continue;
       final near = 1 - (left / BomberConfig.fuse).clamp(0.0, 1.0),
           alpha = .16 + near * .34;
-      final xy = k.split('_').map(int.parse).toList(),
+      final xy = cellAt(k),
           r = Rect.fromLTWH(
             xy[0] * cell,
             xy[1] * cell,
@@ -230,7 +240,7 @@ class BomberBoardPainter extends CustomPainter {
 
   void _coins(Canvas c, double cell) {
     for (final k in sim.coinCells) {
-      final xy = k.split('_').map(int.parse).toList(),
+      final xy = cellAt(k),
           spin = reducedMotion
               ? 1.0
               : math.cos(sim.now / 420 + xy[0] + xy[1] * .7).abs() * .75 + .25;
@@ -296,7 +306,7 @@ class BomberBoardPainter extends CustomPainter {
     for (final MapEntry(key: k, value: at) in sim.brokenCrates.entries) {
       final t = (sim.now - at) / 520;
       if (t < 0 || t >= 1) continue;
-      final xy = k.split('_').map(int.parse).toList();
+      final xy = cellAt(k);
       _tile(c, xy[0], xy[1], cell, () {
         for (var i = 0; i < 8; i++) {
           final a = i * math.pi / 4 + xy[0], reach = 20 + t * 62;
@@ -362,7 +372,7 @@ class BomberBoardPainter extends CustomPainter {
     // Full width while it hurts; it only thins out in the last instants.
     final grow = reducedMotion ? 1.0 : math.min(1.0, t * 7),
         thick = grow * (t < .75 ? 1 : 1 - (t - .75) * 1.6),
-        origin = cells.first.split('_').map(int.parse).toList();
+        origin = cellAt(cells.first);
     for (final (width, color) in [
       (.92, flame),
       (.64, const Color(0xffffc93d)),
@@ -373,7 +383,7 @@ class BomberBoardPainter extends CustomPainter {
         ..strokeWidth = cell * width * thick
         ..strokeCap = StrokeCap.round;
       for (final k in cells) {
-        final xy = k.split('_').map(int.parse).toList(),
+        final xy = cellAt(k),
             at = Offset((xy[0] + .5) * cell, (xy[1] + .5) * cell),
             dx = (origin[0] - xy[0]).sign,
             dy = (origin[1] - xy[1]).sign;

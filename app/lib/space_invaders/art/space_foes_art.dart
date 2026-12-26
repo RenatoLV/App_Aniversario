@@ -1,14 +1,45 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../../sprite_cache.dart';
 import '../space_invaders_game.dart';
 import 'space_ink.dart';
 
 /// Everything a house cat distrusts, back for revenge from outer space.
 class SpaceFoesArt {
+  /// Everything in a formation repeats after this many seconds, so its frames
+  /// can be kept. Any speed below must be a multiple of [_turn].
+  static const _turn = 7 / 3, _loop = 2 * math.pi / _turn, _frames = 48;
+
+  /// Same as [enemy], copying the frames already drawn. A formation is about
+  /// six hundred strokes without it.
+  static void sprite(
+    Canvas canvas,
+    SpaceEnemy e,
+    double t,
+    SpriteCache sprites,
+  ) {
+    if (!e.isFormation || e.flash > 0) return enemy(canvas, e, t);
+    final phase = ((t + e.baseX / 7) / _loop * _frames).floor() % _frames;
+    sprites.paint(
+      canvas,
+      (e.kind, e.hp == e.maxHp ? 0 : e.hp, phase),
+      const Rect.fromLTRB(-23, -23, 23, 23),
+      (c) => _paint(SpaceInk(c), e, phase * _loop / _frames, t),
+      maxScale: 4,
+    );
+  }
+
   /// [t] is 0 with reduced motion, so nothing here moves by itself.
-  static void enemy(Canvas canvas, SpaceEnemy e, double t) {
-    final ink = SpaceInk(canvas, flash: e.flash > 0);
-    final beat = math.sin(t * 7 + e.baseX);
+  static void enemy(Canvas canvas, SpaceEnemy e, double t) => _paint(
+    SpaceInk(canvas, flash: e.flash > 0),
+    e,
+    // Neighbors do not move at the same time.
+    e.isFormation ? t + e.baseX / 7 : t,
+    t,
+  );
+
+  static void _paint(SpaceInk ink, SpaceEnemy e, double t, double real) {
+    final beat = math.sin(t * 7 + (e.isFormation ? 0 : e.baseX));
     final hurt = e.hp < e.maxHp;
     switch (e.kind) {
       case SpaceEnemyKind.yarn:
@@ -36,7 +67,7 @@ class SpaceFoesArt {
       case SpaceEnemyKind.bomber:
         _vacuum(ink, t, hurt);
       case SpaceEnemyKind.meteor:
-        _kibble(ink, e, t);
+        _kibble(ink, e, real);
       case SpaceEnemyKind.ufo:
         _dish(ink, t);
       default:
@@ -55,10 +86,10 @@ class SpaceFoesArt {
       Path()
         ..moveTo(r * .6, r * .7)
         ..quadraticBezierTo(
-          r * 1.5 + math.sin(t * 5) * 2,
+          r * 1.5 + math.sin(t * 2 * _turn) * 2,
           r * .9,
           r * 1.2,
-          r * 1.45 + math.cos(t * 5) * 2,
+          r * 1.45 + math.cos(t * 2 * _turn) * 2,
         ),
       thread,
       r * .16,
@@ -70,8 +101,8 @@ class SpaceFoesArt {
       ..clipPath(
         Path()..addOval(Rect.fromCircle(center: Offset.zero, radius: r)),
       )
-      ..rotate(t * .8);
-    for (final a in [0.0, 2.1, 4.2]) {
+      ..rotate(t * _turn / 3);
+    for (final a in const [0.0, math.pi * 2 / 3, math.pi * 4 / 3]) {
       ink.canvas
         ..save()
         ..rotate(a);
@@ -101,7 +132,7 @@ class SpaceFoesArt {
     ink.canvas
       ..save()
       ..translate(2, -10)
-      ..scale(math.cos(t * 6).abs() * .8 + .2, 1);
+      ..scale(math.cos(t * 7).abs() * .8 + .2, 1);
     ink
       ..dot(const Offset(-3.4, -2.5), 2.6, const Color(0xffffe28a))
       ..dot(const Offset(3.4, -2.5), 2.6, const Color(0xffffe28a));
@@ -164,7 +195,7 @@ class SpaceFoesArt {
       ink.dot(
         Offset(i * 9.0, 8.5),
         1.8,
-        math.sin(t * 8 + i * 2) > 0
+        math.sin(t * 7 + i * 2) > 0
             ? const Color(0xffffe28a)
             : const Color(0xff5a3f99),
         outline: false,
@@ -300,7 +331,7 @@ class SpaceFoesArt {
       ink.canvas
         ..save()
         ..translate(side * 13, 8)
-        ..rotate(t * 9 * side);
+        ..rotate(t * _turn * 23 / 6 * side);
       for (var i = 0; i < 3; i++) {
         ink.canvas.rotate(math.pi / 3);
         ink.line(
@@ -322,7 +353,7 @@ class SpaceFoesArt {
         SpaceInk.plum,
         outline: false,
       );
-    final scan = math.sin(t * 3) * 5;
+    final scan = math.sin(t * _turn) * 5;
     for (final side in [-1.0, 1.0]) {
       ink.dot(
         Offset(scan + side * 3, -2.5),
@@ -446,10 +477,23 @@ class SpaceFoesArt {
     if (charge > 0) {
       canvas.drawCircle(
         const Offset(0, 28),
-        5 + 9 * charge,
+        13 + 9 * charge,
         Paint()
-          ..color = const Color(0xffffe28a).withValues(alpha: .7 * charge)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+          // A gradient glows like a blur, without its extra pass.
+          ..shader =
+              RadialGradient(
+                colors: [
+                  const Color(0xffffe28a).withValues(alpha: .7 * charge),
+                  const Color(0xffffe28a).withValues(alpha: .5 * charge),
+                  const Color(0x00ffe28a),
+                ],
+                stops: const [0, .45, 1],
+              ).createShader(
+                Rect.fromCircle(
+                  center: const Offset(0, 28),
+                  radius: 13 + 9 * charge,
+                ),
+              ),
       );
     }
   }

@@ -19,7 +19,7 @@ class MzThreatFeedback {
   final arrivals = <MzThreatArrival>[];
   final dangerRows = List<bool>.filled(5, false);
   List<double> _waveTimes = const [];
-  double _previousTime = 0;
+  double _previousTime = 0, _previous = 0;
   double? waveStart, bossStart;
   int? bossId;
   double bossHp = 0, bossMaximum = 1, bossX = 0;
@@ -42,19 +42,21 @@ class MzThreatFeedback {
           sim.level.mode == MzMode.survival ||
               (!allWorlds && sim.level.id != 9 && sim.level.id != 49)
           ? <double>[]
-          : sim.schedule
-                .where((s) => s.kind == MzEnemy.flag)
-                .map((s) => s.time - waveLead)
-                .toSet()
-                .toList();
+          : [
+              for (var i = 0; i < sim.schedule.length; i++)
+                if (sim.level.hugeWave(sim.schedule[i].wave) &&
+                    (i == 0 ||
+                        sim.schedule[i - 1].wave != sim.schedule[i].wave))
+                  sim.schedule[i].time - waveLead,
+            ];
       times.sort();
       _waveTimes = times;
-      _seenWaves.addAll(_waveTimes.where((t) => t <= sim.time));
+      _seenWaves.addAll(_waveTimes.where((t) => t <= sim.clock));
     }
     final cues = <MzThreatKind>[];
-    if (!initial && !sim.paused && !sim.ended && sim.time > _previousTime) {
+    if (!initial && !sim.paused && !sim.ended && sim.time > _previous) {
       for (final at in _waveTimes) {
-        if (!_seenWaves.contains(at) && _previousTime < at && sim.time >= at) {
+        if (!_seenWaves.contains(at) && _previousTime < at && sim.clock >= at) {
           _seenWaves.add(at);
           waveStart = sim.time;
           cues.add(MzThreatKind.wave);
@@ -87,7 +89,8 @@ class MzThreatFeedback {
     _known
       ..clear()
       ..addAll(sim.invaders.map((e) => e.id));
-    _previousTime = sim.time;
+    _previousTime = sim.clock;
+    _previous = sim.time;
     return cues;
   }
 
@@ -100,6 +103,6 @@ class MzThreatFeedback {
     waveStart = bossStart = null;
     bossId = null;
     _waveTimes = const [];
-    _previousTime = 0;
+    _previousTime = _previous = 0;
   }
 }

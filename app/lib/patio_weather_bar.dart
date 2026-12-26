@@ -70,6 +70,7 @@ class PatioWeatherBar extends StatelessWidget {
             onPressed: () => showDialog<void>(
               context: context,
               builder: (context) => AlertDialog(
+                scrollable: true,
                 title: const Text('Clima del patio'),
                 content: Text(
                   'Datos meteorológicos: Open-Meteo (open-meteo.com).\n\n'

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import '../sprite_cache.dart';
 import 'mz_art_style.dart';
 import 'mz_world_art.dart';
 
@@ -144,56 +145,73 @@ class MzServiceAisle {
   }
 }
 
-/// Cached scenery avoids rebuilding static grass and props on every combat tick.
-/// Two pictures preserve the existing background/entity/foreground paint order.
+/// Scenery as pixels: replaying its hundreds of strokes on every combat tick
+/// cost more than the fight. Background and foreground keep their order.
 class MzSceneryCache {
-  /// Diagnostics only: two scene pictures at most, regardless of navigation.
-  int get pictureCount => (_back == null ? 0 : 1) + (_front == null ? 0 : 1);
-  ui.Picture? _back, _front;
-  Size? _size;
-  Rect? _board;
-  int? _world;
-  void _prepare(Size size, Rect board, int world) {
-    if (_size == size && _board == board && _world == world) return;
-    dispose();
-    _size = size;
-    _board = board;
-    _world = world;
-    final back = ui.PictureRecorder(), front = ui.PictureRecorder();
-    final bc = Canvas(back)..clipRect(Offset.zero & size);
-    mzPaintGarden(bc, size, board, world);
-    if (world == 0) {
-      mzPaintLawn(bc, board);
-    } else {
-      mzPaintWorldGround(bc, board, world);
-    }
-    mzPaintAmbientLight(bc, size, board, world);
-    _back = back.endRecording();
-    final fc = Canvas(front)..clipRect(Offset.zero & size);
-    if (world == 0) {
-      mzPaintHedges(fc, size, board);
-    }
-    _front = front.endRecording();
+  final _sprites = SpriteCache(maxBytes: 48 << 20);
+
+  /// The frames of cats and zombies of this garden.
+  final actors = SpriteCache(maxBytes: 64 << 20);
+
+  /// Diagnostics only: two images at most, regardless of navigation.
+  int get pictureCount => _sprites.length;
+  Object? _scene;
+
+  void _prepare(Canvas c, Size size, Rect board, int world) {
+    final scene = (size, board, world);
+    if (_scene != scene) _sprites.clear();
+    _scene = scene;
+    _sprites.begin(c);
   }
 
   void background(Canvas c, Size size, Rect board, int world) {
-    _prepare(size, board, world);
-    c.drawPicture(_back!);
+    _prepare(c, size, board, world);
+    _sprites.paint(c, 'back', Offset.zero & size, (bc) {
+      mzPaintGarden(bc, size, board, world);
+      if (world == 0) {
+        mzPaintLawn(bc, board);
+      } else {
+        mzPaintWorldGround(bc, board, world);
+      }
+      mzPaintTiles(bc, board, world);
+      mzPaintAmbientLight(bc, size, board, world);
+    }, maxScale: 3);
   }
 
   void foreground(Canvas c, Size size, Rect board, int world) {
-    _prepare(size, board, world);
-    c.drawPicture(_front!);
+    if (world != 0) return;
+    _prepare(c, size, board, world);
+    _sprites.paint(
+      c,
+      'front',
+      Offset.zero & size,
+      (fc) => mzPaintHedges(fc, size, board),
+      maxScale: 3,
+    );
   }
 
   void dispose() {
-    _back?.dispose();
-    _front?.dispose();
-    _back = null;
-    _front = null;
-    _size = null;
-    _board = null;
-    _world = null;
+    actors.clear();
+    _sprites.clear();
+    _scene = null;
+  }
+}
+
+/// Each tile stands out from its neighbors: planting should not need aim.
+void mzPaintTiles(Canvas c, Rect board, int world) {
+  final cw = board.width / 9, ch = board.height / 5;
+  final (light, dark) = world == 0
+      ? (const Color(0x2ccdf27a), const Color(0x160b4a1c))
+      : world >= 4
+      ? (const Color(0x18c9e8ff), const Color(0x1c050d1c))
+      : (const Color(0x22fff3cf), const Color(0x145a3410));
+  for (var row = 0; row < 5; row++) {
+    for (var col = 0; col < 9; col++) {
+      c.drawRect(
+        Rect.fromLTWH(board.left + col * cw, board.top + row * ch, cw, ch),
+        Paint()..color = (row + col).isOdd ? light : dark,
+      );
+    }
   }
 }
 

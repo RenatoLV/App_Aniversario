@@ -448,7 +448,7 @@ class SpaceControlsBar extends StatelessWidget {
     required this.autoFire,
     required this.onLeftChanged,
     required this.onRightChanged,
-    required this.onFireTap,
+    required this.onFireChanged,
     required this.onToggleAutoFire,
   });
 
@@ -458,52 +458,63 @@ class SpaceControlsBar extends StatelessWidget {
   final bool autoFire;
   final ValueChanged<bool> onLeftChanged;
   final ValueChanged<bool> onRightChanged;
-  final VoidCallback onFireTap;
+  final ValueChanged<bool> onFireChanged;
   final VoidCallback onToggleAutoFire;
 
   @override
   Widget build(BuildContext context) => Container(
     color: _panel,
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-    child: LayoutBuilder(
-      builder: (context, constraints) {
-        final size = (constraints.maxWidth / 6.2).clamp(50.0, 80.0);
-        return Row(
-          children: [
-            _HoldButton(
-              size: size,
-              label: 'Mover a la izquierda',
-              icon: Icons.chevron_left_rounded,
-              enabled: enabled,
-              onHoldChanged: onLeftChanged,
-            ),
-            const SizedBox(width: 6),
-            _HoldButton(
-              size: size,
-              label: 'Mover a la derecha',
-              icon: Icons.chevron_right_rounded,
-              enabled: enabled,
-              onHoldChanged: onRightChanged,
-            ),
-            const Spacer(),
-            _MiauButton(
-              size: size,
-              charge: miauCharge,
-              onPressed: enabled && miauCharge >= 1 ? onMiau : null,
-            ),
-            const SizedBox(width: 6),
-            _AutoButton(size: size, on: autoFire, onPressed: onToggleAutoFire),
-            const SizedBox(width: 6),
-            IconButton(
-              tooltip: 'Disparar',
-              style: _padStyle(size, _pink, _night),
-              iconSize: size * .56,
-              onPressed: enabled ? onFireTap : null,
-              icon: const Icon(Icons.keyboard_double_arrow_up_rounded),
-            ),
-          ],
-        );
-      },
+    alignment: Alignment.center,
+    // On a tablet both thumbs still reach every button.
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 640),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final size = (constraints.maxWidth / 6.2).clamp(50.0, 80.0);
+          return Row(
+            children: [
+              _HoldButton(
+                size: size,
+                label: 'Mover a la izquierda',
+                icon: Icons.chevron_left_rounded,
+                enabled: enabled,
+                onHoldChanged: onLeftChanged,
+              ),
+              const SizedBox(width: 6),
+              _HoldButton(
+                size: size,
+                label: 'Mover a la derecha',
+                icon: Icons.chevron_right_rounded,
+                enabled: enabled,
+                onHoldChanged: onRightChanged,
+              ),
+              const Spacer(),
+              _MiauButton(
+                size: size,
+                charge: miauCharge,
+                onPressed: enabled && miauCharge >= 1 ? onMiau : null,
+              ),
+              const SizedBox(width: 6),
+              _AutoButton(
+                size: size,
+                on: autoFire,
+                onPressed: onToggleAutoFire,
+              ),
+              const SizedBox(width: 6),
+              _HoldButton(
+                size: size,
+                label: 'Disparar',
+                icon: Icons.keyboard_double_arrow_up_rounded,
+                enabled: enabled,
+                color: _pink,
+                ink: _night,
+                onHoldChanged: onFireChanged,
+              ),
+            ],
+          );
+        },
+      ),
     ),
   );
 }
@@ -640,7 +651,10 @@ class _HoldButton extends StatelessWidget {
     required this.icon,
     required this.enabled,
     required this.onHoldChanged,
+    this.color = const Color(0xff33458f),
+    this.ink = Colors.white,
   });
+  final Color color, ink;
 
   final double size;
   final String label;
@@ -655,7 +669,7 @@ class _HoldButton extends StatelessWidget {
     onPointerCancel: (_) => onHoldChanged(false),
     child: IconButton(
       tooltip: label,
-      style: _padStyle(size, const Color(0xff33458f), Colors.white),
+      style: _padStyle(size, color, ink),
       iconSize: size * .66,
       onPressed: enabled ? () => onHoldChanged(false) : null,
       icon: Icon(icon),

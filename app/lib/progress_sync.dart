@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'backend.dart';
 import 'highscore_outbox.dart';
+import 'app_state.dart';
 import 'local_vault.dart';
 import 'trade_merge.dart';
 
@@ -236,7 +237,9 @@ class ProgressSync extends ChangeNotifier {
         notifyListeners();
       },
     );
-    _timer = Timer.periodic(const Duration(seconds: 8), (_) => _tick());
+    _timer = Timer.periodic(const Duration(seconds: 8), (_) {
+      if (appOnScreen) _tick();
+    });
     unawaited(sync());
   }
 

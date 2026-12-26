@@ -236,7 +236,10 @@ void main() {
       final gesture = await tester.startGesture(
         tester.getCenter(find.byKey(const ValueKey('mz-card-launcher'))),
       );
-      await gesture.moveTo(tester.getTopLeft(board) + geom.point(2, 2.5));
+      // The cat floats 40 above the finger, and lands where it is seen.
+      await gesture.moveTo(
+        tester.getTopLeft(board) + geom.point(2, 2.5) + const Offset(0, 40),
+      );
       await tester.pump(const Duration(milliseconds: 16));
       await gesture.up();
       await tester.pump();

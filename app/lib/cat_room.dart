@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'app_state.dart';
 import 'cat_character.dart';
 import 'christmas_decor.dart';
 import 'christmas_season.dart';
@@ -90,10 +91,14 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
   final Map<CatKind, Offset> _positions = {};
   Offset _dragStart = Offset.zero;
 
+  /// A game or another tab over the house stops its clock; so do its plans.
+  bool get _seen => appOnScreen && TickerMode.getNotifier(context).value;
+
   void _scheduleHop() {
     _hopTimer = Timer(Duration(seconds: 7 + _random.nextInt(12)), () {
       if (!mounted) return;
-      if (_dragging == null &&
+      if (_seen &&
+          _dragging == null &&
           _moment != _RoomMoment.litter &&
           _moment != _RoomMoment.food) {
         setState(() {
@@ -201,7 +206,7 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
     _scheduleHop();
     _schedule();
     _detailTimer = Timer.periodic(const Duration(seconds: 6), (_) {
-      if (!mounted) return;
+      if (!mounted || !_seen) return;
       setState(() {
         if (_dragging == null) _maruTurn = _random.nextBool();
         _thought = (_thought + 1 + _random.nextInt(11)) % 12;
@@ -213,7 +218,7 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
     _sceneTimer?.cancel();
     _sceneTimer = Timer(Duration(seconds: 13 + _random.nextInt(5)), () {
       if (!mounted) return;
-      if (_dragging != null) {
+      if (_dragging != null || !_seen) {
         _schedule();
         return;
       }
@@ -394,7 +399,8 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
           var maruTurn = hungry == null ? _maruTurn : hungry == CatKind.maru;
           // Whoever sleeps stays put: the other one takes the turn.
           final bothAsleep = CatKind.values.every(asleep);
-          if (bothAsleep || moment == _RoomMoment.yarn && asleep(CatKind.lady)) {
+          if (bothAsleep ||
+              moment == _RoomMoment.yarn && asleep(CatKind.lady)) {
             moment = _RoomMoment.cuddle;
           } else if (asleep(maruTurn ? CatKind.maru : CatKind.lady)) {
             maruTurn = !maruTurn;
@@ -546,10 +552,12 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                           child: ExcludeSemantics(
                             child: AnimatedBuilder(
                               animation: _life,
-                              builder: (context, _) => CustomPaint(
-                                painter: ChristmasGarlandPainter(
-                                  phase: _life.value,
-                                  swags: 4,
+                              builder: (context, _) => RepaintBoundary(
+                                child: CustomPaint(
+                                  painter: ChristmasGarlandPainter(
+                                    phase: _life.value,
+                                    swags: 4,
+                                  ),
                                 ),
                               ),
                             ),
@@ -607,17 +615,21 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                                           if (widget.weather != null)
                                             widget.weather!,
                                         ]),
-                                        builder: (context, _) => CustomPaint(
-                                          painter: _WindowLandscape(
-                                            _life.value,
-                                            _clouds.value,
-                                            light,
-                                            reduced: reduced,
-                                            scene: windowScene,
-                                            conditions:
-                                                widget.weather?.conditions,
-                                          ),
-                                        ),
+                                        builder: (context, _) =>
+                                            RepaintBoundary(
+                                              child: CustomPaint(
+                                                painter: _WindowLandscape(
+                                                  _life.value,
+                                                  _clouds.value,
+                                                  light,
+                                                  reduced: reduced,
+                                                  scene: windowScene,
+                                                  conditions: widget
+                                                      .weather
+                                                      ?.conditions,
+                                                ),
+                                              ),
+                                            ),
                                       ),
                                     ),
                                   ),
@@ -831,289 +843,297 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                                       _dragging != cat
                                   ? math.sin(_hop.value * math.pi) * _hopHeight
                                   : 0.0;
-                              return GestureDetector(
-                                onLongPressStart: (_) {
-                                  _dragStart = position;
-                                  setState(() => _dragging = cat);
-                                },
-                                onLongPressMoveUpdate: (details) => setState(
-                                  () {
-                                    _positions[cat] = Offset(
-                                      (_dragStart.dx +
-                                              details.offsetFromOrigin.dx)
-                                          .clamp(
-                                            -baseX,
-                                            width - catSize - baseX,
-                                          ),
-                                      (_dragStart.dy +
-                                              details.offsetFromOrigin.dy)
-                                          .clamp(-(height - catSize - 24), 0.0),
-                                    );
+                              // Moved together with its touch area, or a cat
+                              // could not be picked up where it was left.
+                              return Transform.translate(
+                                offset:
+                                    position +
+                                    Offset(
+                                      cuddle,
+                                      -jump - hop - (_dragging == cat ? 5 : 0),
+                                    ),
+                                child: GestureDetector(
+                                  onLongPressStart: (_) {
+                                    _dragStart = position;
+                                    setState(() => _dragging = cat);
                                   },
-                                ),
-                                onLongPressEnd: (_) =>
-                                    setState(() => _dragging = null),
-                                onLongPressCancel: () =>
-                                    setState(() => _dragging = null),
-                                child: Transform.translate(
-                                  offset:
-                                      position +
-                                      Offset(
-                                        cuddle,
-                                        -jump -
-                                            hop -
-                                            (_dragging == cat ? 5 : 0),
-                                      ),
-                                  child: Transform.rotate(
-                                    angle: eats
-                                        ? math.sin(t * math.pi * 8) * .025
-                                        : digs
-                                        ? math.sin(t * math.pi * 12) * .035
-                                        : 0,
-                                    child: Stack(
-                                      clipBehavior: Clip.none,
-                                      children: [
-                                        TickerMode(
-                                          enabled: !reduced,
-                                          child: _ownTaps(
-                                            CatActor(
-                                              respectRest: true,
-                                              tapLabel: cat == hungry
-                                                  ? 'Dar comida a $hungryName'
-                                                  : null,
-                                              cat: cat,
-                                              size: digs || munches
-                                                  ? catSize * .88
-                                                  : thoughts
-                                                  ? catSize * .82
-                                                  : catSize,
-                                              action: cards
-                                                  ? CatAction.collection
-                                                  : digs ||
-                                                        eats ||
-                                                        munches ||
-                                                        yarn
-                                                  ? CatAction.blocks
-                                                  : CatAction.idle,
-                                              active:
-                                                  cards ||
-                                                  digs ||
-                                                  eats ||
-                                                  munches ||
-                                                  yarn,
-                                              munching: munches,
-                                              feeding: eats,
-                                              digging: digs,
-                                              focus:
-                                                  moment == _RoomMoment.window
-                                                  ? -.6
-                                                  : side * .4,
-                                              movable: false,
-                                              showLabel: false,
-                                              showShadow: false,
-                                              onPet: cat == hungry
-                                                  ? () => widget.onFeedCat!(cat)
-                                                  : () => _pet(cat),
+                                  onLongPressMoveUpdate: (details) =>
+                                      setState(() {
+                                        _positions[cat] = Offset(
+                                          (_dragStart.dx +
+                                                  details.offsetFromOrigin.dx)
+                                              .clamp(
+                                                -baseX,
+                                                width - catSize - baseX,
+                                              ),
+                                          (_dragStart.dy +
+                                                  details.offsetFromOrigin.dy)
+                                              .clamp(
+                                                -(height - catSize - 24),
+                                                0.0,
+                                              ),
+                                        );
+                                      }),
+                                  onLongPressEnd: (_) =>
+                                      setState(() => _dragging = null),
+                                  onLongPressCancel: () =>
+                                      setState(() => _dragging = null),
+                                  child: SizedBox(
+                                    child: Transform.rotate(
+                                      angle: eats
+                                          ? math.sin(t * math.pi * 8) * .025
+                                          : digs
+                                          ? math.sin(t * math.pi * 12) * .035
+                                          : 0,
+                                      child: Stack(
+                                        clipBehavior: Clip.none,
+                                        children: [
+                                          TickerMode(
+                                            enabled: !reduced,
+                                            child: _ownTaps(
+                                              CatActor(
+                                                respectRest: true,
+                                                tapLabel: cat == hungry
+                                                    ? 'Dar comida a $hungryName'
+                                                    : null,
+                                                cat: cat,
+                                                size: digs || munches
+                                                    ? catSize * .88
+                                                    : thoughts
+                                                    ? catSize * .82
+                                                    : catSize,
+                                                action: cards
+                                                    ? CatAction.collection
+                                                    : digs ||
+                                                          eats ||
+                                                          munches ||
+                                                          yarn
+                                                    ? CatAction.blocks
+                                                    : CatAction.idle,
+                                                active:
+                                                    cards ||
+                                                    digs ||
+                                                    eats ||
+                                                    munches ||
+                                                    yarn,
+                                                munching: munches,
+                                                feeding: eats,
+                                                digging: digs,
+                                                focus:
+                                                    moment == _RoomMoment.window
+                                                    ? -.6
+                                                    : side * .4,
+                                                movable: false,
+                                                showLabel: false,
+                                                showShadow: false,
+                                                onPet: cat == hungry
+                                                    ? () =>
+                                                          widget.onFeedCat!(cat)
+                                                    : () => _pet(cat),
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                        if (cards &&
-                                            _heldCards.containsKey(cat))
-                                          Positioned(
-                                            left:
-                                                catSize *
-                                                (cat == CatKind.maru
-                                                    ? .54
-                                                    : .17),
-                                            top: catSize * .52,
-                                            child: IgnorePointer(
-                                              child: AnimatedBuilder(
-                                                animation: _drawCards,
-                                                builder: (context, child) {
-                                                  final progress = Curves
-                                                      .easeOutCubic
-                                                      .transform(
-                                                        ((_drawCards.value -
-                                                                    cat.index *
-                                                                        .2) /
-                                                                .8)
-                                                            .clamp(0.0, 1.0),
-                                                      );
-                                                  return Opacity(
-                                                    opacity: progress,
-                                                    child: Transform.translate(
-                                                      offset: Offset(
-                                                        side *
-                                                            (1 - progress) *
-                                                            25,
-                                                        (1 - progress) *
-                                                            catSize *
-                                                            .4,
-                                                      ),
-                                                      child: Transform.rotate(
-                                                        angle:
-                                                            side *
-                                                            (-.15 +
-                                                                (1 - progress) *
-                                                                    .65),
-                                                        child: child,
-                                                      ),
-                                                    ),
-                                                  );
-                                                },
-                                                child: Stack(
-                                                  children: [
-                                                    Container(
-                                                      width: catSize * .3,
-                                                      height: catSize * .4,
-                                                      padding:
-                                                          const EdgeInsets.all(
-                                                            3,
-                                                          ),
-                                                      decoration: BoxDecoration(
-                                                        gradient:
-                                                            const LinearGradient(
-                                                              colors: [
-                                                                Color(
-                                                                  0xffdca6ff,
-                                                                ),
-                                                                Color(
-                                                                  0xff6940a6,
-                                                                ),
-                                                              ],
-                                                            ),
-                                                        borderRadius:
-                                                            BorderRadius.circular(
-                                                              6,
-                                                            ),
-                                                        border: Border.all(
-                                                          color: Colors.white,
-                                                          width: 1.5,
+                                          if (cards &&
+                                              _heldCards.containsKey(cat))
+                                            Positioned(
+                                              left:
+                                                  catSize *
+                                                  (cat == CatKind.maru
+                                                      ? .54
+                                                      : .17),
+                                              top: catSize * .52,
+                                              child: IgnorePointer(
+                                                child: AnimatedBuilder(
+                                                  animation: _drawCards,
+                                                  builder: (context, child) {
+                                                    final progress = Curves
+                                                        .easeOutCubic
+                                                        .transform(
+                                                          ((_drawCards.value -
+                                                                      cat.index *
+                                                                          .2) /
+                                                                  .8)
+                                                              .clamp(0.0, 1.0),
+                                                        );
+                                                    return Opacity(
+                                                      opacity: progress,
+                                                      child: Transform.translate(
+                                                        offset: Offset(
+                                                          side *
+                                                              (1 - progress) *
+                                                              25,
+                                                          (1 - progress) *
+                                                              catSize *
+                                                              .4,
                                                         ),
-                                                        boxShadow: const [
-                                                          BoxShadow(
-                                                            color: Color(
-                                                              0x33000000,
-                                                            ),
-                                                            blurRadius: 5,
-                                                            offset: Offset(
-                                                              0,
+                                                        child: Transform.rotate(
+                                                          angle:
+                                                              side *
+                                                              (-.15 +
+                                                                  (1 - progress) *
+                                                                      .65),
+                                                          child: child,
+                                                        ),
+                                                      ),
+                                                    );
+                                                  },
+                                                  child: Stack(
+                                                    children: [
+                                                      Container(
+                                                        width: catSize * .3,
+                                                        height: catSize * .4,
+                                                        padding:
+                                                            const EdgeInsets.all(
                                                               3,
                                                             ),
-                                                          ),
-                                                        ],
-                                                      ),
-                                                      child: ClipRRect(
-                                                        borderRadius:
-                                                            BorderRadius.circular(
-                                                              3,
-                                                            ),
-                                                        child:
-                                                            widget.cardBuilder
-                                                                ?.call(
-                                                                  _heldCards[cat]!,
-                                                                ) ??
-                                                            const Icon(
-                                                              Icons.pets,
-                                                            ),
-                                                      ),
-                                                    ),
-                                                    Positioned(
-                                                      right: cat == CatKind.maru
-                                                          ? null
-                                                          : 0,
-                                                      left: cat == CatKind.maru
-                                                          ? 0
-                                                          : null,
-                                                      bottom: 8,
-                                                      child: Container(
-                                                        width: catSize * .1,
-                                                        height: catSize * .08,
                                                         decoration: BoxDecoration(
-                                                          color:
-                                                              cat ==
-                                                                  CatKind.maru
-                                                              ? const Color(
-                                                                  0xff777269,
-                                                                )
-                                                              : const Color(
-                                                                  0xfffff9ef,
-                                                                ),
+                                                          gradient:
+                                                              const LinearGradient(
+                                                                colors: [
+                                                                  Color(
+                                                                    0xffdca6ff,
+                                                                  ),
+                                                                  Color(
+                                                                    0xff6940a6,
+                                                                  ),
+                                                                ],
+                                                              ),
                                                           borderRadius:
                                                               BorderRadius.circular(
-                                                                10,
+                                                                6,
                                                               ),
                                                           border: Border.all(
-                                                            color: const Color(
-                                                              0xff887d73,
+                                                            color: Colors.white,
+                                                            width: 1.5,
+                                                          ),
+                                                          boxShadow: const [
+                                                            BoxShadow(
+                                                              color: Color(
+                                                                0x33000000,
+                                                              ),
+                                                              blurRadius: 5,
+                                                              offset: Offset(
+                                                                0,
+                                                                3,
+                                                              ),
                                                             ),
-                                                            width: .8,
+                                                          ],
+                                                        ),
+                                                        child: ClipRRect(
+                                                          borderRadius:
+                                                              BorderRadius.circular(
+                                                                3,
+                                                              ),
+                                                          child:
+                                                              widget.cardBuilder
+                                                                  ?.call(
+                                                                    _heldCards[cat]!,
+                                                                  ) ??
+                                                              const Icon(
+                                                                Icons.pets,
+                                                              ),
+                                                        ),
+                                                      ),
+                                                      Positioned(
+                                                        right:
+                                                            cat == CatKind.maru
+                                                            ? null
+                                                            : 0,
+                                                        left:
+                                                            cat == CatKind.maru
+                                                            ? 0
+                                                            : null,
+                                                        bottom: 8,
+                                                        child: Container(
+                                                          width: catSize * .1,
+                                                          height: catSize * .08,
+                                                          decoration: BoxDecoration(
+                                                            color:
+                                                                cat ==
+                                                                    CatKind.maru
+                                                                ? const Color(
+                                                                    0xff777269,
+                                                                  )
+                                                                : const Color(
+                                                                    0xfffff9ef,
+                                                                  ),
+                                                            borderRadius:
+                                                                BorderRadius.circular(
+                                                                  10,
+                                                                ),
+                                                            border: Border.all(
+                                                              color:
+                                                                  const Color(
+                                                                    0xff887d73,
+                                                                  ),
+                                                              width: .8,
+                                                            ),
                                                           ),
                                                         ),
                                                       ),
-                                                    ),
-                                                  ],
+                                                    ],
+                                                  ),
                                                 ),
                                               ),
                                             ),
-                                          ),
-                                        if (_purring == cat && !reduced)
-                                          Positioned.fill(
-                                            child: AnimatedBuilder(
-                                              animation: _purr,
-                                              builder: (context, _) =>
-                                                  MotionAccent(
-                                                    progress: _purr.value,
-                                                    motif: cat == CatKind.maru
-                                                        ? MotionMotif.paw
-                                                        : MotionMotif.glint,
-                                                    color: const Color(
-                                                      0xffc97596,
-                                                    ),
-                                                    origin: const Alignment(
-                                                      .54,
-                                                      -.36,
-                                                    ),
-                                                    variant: cat.index,
-                                                  ),
-                                            ),
-                                          ),
-                                        if (_purring == cat)
-                                          Positioned(
-                                            top: -6,
-                                            right: 5,
-                                            child: IgnorePointer(
+                                          if (_purring == cat && !reduced)
+                                            Positioned.fill(
                                               child: AnimatedBuilder(
                                                 animation: _purr,
-                                                builder: (context, _) => Opacity(
-                                                  opacity: (1 - _purr.value)
-                                                      .clamp(0.0, 1.0),
-                                                  child: Transform.translate(
-                                                    offset: Offset(
-                                                      0,
-                                                      -_purr.value * 30,
+                                                builder: (context, _) =>
+                                                    MotionAccent(
+                                                      progress: _purr.value,
+                                                      motif: cat == CatKind.maru
+                                                          ? MotionMotif.paw
+                                                          : MotionMotif.glint,
+                                                      color: const Color(
+                                                        0xffc97596,
+                                                      ),
+                                                      origin: const Alignment(
+                                                        .54,
+                                                        -.36,
+                                                      ),
+                                                      variant: cat.index,
                                                     ),
-                                                    child: Transform.scale(
-                                                      scale:
-                                                          1 +
-                                                          math.sin(
-                                                                _purr.value *
-                                                                    math.pi *
-                                                                    4,
-                                                              ) *
-                                                              .12,
-                                                      child: const Text(
-                                                        '♥\nprrr…',
-                                                        textAlign:
-                                                            TextAlign.center,
-                                                        style: TextStyle(
-                                                          fontSize: 22,
-                                                          height: 1.1,
-                                                          color: Color(
-                                                            0xffdb759b,
+                                              ),
+                                            ),
+                                          if (_purring == cat)
+                                            Positioned(
+                                              top: -6,
+                                              right: 5,
+                                              child: IgnorePointer(
+                                                child: AnimatedBuilder(
+                                                  animation: _purr,
+                                                  builder: (context, _) => Opacity(
+                                                    opacity: (1 - _purr.value)
+                                                        .clamp(0.0, 1.0),
+                                                    child: Transform.translate(
+                                                      offset: Offset(
+                                                        0,
+                                                        -_purr.value * 30,
+                                                      ),
+                                                      child: Transform.scale(
+                                                        scale:
+                                                            1 +
+                                                            math.sin(
+                                                                  _purr.value *
+                                                                      math.pi *
+                                                                      4,
+                                                                ) *
+                                                                .12,
+                                                        child: const Text(
+                                                          '♥\nprrr…',
+                                                          textAlign:
+                                                              TextAlign.center,
+                                                          style: TextStyle(
+                                                            fontSize: 22,
+                                                            height: 1.1,
+                                                            color: Color(
+                                                              0xffdb759b,
+                                                            ),
+                                                            fontWeight:
+                                                                FontWeight.w800,
                                                           ),
-                                                          fontWeight:
-                                                              FontWeight.w800,
                                                         ),
                                                       ),
                                                     ),
@@ -1121,8 +1141,8 @@ class _CatRoomState extends State<CatRoom> with TickerProviderStateMixin {
                                                 ),
                                               ),
                                             ),
-                                          ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -1647,10 +1667,9 @@ class _WindowLandscape extends CustomPainter {
         final radius = (n.isEven ? 1.1 : .7) * (.85 + brightness * .3);
         c.drawCircle(
           star,
-          radius * 2.4,
+          radius * 2.8,
           Paint()
-            ..color = const Color(0xffc7dcff).withValues(alpha: alpha * .16)
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.2),
+            ..color = const Color(0xffc7dcff).withValues(alpha: alpha * .1),
         );
         c.drawCircle(
           star,

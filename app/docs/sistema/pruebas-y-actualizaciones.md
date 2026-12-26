@@ -17,6 +17,20 @@ Compila el código actual (cerca de 1 minuto) y abre `http://127.0.0.1:7361/tele
 
 ## Pantallas y rendimiento
 
+Reglas para que una pantalla vaya fluida a 120 Hz (8,3 ms por cuadro) y no gaste batería:
+
+- Un dibujo que se repite entre cuadros va en `SpriteCache` (`lib/sprite_cache.dart`): se pinta una vez a la resolución real y luego se copia. Llama a `begin` por cuadro y a `clear` al cerrar.
+- Un texto dentro de un `CustomPainter` va en `textCache` (`lib/text_cache.dart`), nunca en un `TextPainter` nuevo.
+- Nada de `MaskFilter.blur` ni `saveLayer` en cada cuadro: dos formas translúcidas se ven igual.
+- El tiempo se acumula en `double`. Redondear cada cuadro atrasaba Bomber un 4 % a 120 Hz.
+- Si el juego avanza a pasos de 1/60 s, no proceses ni pintes los cuadros donde no avanzó.
+- Las monedas de una partida se abonan juntas (cada 5 s, al pausar y al salir): cada abono escribe la partida guardada completa. Al salir se abonan con `scheduleMicrotask`, porque Inicio no puede reconstruirse mientras se cierra la pantalla.
+- Un `Ticker` o sensor sin nada que mover se apaga. Un `Timer` periódico pregunta antes por `appOnScreen` (`lib/app_state.dart`).
+- Al abrir la app solo se lee lo que Inicio muestra. El saldo del casino y la ruleta salen de `LuckyMirror`, una copia en las preferencias; la base del casino se abre al entrar.
+
+`test/wave_six_test.dart` comprueba estas reglas. Los cuadros por segundo reales se miden en el teléfono con `flutter run --profile`.
+
+
 - `test/large_text_test.dart` y `test/ui_wave_one_test.dart` revisan 320 × 640 con texto al 200 % y 390 × 844 normal. Agrega ahí cada pantalla nueva.
 - Las fuentes `Fredoka` y `Nunito` se empaquetan como pesos estáticos en `assets/fonts/` (los originales variables quedan en `tool/fonts/` y se regeneran con `tool/instance_fonts.py`; en pruebas se cargan vía `test/app_fonts.dart`).
 - Un juego en pausa debe silenciar su reloj (`ticker.muted`) y olvidar el último instante: el reloj sigue contando y al volver daría un salto.

@@ -11,6 +11,7 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import io.flutter.plugin.common.EventChannel
+import android.os.Build
 import android.view.Surface
 
 class MainActivity : FlutterActivity() {
@@ -19,8 +20,12 @@ class MainActivity : FlutterActivity() {
     private val tiltListener = object : SensorEventListener {
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
         override fun onSensorChanged(event: SensorEvent) {
-            @Suppress("DEPRECATION")
-            val rotation = windowManager.defaultDisplay.rotation
+            val rotation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display?.rotation ?: Surface.ROTATION_0
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay.rotation
+            }
             val x = when (rotation) {
                 Surface.ROTATION_90 -> -event.values[1]
                 Surface.ROTATION_180 -> -event.values[0]

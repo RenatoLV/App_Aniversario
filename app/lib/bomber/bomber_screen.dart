@@ -162,7 +162,9 @@ class _BomberScreenState extends State<BomberScreen> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 560),
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+            padding:
+                MediaQuery.paddingOf(context).copyWith(top: 0) +
+                const EdgeInsets.fromLTRB(16, 4, 16, 24),
             children: [
               if (_invites != null) _inviteList(),
               _Preview(
@@ -218,21 +220,24 @@ class _BomberScreenState extends State<BomberScreen> {
     label: label,
     excludeSemantics: true,
     onTap: busy ? null : onTap,
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: busy ? null : onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.all(6),
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: selected ? .2 : .06),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: selected ? arena.accent : Colors.white24,
-            width: selected ? 3 : 1,
+    child: MouseRegion(
+      cursor: busy ? MouseCursor.defer : SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: busy ? null : onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: selected ? .2 : .06),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: selected ? arena.accent : Colors.white24,
+              width: selected ? 3 : 1,
+            ),
           ),
+          child: child,
         ),
-        child: child,
       ),
     ),
   );
@@ -596,7 +601,9 @@ class _PreviewState extends State<_Preview>
   late BomberSimulation _sim = _create(1);
   late final Ticker _ticker = createTicker(_tick);
   Duration _last = Duration.zero;
-  int _time = 2200, _round = 1, _endedAt = 0;
+  double _clock = 2200;
+  int get _time => _clock.floor();
+  int _round = 1, _endedAt = 0;
 
   BomberSimulation _create(int round) {
     final seed = widget.mapId * 31 + widget.cat.index * 7 + round;
@@ -627,16 +634,19 @@ class _PreviewState extends State<_Preview>
   }
 
   void _tick(Duration elapsed) {
-    final dt = ((elapsed - _last).inMicroseconds / 1000000).clamp(0.0, .05);
+    final passed = (elapsed - _last).inMicroseconds / 1000000;
+    // A sample does not need two cats thinking 120 times a second.
+    if (passed < 1 / 70 && passed >= 0) return;
+    final dt = passed.clamp(0.0, .05);
     _last = elapsed;
-    _time += (dt * 1000).round();
+    _clock += dt * 1000;
     _sim.tick(dt, _time);
     if (!_sim.finished) {
       _endedAt = _time;
     } else if (_time - _endedAt > 2200) {
       final old = _sim;
       setState(() {
-        _time = 2200;
+        _clock = 2200;
         _sim = _create(++_round);
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {

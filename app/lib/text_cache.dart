@@ -10,7 +10,12 @@ class TextCache {
 
   int get length => _entries.length;
 
-  TextPainter get(Object key, TextSpan Function() build) {
+  TextPainter get(
+    Object key,
+    TextSpan Function() build, {
+    double maxWidth = double.infinity,
+    int? maxLines,
+  }) {
     if (!_listening) {
       _listening = true;
       // A font that arrives late would leave the fallback letters forever.
@@ -25,7 +30,9 @@ class TextCache {
       text: build(),
       textDirection: TextDirection.ltr,
       textAlign: TextAlign.center,
-    )..layout();
+      maxLines: maxLines,
+      ellipsis: maxLines == null ? null : '…',
+    )..layout(maxWidth: maxWidth);
   }
 
   void clear() {

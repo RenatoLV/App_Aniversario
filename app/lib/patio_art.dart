@@ -375,7 +375,13 @@ class PatioBackdrop extends CustomPainter {
   @override
   void paint(Canvas c, Size size) {
     c.save();
-    c.scale(size.width / 400, size.height / 580);
+    // One scale for both axes, or a wide screen would flatten sun and houses.
+    // Too wide: centered and cut at the bottom edges of the sky and garden.
+    final scale = math.max(size.width / 400, size.height / 580);
+    c
+      ..clipRect(Offset.zero & size)
+      ..translate((size.width - 400 * scale) / 2, (size.height - 580 * scale) / 2)
+      ..scale(scale);
     final sky = conditions?.sky ?? PatioSky.clear;
     final wet = sky == PatioSky.rain || sky == PatioSky.storm;
     final storm = sky == PatioSky.storm;

@@ -18,7 +18,10 @@ SpaceInvadersGame gameOf(WidgetTester tester) => tester
 
 Future<GameStore> startRun(WidgetTester tester) async {
   final store = await prepareMenu(tester, const Size(390, 844), 1);
-  addTearDown(store.dispose);
+  addTearDown(() async {
+    await tester.pumpWidget(const SizedBox());
+    store.dispose();
+  });
   await tester.pumpWidget(MaterialApp(home: SpaceInvadersScreen(store: store)));
   await tester.pump();
   await tester.ensureVisible(find.text('¡Despegar!'));
@@ -46,10 +49,18 @@ void main() {
         ..add(SpaceCoinDrop(x: game.playerX, y: SpaceInvadersGame.playerY));
       await tester.pump(const Duration(milliseconds: 20));
       await tester.pump(const Duration(milliseconds: 20));
-      expect(store.coins, before + i * 5);
+      expect(find.text('${i * 5}'), findsWidgets);
     }
+    // They reach the wallet together, here because the run stops.
+    expect(store.coins, lessThan(before + 100));
+    await tester.tap(find.byTooltip('Pausar'));
+    await tester.pump();
+    expect(store.coins, before + 100);
     await store.save(mural: false);
-    expect(jsonDecode(store.prefs.getString('rincon.v1')!)['coins'], before + 100);
+    expect(
+      jsonDecode(store.prefs.getString('rincon.v1')!)['coins'],
+      before + 100,
+    );
     expect(savedRewards(store).where((id) => id.startsWith('space:')), isEmpty);
     await tester.pumpWidget(const SizedBox());
   });
@@ -58,6 +69,7 @@ void main() {
     final store = await startRun(tester);
     gameOf(tester).score = 777;
     await tester.pumpWidget(const SizedBox());
+    await tester.pump();
     expect(store.prefs.getInt('space.best'), 777);
   });
 
@@ -112,26 +124,29 @@ void main() {
     expect(store.saveError, isNull);
   });
 
-  test('Record, levels and pilot are backed up and isolated by account', () async {
-    SharedPreferences.setMockInitialValues({
-      'firebase.owner': 'alice',
-      'space.best': 4200,
-      'space.unlocked': 4,
-      'space.cat': 'lady',
-    });
-    final prefs = await SharedPreferences.getInstance();
-    final sync = ProgressSync(prefs, () {});
-    addTearDown(sync.dispose);
-    expect(jsonDecode(sync.snapshot()), {
-      'space.best': 4200,
-      'space.unlocked': 4,
-      'space.cat': 'lady',
-    });
-    await sync.prepareLocalAccount('bob');
-    expect(prefs.getInt('space.best'), isNull);
-    await sync.prepareLocalAccount('alice');
-    expect(prefs.getInt('space.best'), 4200);
-    expect(prefs.getInt('space.unlocked'), 4);
-    expect(prefs.getString('space.cat'), 'lady');
-  });
+  test(
+    'Record, levels and pilot are backed up and isolated by account',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'firebase.owner': 'alice',
+        'space.best': 4200,
+        'space.unlocked': 4,
+        'space.cat': 'lady',
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final sync = ProgressSync(prefs, () {});
+      addTearDown(sync.dispose);
+      expect(jsonDecode(sync.snapshot()), {
+        'space.best': 4200,
+        'space.unlocked': 4,
+        'space.cat': 'lady',
+      });
+      await sync.prepareLocalAccount('bob');
+      expect(prefs.getInt('space.best'), isNull);
+      await sync.prepareLocalAccount('alice');
+      expect(prefs.getInt('space.best'), 4200);
+      expect(prefs.getInt('space.unlocked'), 4);
+      expect(prefs.getString('space.cat'), 'lady');
+    },
+  );
 }

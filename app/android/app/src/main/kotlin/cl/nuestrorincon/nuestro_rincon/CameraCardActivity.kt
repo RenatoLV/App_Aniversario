@@ -281,6 +281,8 @@ class CameraCardActivity : Activity(), TextureView.SurfaceTextureListener {
         var zoom = 1f
         var moveMode = false
         var autoSpin = true
+            set(value) { field = value; lastTime = SystemClock.uptimeMillis(); invalidate() }
+        private val density = resources.displayMetrics.density
         private var turn = 0f
         private var tilt = -5f
         private var offsetX = 0f
@@ -294,9 +296,9 @@ class CameraCardActivity : Activity(), TextureView.SurfaceTextureListener {
         private val perspective = android.graphics.Camera()
         private val transform = Matrix()
         private val pinch = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            override fun onScale(d: ScaleGestureDetector): Boolean { zoom = (zoom * d.scaleFactor).coerceIn(.25f, 3f); return true }
+            override fun onScale(d: ScaleGestureDetector): Boolean { zoom = (zoom * d.scaleFactor).coerceIn(.25f, 3f); invalidate(); return true }
         })
-        fun reset() { zoom = 1f; turn = 0f; tilt = -5f; offsetX = 0f; offsetY = 0f }
+        fun reset() { zoom = 1f; turn = 0f; tilt = -5f; offsetX = 0f; offsetY = 0f; invalidate() }
         fun pauseAnimation() { artwork?.stop() }
         fun resumeAnimation() { artwork?.start(); invalidate() }
         override fun onAttachedToWindow() { super.onAttachedToWindow(); resumeAnimation() }
@@ -339,18 +341,23 @@ class CameraCardActivity : Activity(), TextureView.SurfaceTextureListener {
                 canvas.drawLine(x-r, y, x+r, y, paint); canvas.drawLine(x, y-r, x, y+r, paint)
             }
             canvas.restore(); canvas.restore(); paint.alpha = 255
-            postInvalidateOnAnimation()
+            // A card at rest keeps the last picture; the camera behind has its own view.
+            if (autoSpin || interacting) postInvalidateOnAnimation()
         }
         override fun onTouchEvent(event: MotionEvent): Boolean {
             pinch.onTouchEvent(event)
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { interacting = true; lastX = event.x; lastY = event.y }
+                MotionEvent.ACTION_DOWN -> { interacting = true; lastX = event.x; lastY = event.y; invalidate() }
                 MotionEvent.ACTION_MOVE -> {
                     if (event.pointerCount == 1 && !pinch.isInProgress) {
                         if (moveMode) {
                             offsetX = (offsetX + event.x - lastX).coerceIn(-width * .4f, width * .4f)
                             offsetY = (offsetY + event.y - lastY).coerceIn(-height * .3f, height * .3f)
-                        } else { turn += (event.x - lastX) * .6f; tilt = (tilt - (event.y - lastY) * .25f).coerceIn(-35f, 35f) }
+                        } else {
+                            // By finger distance, not by pixels: the same on every screen.
+                            turn += (event.x - lastX) / density * 1.5f
+                            tilt = (tilt - (event.y - lastY) / density * .6f).coerceIn(-35f, 35f)
+                        }
                     }
                     lastX = event.x; lastY = event.y
                 }

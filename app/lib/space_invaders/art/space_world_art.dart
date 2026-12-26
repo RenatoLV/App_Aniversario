@@ -1,6 +1,6 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import '../../sprite_cache.dart';
 import '../space_invaders_game.dart';
 import 'space_ink.dart';
 
@@ -8,9 +8,14 @@ import 'space_ink.dart';
 /// horizon, and small floating things. Everything big stays above the
 /// formation or under the ship, so the fight always has a clean backdrop.
 class SpaceWorldArt {
-  static final _far = <int, ui.Picture>{};
-  static final _mid = <int, ui.Picture>{};
-  static Rect? _area;
+  /// Only the place on screen: each one is several megabytes of pixels.
+  static final _cache = SpriteCache(maxBytes: 48 << 20);
+  static (int, Rect)? _shown;
+
+  static void forget() {
+    _cache.clear();
+    _shown = null;
+  }
 
   /// [view] is the visible part of the arena; [drift], from -1 to 1, is where
   /// the player is and moves the layers at different speeds.
@@ -23,20 +28,19 @@ class SpaceWorldArt {
   ) {
     final world = (level - 1) % spaceLevels.length;
     final area = view.inflate(24);
-    if (_area != area) {
-      _area = area;
-      for (final picture in [..._far.values, ..._mid.values]) {
-        picture.dispose();
-      }
-      _far.clear();
-      _mid.clear();
+    if (_shown != (world, area)) {
+      forget();
+      _shown = (world, area);
     }
-    canvas.drawPicture(_far[world] ??= _record((c) => _sky(c, world, area)));
+    _cache
+      ..begin(canvas)
+      ..paint(canvas, 'sky', area, (c) => _sky(c, world, area), maxScale: 2);
     _stars(canvas, t, area, drift);
     canvas
       ..save()
-      ..translate(-drift * 5, math.sin(t * .25) * 2)
-      ..drawPicture(_mid[world] ??= _record((c) => _place(c, world, area)))
+      ..translate(-drift * 5, math.sin(t * .25) * 2);
+    _cache.paint(canvas, 'place', area, (c) => _place(c, world, area));
+    canvas
       ..restore()
       ..save()
       ..translate(-drift * 12, 0);
@@ -53,12 +57,6 @@ class SpaceWorldArt {
         _embers(canvas, t);
     }
     canvas.restore();
-  }
-
-  static ui.Picture _record(void Function(Canvas) draw) {
-    final recorder = ui.PictureRecorder();
-    draw(Canvas(recorder));
-    return recorder.endRecording();
   }
 
   static void _cloud(Canvas canvas, Offset at, double r, Color color) =>

@@ -19,8 +19,7 @@ const mzPalette = MzArt.accents;
 
 /// Tactile target is at least 48 logical pixels across; closest pickup wins.
 MzPickup? mzPickupAt(MzSimulation sim, Size size, Offset pointer) {
-  final g = MzBoardGeometry(size),
-      radius = math.max(24, size.width * .785 / 9 * .25);
+  final g = MzBoardGeometry(size), radius = math.max(24, g.cw * .25);
   MzPickup? nearest;
   var distance = double.infinity;
   for (final p in sim.pickups.reversed) {
@@ -35,13 +34,23 @@ MzPickup? mzPickupAt(MzSimulation sim, Size size, Offset pointer) {
 }
 
 class MzBoardGeometry {
-  MzBoardGeometry(Size size)
-    : board = Rect.fromLTWH(
-        size.width * .145,
-        size.height * .16,
-        size.width * .785,
-        size.height * .74,
-      );
+  MzBoardGeometry(Size size) : board = _place(size);
+
+  /// Upright there is less house and the tiles stay close to square: stretched
+  /// ones left tiny cats in the middle of a lot of grass.
+  static Rect _place(Size size) {
+    final tall = size.height > size.width;
+    final width = size.width * (tall ? .865 : .83),
+        room = size.height * .775,
+        height = math.min(room, width / 9 * 5 * 1.7);
+    return Rect.fromLTWH(
+      size.width * (tall ? .115 : .125),
+      size.height * .145 + (room - height) * .5,
+      width,
+      height,
+    );
+  }
+
   final Rect board;
   double get cw => board.width / 9;
   double get ch => board.height / 5;
@@ -149,9 +158,7 @@ void mzDrawCat(
   double prepare = 0,
   double performance = 0,
   double power = 0,
-  bool specialStyle = true,
-  bool finalDefenders = true,
-  bool refinedBoss = true,
+  double wear = 0,
   bool walking = true,
 }) => mzPaintCharacter(
   canvas,
@@ -167,9 +174,7 @@ void mzDrawCat(
   prepare: prepare,
   performance: performance,
   power: power,
-  specialStyle: specialStyle,
-  finalDefenders: finalDefenders,
-  refinedBoss: refinedBoss,
+  wear: wear,
   walking: walking,
 );
 
@@ -252,12 +257,23 @@ class MzBoardPainter extends CustomPainter {
           ];
         };
   @override
-  bool shouldRebuildSemantics(MzBoardPainter oldDelegate) => true;
+  bool shouldRebuildSemantics(MzBoardPainter oldDelegate) {
+    // What is announced: warnings and the health of the boss.
+    final said = threats == null
+        ? null
+        : (threats!.announcement(sim.time), threats!.bossHp.ceil(), sim.ended);
+    if (said == _said[sim]) return false;
+    _said[sim] = said;
+    return true;
+  }
+
+  static final _said = Expando<Object>();
   @override
   void paint(Canvas c, Size size) {
     c.save();
     c.clipRect(Offset.zero & size);
     final g = MzBoardGeometry(size), b = g.board;
+    scenery?.actors.begin(c);
     if (scenery != null) {
       scenery!.background(c, size, b, sim.level.world.index);
     } else {
@@ -267,6 +283,7 @@ class MzBoardPainter extends CustomPainter {
       } else {
         mzPaintWorldGround(c, b, sim.level.world.index);
       }
+      mzPaintTiles(c, b, sim.level.world.index);
       mzPaintAmbientLight(c, size, b, sim.level.world.index);
     }
     // Hedges frame the garden behind incoming units, including the large boss.
@@ -335,7 +352,7 @@ class MzBoardPainter extends CustomPainter {
             );
           }
           if (sim.carts.contains(r * 9 + col)) {
-            mzBox(c, rect.deflate(g.cw * .12), const Color(0xffa99a82), 5);
+            _mineCart(c, rect);
           }
         }
         final node = sim.node(r, col);
@@ -373,7 +390,12 @@ class MzBoardPainter extends CustomPainter {
           }
         }
         if (sim.tombs.containsKey(r * 9 + col)) {
-          final stone = rect.deflate(g.cw * .16);
+          final side = math.min(g.cw, g.ch) * .84;
+          final stone = Rect.fromCenter(
+            center: rect.center,
+            width: side,
+            height: side,
+          );
           mzPaintTomb(c, stone);
         }
       }
@@ -496,20 +518,19 @@ class MzBoardPainter extends CustomPainter {
             protected: d.armor > 0,
           );
         }
-        mzDrawCat(
+        _actor(
           c,
           pos,
-          math.min(g.cw * .97, g.ch * 1.65),
+          _size(g),
           cat: d.kind,
           phase: reducedMotion ? 0 : phase + d.id * .31,
           attack: reducedMotion ? 0 : visuals?.attack(d.id, sim.time) ?? 0,
           hurt: reducedMotion ? 0 : visuals?.hurt(d.id, sim.time) ?? 0,
           prepare: reducedMotion ? 0 : visuals?.prepare(d, sim) ?? 0,
           power: reducedMotion ? 0 : energy,
-          specialStyle: secondStagePowers,
-          finalDefenders: finalDefenderPowers,
           armor: d.armor > 0,
           armed: d.armed,
+          wear: d.kind == MzCat.barrier ? 1 - d.hp / mzCats[d.kind]!.hp : 0,
         );
         if (d.hp < mzCats[d.kind]!.hp || d.armor > 0) {
           _health(
@@ -524,13 +545,12 @@ class MzBoardPainter extends CustomPainter {
         final e = entity.$4!;
         final pos = g.point(e.row, e.x);
         if (e.kind == MzEnemy.boss) {
-          mzDrawCat(
+          _actor(
             c,
             pos,
-            g.cw * 1.55,
+            _size(g, MzEnemy.boss),
             enemy: MzEnemy.boss,
             phase: reducedMotion ? 0 : phase,
-            refinedBoss: refinedBoss,
             performance: reducedMotion
                 ? 0
                 : visuals?.performance(e.id, sim.time) ?? 0,
@@ -544,10 +564,10 @@ class MzBoardPainter extends CustomPainter {
             false,
           );
         } else {
-          mzDrawCat(
+          _actor(
             c,
             pos,
-            math.min(g.cw * .94, g.ch * 1.6),
+            _size(g, e.kind),
             enemy: e.kind,
             performance: reducedMotion || e.frozenUntil > sim.time
                 ? 0
@@ -555,27 +575,47 @@ class MzBoardPainter extends CustomPainter {
             phase: reducedMotion || e.frozenUntil > sim.time
                 ? 0
                 : phase + e.id * .31,
-            attack: reducedMotion ? 0 : visuals?.attack(e.id, sim.time) ?? 0,
+            attack: reducedMotion
+                ? 0
+                : e.kind == MzEnemy.giant
+                ? _club(e)
+                : visuals?.attack(e.id, sim.time) ?? 0,
             hurt: reducedMotion ? 0 : visuals?.hurt(e.id, sim.time) ?? 0,
+            armed: !e.thrown,
             walking:
                 e.frozenUntil <= sim.time && (visuals?.walking(e.id) ?? true),
             armor: e.armor > 0,
           );
+          if (e.kind == MzEnemy.giant && e.hp < e.kind.health) {
+            _health(
+              c,
+              pos.translate(0, -_size(g, e.kind) * .82),
+              g.cw * .9,
+              e.hp / e.kind.health,
+              false,
+            );
+          }
         }
         if (e.shiny) {
+          final glow = pos.translate(g.cw * .3, -_size(g, e.kind) * .62);
           c.drawCircle(
-            pos.translate(0, -g.ch * .35),
-            5,
-            Paint()..color = const Color(0xffd3ff98),
+            glow,
+            g.cw * .17,
+            Paint()..color = const Color(0x55d3ff98),
           );
+          mzPaintTunaCan(c, glow, g.cw * .24);
         }
         if (enhancedPowers && e.frozenUntil > sim.time) {
           mzPaintFrozenCrown(c, pos, g.cw, g.ch);
         } else if (e.slowUntil > sim.time || e.frozenUntil > sim.time) {
-          c.drawCircle(
-            pos,
-            g.cw * .35,
-            Paint()..color = const Color(0x5569d8ef),
+          // Frost around the feet, so the zombie stays recognizable.
+          c.drawOval(
+            Rect.fromCenter(
+              center: pos.translate(0, _size(g, e.kind) * .17),
+              width: g.cw * .8,
+              height: g.cw * .26,
+            ),
+            Paint()..color = const Color(0x8a9cecff),
           );
         }
         if (e.captive != null) {
@@ -607,12 +647,31 @@ class MzBoardPainter extends CustomPainter {
           finalDefenders: finalDefenderPowers,
         );
       }
-      _projectile(c, pos, g.cw * .1, p);
+      _projectile(c, pos, math.min(g.cw * .135, g.ch * .17), p);
     }
     for (final w in sim.warnings) {
       final pos = g.point(w.row, w.col + .5);
-      c.drawCircle(pos, g.cw * .35, Paint()..color = const Color(0x99ed7163));
-      mzText(c, '!', pos, g.cw * .6, Colors.white);
+      // A sight that closes in on the tile about to be hit.
+      final pulse = reducedMotion ? .5 : (sim.time * 2) % 1;
+      final spot = Rect.fromCenter(
+        center: pos,
+        width: g.cw * .92,
+        height: g.ch * .8,
+      );
+      c.drawOval(spot, Paint()..color = const Color(0x66d8322a));
+      for (final (rect, width) in [
+        (spot, 3.0),
+        (spot.inflate(g.cw * .22 * (1 - pulse)), 2.0),
+      ]) {
+        c.drawOval(
+          rect,
+          Paint()
+            ..color = const Color(0xffff5a4a)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = width,
+        );
+      }
+      mzText(c, '!', pos, math.min(g.cw, g.ch) * .7, Colors.white);
     }
     // Continuous lasers emit several short-lived effects; paint one per lane.
     final beams = <int, MzEffect>{};
@@ -700,6 +759,8 @@ class MzBoardPainter extends CustomPainter {
           MzPower.pinch => Icons.back_hand_outlined,
           MzPower.pointer => Icons.ads_click,
           MzPower.spray => Icons.water_drop_outlined,
+          MzPower.toss => Icons.swipe_right_alt,
+          MzPower.mower => Icons.cleaning_services_outlined,
         };
         c.drawCircle(pos, g.cw * .23, Paint()..color = const Color(0xffa5e7ed));
         final glyph = textCache.get(
@@ -715,13 +776,7 @@ class MzBoardPainter extends CustomPainter {
         );
         glyph.paint(c, pos - Offset(glyph.width / 2, glyph.height / 2));
       } else if (p.tuna) {
-        mzBox(
-          c,
-          Rect.fromCenter(center: pos, width: g.cw * .3, height: g.cw * .22),
-          const Color(0xffb7e68e),
-          4,
-        );
-        mzText(c, '><>', pos, g.cw * .11, mzInk);
+        mzPaintTunaCan(c, pos, g.cw * .42);
       } else {
         mzPaintCatnip(c, pos, g.cw * .36);
       }
@@ -732,9 +787,7 @@ class MzBoardPainter extends CustomPainter {
       c.save();
       c.translate(side == 0 ? 0 : size.width, size.height);
       if (side == 1) c.scale(-1, 1);
-      final leaves = Paint()
-        ..color = const Color(0xcc3d7947)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.3);
+      final leaves = Paint()..color = const Color(0xcc3d7947);
       c.drawOval(Rect.fromLTWH(-10 + drift, -32, 48, 18), leaves);
       c.drawOval(Rect.fromLTWH(-6, -56 + drift, 23, 42), leaves);
       c.restore();
@@ -809,63 +862,168 @@ class MzBoardPainter extends CustomPainter {
     );
   }
 
-  void _projectile(Canvas c, Offset p, double radius, MzProjectile shot) {
-    if (shot.fish) {
-      c.save();
-      c.translate(p.dx, p.dy);
-      if (!reducedMotion) c.rotate(sim.time * 9);
-      c.scale(shot.returning ? -1 : 1, 1);
-      mzArtShape(
+  double _size(MzBoardGeometry g, [MzEnemy? enemy]) =>
+      mzActorSize(g.cw, g.ch, enemy);
+
+  /// The post goes back before the blow and stays down a moment after it.
+  double _club(MzInvader e) => e.attack > 2.25
+      ? 1
+      : e.attack < .5
+      ? -.7 * (1 - e.attack / .5)
+      : 0;
+
+  /// A character from the cache: a dozen frames per loop and a few steps for
+  /// every passing pose. The shadow and the frost are drawn apart.
+  void _actor(
+    Canvas c,
+    Offset pos,
+    double size, {
+    MzCat? cat,
+    MzEnemy? enemy,
+    double phase = 0,
+    bool armor = false,
+    bool armed = false,
+    double attack = 0,
+    double hurt = 0,
+    double prepare = 0,
+    double performance = 0,
+    double power = 0,
+    double wear = 0,
+    bool walking = true,
+  }) {
+    int step(double v, [int steps = 4]) => (v * steps).round();
+    final cache = scenery?.actors;
+    final attackAt = step(attack),
+        hurtAt = step(hurt, 2),
+        prepareAt = step(prepare, 3),
+        performanceAt = step(performance, 3),
+        powerAt = step(power, 5),
+        wearAt = wear > .66
+            ? 2
+            : wear > .33
+            ? 1
+            : 0;
+    final posing =
+        attackAt != 0 ||
+        hurtAt != 0 ||
+        prepareAt != 0 ||
+        performanceAt != 0 ||
+        powerAt != 0;
+    final loop = enemy == null || enemy == MzEnemy.boss
+        ? mzIdleLoop
+        : mzWalkLoop;
+    final frame = posing || !walking ? 0 : (phase / loop * 12).floor() % 12;
+    void draw(Canvas t) => mzPaintCharacter(
+      t,
+      Offset.zero,
+      size,
+      cat: cat,
+      enemy: enemy,
+      phase: frame * loop / 12,
+      armor: armor,
+      armed: armed,
+      attack: attackAt / 4,
+      hurt: hurtAt / 2,
+      prepare: prepareAt / 3,
+      performance: performanceAt / 3,
+      power: powerAt / 5,
+      wear: wearAt * .4,
+      walking: walking,
+      shadow: false,
+    );
+    c.save();
+    c.translate(pos.dx, pos.dy);
+    c.save();
+    c.translate(-size / 2, -size * .79);
+    c.scale(size / 100);
+    mzPaintContactShadow(c, cat: cat, enemy: enemy);
+    c.restore();
+    if (cache == null) {
+      draw(c);
+    } else {
+      cache.paint(
         c,
-        Path()
-          ..moveTo(-radius, 0)
-          ..quadraticBezierTo(radius * .3, -radius, radius, 0)
-          ..quadraticBezierTo(radius * .3, radius, -radius, 0)
-          ..lineTo(-radius * 1.6, -radius * .7)
-          ..lineTo(-radius * 1.6, radius * .7)
-          ..close(),
-        MzArt.gold,
-        stroke: 1,
+        (
+          cat ?? enemy,
+          size,
+          armor,
+          armed,
+          (frame, attackAt, hurtAt, prepareAt),
+          (performanceAt, powerAt, wearAt, walking),
+        ),
+        Rect.fromLTRB(-.85 * size, -1.3 * size, .85 * size, .37 * size),
+        draw,
+        maxScale: 2.5,
       );
-      mzArtOval(
-        c,
-        Rect.fromCircle(center: Offset(radius * .5, 0), radius: radius * .14),
-        MzArt.ink,
-        stroke: 0,
-      );
-      c.restore();
-      return;
     }
+    c.restore();
+  }
+
+  void _mineCart(Canvas c, Rect cell) {
+    final s = math.min(cell.width, cell.height) * .9;
+    final r = Rect.fromCenter(
+      center: cell.center.translate(0, s * .12),
+      width: cell.width * .84,
+      height: s * .56,
+    );
+    for (final x in [r.left + r.width * .22, r.right - r.width * .22]) {
+      mzOval(
+        c,
+        Rect.fromCircle(center: Offset(x, r.bottom), radius: s * .13),
+        const Color(0xff4d4a48),
+        2,
+      );
+    }
+    mzShape(
+      c,
+      Path()
+        ..moveTo(r.left, r.top)
+        ..lineTo(r.right, r.top)
+        ..lineTo(r.right - r.width * .1, r.bottom)
+        ..lineTo(r.left + r.width * .1, r.bottom)
+        ..close(),
+      const Color(0xff8b7864),
+      2,
+    );
+    mzBox(
+      c,
+      Rect.fromLTWH(r.left - 2, r.top - s * .05, r.width + 4, s * .13),
+      const Color(0xffb9a68c),
+      3,
+    );
+  }
+
+  void _projectile(Canvas c, Offset p, double radius, MzProjectile shot) {
+    c.drawOval(
+      Rect.fromCenter(
+        center: p.translate(0, radius * (shot.arc ? 4.4 : 2.6)),
+        width: radius * 1.7,
+        height: radius * .6,
+      ),
+      Paint()..color = const Color(0x33142418),
+    );
     c.save();
     c.translate(p.dx, p.dy);
-    final color = shot.ice
-        ? const Color(0xffa1efff)
-        : shot.arc
-        ? const Color(0xffb78351)
-        : const Color(0xff81b94b);
-    mzArtOval(
-      c,
-      Rect.fromCircle(center: Offset.zero, radius: radius),
-      color,
-      stroke: 1,
-      material: shot.ice ? MzMaterial.ice : MzMaterial.fur,
+    if (!reducedMotion) c.rotate(sim.time * (shot.fish ? 12 : 7));
+    void draw(Canvas t) => mzPaintShot(
+      t,
+      Offset.zero,
+      radius,
+      fish: shot.fish,
+      ice: shot.ice,
+      arc: shot.arc,
     );
-    if (!shot.ice && !shot.arc) {
-      for (var i = -1; i <= 1; i++) {
-        mzArtLine(
-          c,
-          Path()
-            ..moveTo(-radius * .7, i * radius * .3)
-            ..quadraticBezierTo(
-              0,
-              -radius * .7 + i * radius * .3,
-              radius * .7,
-              i * radius * .3,
-            ),
-          const Color(0xff4b803b),
-          .7,
-        );
-      }
+    final cache = scenery?.actors;
+    if (cache == null) {
+      draw(c);
+    } else {
+      cache.paint(
+        c,
+        ('shot', shot.fish, shot.ice, shot.arc, radius),
+        Rect.fromCircle(center: Offset.zero, radius: radius * 2),
+        draw,
+        maxScale: 4,
+      );
     }
     c.restore();
   }

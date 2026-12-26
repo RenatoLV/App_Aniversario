@@ -2,9 +2,15 @@ import 'package:sembast/sembast.dart';
 import 'lucky_database_native.dart'
     if (dart.library.js_interop) 'lucky_database_web.dart'
     as platform;
+import 'lucky_mirror.dart';
 import 'lucky_models.dart';
 
-Future<Database> openLuckyDatabase() => platform.openLuckyDatabase();
+Future<Database> openLuckyDatabase() async {
+  final db = await platform.openLuckyDatabase();
+  LuckyMirror.watch(db);
+  return db;
+}
+
 const luckyDatabaseVersion = 1;
 final luckyRecords = stringMapStoreFactory.store('lucky.v1');
 

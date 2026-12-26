@@ -23,9 +23,9 @@ void main() {
       final restored = MzSimulation.fromJson(s.toJson())..paused = false;
       restored.advance(1.2);
       expect(restored.invaders.first.x, greaterThan(7));
-      expect(restored.invaders.map((e) => e.armor), everyElement(550));
+      expect(restored.invaders.map((e) => e.armor), everyElement(850));
       restored.advance(1);
-      expect(restored.invaders.map((e) => e.armor), everyElement(550));
+      expect(restored.invaders.map((e) => e.armor), everyElement(850));
     },
   );
   test('boomerang hits three invaders once on each leg of its return', () {
@@ -36,8 +36,8 @@ void main() {
     }
     s.fish(d, 20);
     s.advance(2);
-    expect(s.invaders.take(3).map((e) => e.armor), everyElement(560));
-    expect(s.invaders.last.armor, 600);
+    expect(s.invaders.take(3).map((e) => e.armor), everyElement(860));
+    expect(s.invaders.last.armor, 900);
     expect(s.projectiles, isEmpty);
   });
   test(
@@ -75,7 +75,7 @@ void main() {
       final s = sandbox();
       s.spawn(MzEnemy.cone, 2);
       final e = s.invaders.single;
-      s.hit(e, 250);
+      s.hit(e, e.kind.protection + 50);
       expect(e.armor, 0);
       expect(e.hp, 150);
       e.armor = 600;

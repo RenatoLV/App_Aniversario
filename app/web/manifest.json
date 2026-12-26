@@ -6,7 +6,7 @@
     "background_color": "#fff5ed",
     "theme_color": "#73a0f6",
     "description": "Anivermaru: juegos, cartas y recuerdos para compartir.",
-    "orientation": "portrait-primary",
+    "orientation": "any",
     "prefer_related_applications": false,
     "icons": [
         {

@@ -91,3 +91,7 @@ C:/src/flutter/bin/flutter.bat test test/lucky_tempo_wheel_test.dart test/lucky_
 ```
 
 Con `--dart-define=LUCKY_CAPTURE=<carpeta>` la segunda guarda capturas PNG de cada momento.
+
+## Copia para Inicio
+
+`LuckyMirror` (`data/lucky_mirror.dart`) guarda en `lucky.menu.v1` las fichas y el día de la última ruleta gratis. Se actualiza sola mientras la base esté abierta. Es solo para mostrar: los pagos siempre los decide la base. No se sube a la nube.

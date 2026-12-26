@@ -60,7 +60,10 @@ class BlocPeople {
     if (accept) {
       room = Backend.space;
       if (room == null ||
-          (await Backend.db.collection('spaces').doc(room).get(const GetOptions(source: Source.server)))
+          (await Backend.db
+                      .collection('spaces')
+                      .doc(room)
+                      .get(const GetOptions(source: Source.server)))
                   .data()?['owner'] !=
               Backend.uid) {
         throw StateError(
@@ -180,7 +183,11 @@ class _BlocPeopleSheetState extends State<BlocPeopleSheet> {
   }
 
   bool busy = false;
-  Future<void> act(String operation, Future<void> Function() task, String success) async {
+  Future<void> act(
+    String operation,
+    Future<void> Function() task,
+    String success,
+  ) async {
     if (busy) return;
     setState(() => busy = true);
     try {
@@ -198,125 +205,147 @@ class _BlocPeopleSheetState extends State<BlocPeopleSheet> {
   Widget build(BuildContext context) => SafeArea(
     child: SizedBox(
       height: MediaQuery.sizeOf(context).height * .83,
-      child: DefaultTabController(
-        length: 3,
-        child: LayoutBuilder(builder: (context, bounds) => Column(
-          children: [
-            ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: bounds.maxHeight / 3),
-              child: SingleChildScrollView(child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text(
-                'Compartir nuestro bloc',
-                style: TextStyle(fontSize: 23, fontWeight: FontWeight.w800),
-              ),
-            ),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 20),
-              child: Text(
-                'Busca por nombre. Envía una solicitud y entra cuando el dueño la acepte.',
-                textAlign: TextAlign.center,
-              ),
-            ),
-            if (message.isNotEmpty)
-              Padding(padding: const EdgeInsets.all(10), child: Text(message)),
-                ],
-              )),
-            ),
-            TabBar(
-              isScrollable: bounds.maxWidth / MediaQuery.textScalerOf(context).scale(1) < 300,
-              tabs: const [
-                Tab(text: 'Personas'),
-                Tab(text: 'Recibidas'),
-                Tab(text: 'Enviadas'),
-              ],
-            ),
-            Expanded(
-              child: TabBarView(
-                children: [
-                  Column(
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: TextField(
-                          decoration: const InputDecoration(
-                            prefixIcon: Icon(Icons.search),
-                            hintText: 'Nombre en la app',
-                            border: OutlineInputBorder(),
+      child: Padding(
+        // The keyboard must not cover the list that is being searched.
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: DefaultTabController(
+          length: 3,
+          child: LayoutBuilder(
+            builder: (context, bounds) => Column(
+              children: [
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: bounds.maxHeight / 3),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.all(16),
+                          child: Text(
+                            'Compartir nuestro bloc',
+                            style: TextStyle(
+                              fontSize: 23,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
-                          onChanged: (s) => setState(() => search = s),
                         ),
-                      ),
-                      Expanded(
-                        child: PeopleSearch(
-                          query: search,
-                          builder: (context, s) {
-                            if (s.hasError) {
-                              return const Center(
-                                child: Text(
-                                  'No se pudo buscar. Revisa tu conexión.',
-                                ),
-                              );
-                            }
-                            if (!s.hasData) {
-                              return const Center(
-                                child: CircularProgressIndicator(),
-                              );
-                            }
-                            final rows = s.data!.docs
-                                .where((d) => d.id != Backend.uid)
-                                .toList();
-                            if (rows.isEmpty) {
-                              return const Center(
-                                child: Text(
-                                  'No encontramos usuarios con ese nombre.',
-                                ),
-                              );
-                            }
-                            return ListView(
-                              children: [
-                                for (final d in rows)
-                                  ListTile(
-                                    leading: const CircleAvatar(
-                                      child: Icon(Icons.person_outline),
-                                    ),
-                                    title: Text(d.data()['name'] as String),
-                                    subtitle: Text(
-                                      '#${d.id.substring(0, 6)} · Usuario de la app',
-                                    ),
-                                    trailing: TextButton(
-                                      onPressed: busy
-                                          ? null
-                                          : () => act(
-                                              'solicitar-acceso',
-                                              () => BlocPeople.request(d.id),
-                                              'Solicitud enviada',
-                                            ),
-                                      child: const Text('Solicitar'),
-                                    ),
-                                  ),
-                              ],
-                            );
-                          },
+                        const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 20),
+                          child: Text(
+                            'Busca por nombre. Envía una solicitud y entra cuando el dueño la acepte.',
+                            textAlign: TextAlign.center,
+                          ),
                         ),
+                        if (message.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.all(10),
+                            child: Text(message),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                TabBar(
+                  isScrollable:
+                      bounds.maxWidth /
+                          MediaQuery.textScalerOf(context).scale(1) <
+                      300,
+                  tabs: const [
+                    Tab(text: 'Personas'),
+                    Tab(text: 'Recibidas'),
+                    Tab(text: 'Enviadas'),
+                  ],
+                ),
+                Expanded(
+                  child: TabBarView(
+                    children: [
+                      Column(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: TextField(
+                              decoration: const InputDecoration(
+                                prefixIcon: Icon(Icons.search),
+                                hintText: 'Nombre en la app',
+                                border: OutlineInputBorder(),
+                              ),
+                              onChanged: (s) => setState(() => search = s),
+                            ),
+                          ),
+                          Expanded(
+                            child: PeopleSearch(
+                              query: search,
+                              builder: (context, s) {
+                                if (s.hasError) {
+                                  return const Center(
+                                    child: Text(
+                                      'No se pudo buscar. Revisa tu conexión.',
+                                    ),
+                                  );
+                                }
+                                if (!s.hasData) {
+                                  return const Center(
+                                    child: CircularProgressIndicator(),
+                                  );
+                                }
+                                final rows = s.data!.docs
+                                    .where((d) => d.id != Backend.uid)
+                                    .toList();
+                                if (rows.isEmpty) {
+                                  return const Center(
+                                    child: Text(
+                                      'No encontramos usuarios con ese nombre.',
+                                    ),
+                                  );
+                                }
+                                return ListView(
+                                  children: [
+                                    for (final d in rows)
+                                      ListTile(
+                                        leading: const CircleAvatar(
+                                          child: Icon(Icons.person_outline),
+                                        ),
+                                        title: Text(d.data()['name'] as String),
+                                        subtitle: Text(
+                                          '#${d.id.substring(0, 6)} · Usuario de la app',
+                                        ),
+                                        trailing: TextButton(
+                                          onPressed: busy
+                                              ? null
+                                              : () => act(
+                                                  'solicitar-acceso',
+                                                  () =>
+                                                      BlocPeople.request(d.id),
+                                                  'Solicitud enviada',
+                                                ),
+                                          child: const Text('Solicitar'),
+                                        ),
+                                      ),
+                                  ],
+                                );
+                              },
+                            ),
+                          ),
+                        ],
                       ),
+                      _requests(incoming: true),
+                      _requests(incoming: false),
                     ],
                   ),
-                  _requests(incoming: true),
-                  _requests(incoming: false),
-                ],
-              ),
+                ),
+                TextButton.icon(
+                  onPressed: busy ? null : widget.onCode,
+                  icon: const Icon(Icons.key_outlined),
+                  label: const Text(
+                    'También puedes usar un código de invitación',
+                  ),
+                ),
+              ],
             ),
-            TextButton.icon(
-              onPressed: busy ? null : widget.onCode,
-              icon: const Icon(Icons.key_outlined),
-              label: const Text('También puedes usar un código de invitación'),
-            ),
-          ],
-        )),
+          ),
+        ),
       ),
     ),
   );

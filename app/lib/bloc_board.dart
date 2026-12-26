@@ -544,6 +544,11 @@ class BlocBoardState extends State<BlocBoard> {
         onScaleStart: moving
             ? (d) {
                 selected = n;
+                // The one being moved goes over the others.
+                if (widget.store.notes.lastOrNull != n &&
+                    widget.store.notes.remove(n)) {
+                  widget.store.notes.add(n);
+                }
                 lastGestureScale = 1;
                 gesturePointers = d.pointerCount;
                 widget.store.beginNoteEdit(n);

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'app_state.dart';
 import 'cat_character.dart';
 import 'coin_badge.dart';
 import 'football_screen.dart';
@@ -25,7 +26,7 @@ class PatioScreen extends StatefulWidget {
 }
 
 class _PatioScreenState extends State<PatioScreen>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   late final PatioWeather weather;
   late final AnimationController breeze;
   late final AnimationController clouds;
@@ -62,6 +63,7 @@ class _PatioScreenState extends State<PatioScreen>
     super.initState();
     weather = widget.weather ?? PatioWeather(widget.store.prefs);
     weather.start();
+    WidgetsBinding.instance.addObserver(this);
     breeze = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 8),
@@ -73,10 +75,17 @@ class _PatioScreenState extends State<PatioScreen>
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => _syncSky();
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _syncSky();
+  }
+
+  void _syncSky() {
     for (final controller in [breeze, clouds]) {
-      if (MediaQuery.disableAnimationsOf(context)) {
+      if (!appOnScreen || MediaQuery.disableAnimationsOf(context)) {
         controller.stop();
       } else if (!controller.isAnimating) {
         controller.repeat();
@@ -148,6 +157,7 @@ class _PatioScreenState extends State<PatioScreen>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     breeze.dispose();
     clouds.dispose();
     if (widget.weather == null) weather.dispose();

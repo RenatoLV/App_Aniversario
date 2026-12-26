@@ -149,7 +149,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       await captureState(tester, 'locked-how');
       await selectCard(tester, 'lion');
-      expect(find.text('Niveles de Patio, Egipto y Piratas: 10/30'), findsOneWidget);
+      expect(
+        find.text('Niveles de Patio, Egipto y Piratas: 10/30'),
+        findsOneWidget,
+      );
       expect(find.text('Mentitas: 65/100'), findsOneWidget);
       expect(find.textContaining('gasta 100 mentitas'), findsOneWidget);
       await captureState(tester, 'ancestral');

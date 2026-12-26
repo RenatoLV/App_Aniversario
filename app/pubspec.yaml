@@ -93,7 +93,7 @@ flutter:
         - asset: assets/fonts/Nunito-800.ttf
           weight: 800
   assets:
-    - assets/lucky_palace/scratch/
+    - assets/lucky_palace/scratch/asset_manifest.json
     - assets/lucky_palace/scratch/tickets/patita_suerte/
     - assets/lucky_palace/scratch/tickets/tesoros_maru/
     - assets/lucky_palace/scratch/tickets/dulces_lady/

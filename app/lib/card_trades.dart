@@ -316,11 +316,10 @@ class _CardTradeScreenState extends State<CardTradeScreen> {
             ),
           if (docs.length == _requestLimit[incoming])
             TextButton(
-              onPressed: () =>
-                  setState(() {
-                    _requestLimit[incoming] = docs.length + 25;
-                    _requests[incoming] = _watch(incoming);
-                  }),
+              onPressed: () => setState(() {
+                _requestLimit[incoming] = docs.length + 25;
+                _requests[incoming] = _watch(incoming);
+              }),
               child: const Text('Ver más propuestas'),
             ),
         ],
@@ -335,6 +334,8 @@ class _CardTradeScreenState extends State<CardTradeScreen> {
       appBar: AppBar(
         title: const Text('Intercambiar cartas'),
         bottom: const TabBar(
+          isScrollable: true,
+          tabAlignment: TabAlignment.center,
           tabs: [
             Tab(text: 'Jugadores'),
             Tab(text: 'Recibidas'),
@@ -344,120 +345,115 @@ class _CardTradeScreenState extends State<CardTradeScreen> {
       ),
       body: PawBackground(
         startPalette: 3,
-        child: Column(
-          children: [
-            if (busy) const LinearProgressIndicator(),
-            Expanded(
-              child: TabBarView(
-                children: [
-                  Column(
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          children: [
-                            const Text(
-                              'Compartes las cartas que tienes hoy. Vuelve a compartir para actualizar la lista.',
-                              textAlign: TextAlign.center,
+        child: SafeArea(
+          top: false,
+          child: Column(
+            children: [
+              if (busy) const LinearProgressIndicator(),
+              Expanded(
+                child: TabBarView(
+                  children: [
+                    // The header leaves with the list: with large text or the
+                    // keyboard open there was no room for the players.
+                    NestedScrollView(
+                      headerSliverBuilder: (_, _) => [
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              children: [
+                                const Text(
+                                  'Compartes las cartas que tienes hoy. Vuelve a compartir para actualizar la lista.',
+                                  textAlign: TextAlign.center,
+                                ),
+                                const SizedBox(height: 8),
+                                FilledButton.icon(
+                                  onPressed: busy
+                                      ? null
+                                      : () => act(() async {
+                                          await widget.store.cloud
+                                              .flushForTrade();
+                                          await CardTrades.call({
+                                            'action': 'publish',
+                                          });
+                                          return 'Tu colección está disponible para intercambios';
+                                        }),
+                                  icon: const Icon(Icons.style),
+                                  label: const Text('Compartir mi colección'),
+                                ),
+                                TextButton(
+                                  onPressed: busy
+                                      ? null
+                                      : () => act(() async {
+                                          await CardTrades.call({
+                                            'action': 'unpublish',
+                                          });
+                                          return 'Colección retirada de los intercambios';
+                                        }),
+                                  child: const Text('Dejar de compartir'),
+                                ),
+                                TextField(
+                                  onChanged: (value) =>
+                                      setState(() => search = value),
+                                  decoration: const InputDecoration(
+                                    prefixIcon: Icon(Icons.search),
+                                    hintText: 'Buscar por nombre en la app',
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 8),
-                            FilledButton.icon(
-                              onPressed: busy
-                                  ? null
-                                  : () => act(
-                                      () async {
-                                        await widget.store.cloud
-                                            .flushForTrade();
-                                        await CardTrades.call({
-                                          'action': 'publish',
-                                        });
-                                        return 'Tu colección está disponible para intercambios';
-                                      },
-                                    ),
-                              icon: const Icon(Icons.style),
-                              label: const Text('Compartir mi colección'),
-                            ),
-                            TextButton(
-                              onPressed: busy
-                                  ? null
-                                  : () => act(
-                                      () async {
-                                        await CardTrades.call({
-                                          'action': 'unpublish',
-                                        });
-                                        return 'Colección retirada de los intercambios';
-                                      },
-                                    ),
-                              child: const Text('Dejar de compartir'),
-                            ),
-                            TextField(
-                              onChanged: (value) =>
-                                  setState(() => search = value),
-                              decoration: const InputDecoration(
-                                prefixIcon: Icon(Icons.search),
-                                hintText: 'Buscar por nombre en la app',
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
+                      ],
+                      body: PeopleSearch(
+                        query: search,
+                        builder: (context, snapshot) {
+                          if (snapshot.hasError) {
+                            return const Center(
+                              child: Text(
+                                'No se pudieron cargar los jugadores.',
+                              ),
+                            );
+                          }
+                          if (!snapshot.hasData) {
+                            return const Center(
+                              child: CircularProgressIndicator(),
+                            );
+                          }
+                          final docs = snapshot.data!.docs
+                              .where((d) => d.id != Backend.uid)
+                              .toList();
+                          if (docs.isEmpty) {
+                            return const Center(
+                              child: Text('No encontramos otros jugadores.'),
+                            );
+                          }
+                          return ListView(
+                            children: [
+                              for (final doc in docs)
+                                ListTile(
+                                  leading: const CircleAvatar(
+                                    child: Icon(Icons.pets),
+                                  ),
+                                  title: Text(doc.data()['name'] ?? 'Jugador'),
+                                  subtitle: const Text(
+                                    'Ver colección y proponer intercambio',
+                                  ),
+                                  trailing: const Icon(Icons.chevron_right),
+                                  onTap: busy ? null : () => view(doc.id),
+                                ),
+                            ],
+                          );
+                        },
                       ),
-                      Expanded(
-                        child:
-                            PeopleSearch(query: search,
-                              builder: (context, snapshot) {
-                                if (snapshot.hasError) {
-                                  return const Center(
-                                    child: Text(
-                                      'No se pudieron cargar los jugadores.',
-                                    ),
-                                  );
-                                }
-                                if (!snapshot.hasData) {
-                                  return const Center(
-                                    child: CircularProgressIndicator(),
-                                  );
-                                }
-                                final docs = snapshot.data!.docs
-                                    .where((d) => d.id != Backend.uid)
-                                    .toList();
-                                if (docs.isEmpty) {
-                                  return const Center(
-                                    child: Text(
-                                      'No encontramos otros jugadores.',
-                                    ),
-                                  );
-                                }
-                                return ListView(
-                                  children: [
-                                    for (final doc in docs)
-                                      ListTile(
-                                        leading: const CircleAvatar(
-                                          child: Icon(Icons.pets),
-                                        ),
-                                        title: Text(
-                                          doc.data()['name'] ?? 'Jugador',
-                                        ),
-                                        subtitle: const Text(
-                                          'Ver colección y proponer intercambio',
-                                        ),
-                                        trailing: const Icon(
-                                          Icons.chevron_right,
-                                        ),
-                                        onTap: busy ? null : () => view(doc.id),
-                                      ),
-                                  ],
-                                );
-                              },
-                            ),
-                      ),
-                    ],
-                  ),
-                  requests(true),
-                  requests(false),
-                ],
+                    ),
+                    requests(true),
+                    requests(false),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     ),
@@ -500,12 +496,16 @@ class _PickTradeCard extends StatelessWidget {
           Expanded(
             child: variants.isEmpty
                 ? const Center(child: Text('Colección vacía'))
-                : GridView.extent(
+                : GridView(
                     padding: const EdgeInsets.all(12),
-                    maxCrossAxisExtent: 180,
-                    childAspectRatio: .68,
-                    mainAxisSpacing: 10,
-                    crossAxisSpacing: 10,
+                    gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                      maxCrossAxisExtent: 180,
+                      mainAxisExtent:
+                          200 +
+                          76 * MediaQuery.textScalerOf(context).scale(12) / 12,
+                      mainAxisSpacing: 10,
+                      crossAxisSpacing: 10,
+                    ),
                     children: [
                       for (final entry in variants.entries)
                         InkWell(
@@ -562,11 +562,13 @@ class _TradeCard extends StatelessWidget {
             style: const TextStyle(fontSize: 12, color: Color(0xff31594c)),
           ),
           const SizedBox(height: 6),
-          AspectRatio(
-            aspectRatio: 1,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: CardMedia(cardId: id, thumbnail: true),
+          Flexible(
+            child: AspectRatio(
+              aspectRatio: 1,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: CardMedia(cardId: id, thumbnail: true),
+              ),
             ),
           ),
           const SizedBox(height: 6),

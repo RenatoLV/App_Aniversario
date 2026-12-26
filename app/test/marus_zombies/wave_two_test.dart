@@ -143,13 +143,12 @@ void main() {
       await t.pump();
       await t.pump(const Duration(milliseconds: 60));
       expect(find.text('Tienes ${progress.cookies}'), findsOneWidget);
-      sim.humanUntil = sim.time + 12.4;
+      sim.powerReady.fillRange(0, sim.powerReady.length, sim.time + 12.4);
       sim.freePowers[0] = 1;
       await t.pump(const Duration(milliseconds: 120));
       await t.pump(const Duration(milliseconds: 120));
       await waveShot(t, 'mz-${size.width.toInt()}');
-      await t.drag(find.byTooltip('Poderes'), const Offset(120, 0));
-      await t.pump();
+      expect(find.byKey(const ValueKey('mz-powers')), findsOneWidget);
       expect(find.textContaining('Pellizco · 1'), findsOneWidget);
       expect(find.textContaining(' s'), findsWidgets);
       expect(t.takeException(), isNull);

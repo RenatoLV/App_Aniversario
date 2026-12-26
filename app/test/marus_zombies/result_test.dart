@@ -116,7 +116,7 @@ void main() {
         await t.pump();
         await t.pump(const Duration(milliseconds: 50));
         expect(find.byType(MzResultPanel), findsNothing);
-        expect(find.text('Patio de Maru · 3'), findsOneWidget);
+        expect(find.textContaining('Patio de Maru · 3 ·'), findsOneWidget);
       }
       if (!won &&
           const String.fromEnvironment('RESULT_STAGE', defaultValue: 'after') !=
@@ -126,7 +126,7 @@ void main() {
         await t.pump();
         await t.pump(const Duration(milliseconds: 50));
         expect(find.byType(MzResultPanel), findsNothing);
-        expect(find.text('Patio de Maru · 2'), findsOneWidget);
+        expect(find.textContaining('Patio de Maru · 2 ·'), findsOneWidget);
       }
       await t.pumpWidget(const SizedBox());
     });

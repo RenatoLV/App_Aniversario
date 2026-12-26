@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../cat_care.dart';
+import '../sprite_cache.dart';
 import 'art/space_foes_art.dart';
 import 'art/space_ink.dart';
 import 'art/space_shield_art.dart';
@@ -34,9 +35,19 @@ class SpaceInvadersPainter extends CustomPainter {
   /// The partner flies a little smaller, so both ships fit side by side.
   static const partnerScale = .78;
 
+  static final _sprites = SpriteCache(maxBytes: 40 << 20);
+
+  /// Frees images and labels when the game closes.
+  static void release() {
+    _sprites.clear();
+    SpaceWorldArt.forget();
+    SpaceInk.forget();
+  }
+
   /// Part of the arena's coordinates that [size] shows. The arena keeps its
   /// proportions and rests at the bottom; whatever is left over is sky.
   static Rect viewOf(Size size) {
+    if (size.isEmpty) return const Rect.fromLTWH(0, 0, _w, _h);
     final scale = math.min(size.width / _w, size.height / _h);
     final width = size.width / scale, height = size.height / scale;
     return Rect.fromLTWH((_w - width) / 2, _h - height, width, height);
@@ -47,12 +58,15 @@ class SpaceInvadersPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
     final view = viewOf(size);
+    game.fadeOutY = math.min(-60, view.top - 30);
     canvas
       ..save()
       ..clipRect(Offset.zero & size)
       ..scale(size.width / view.width)
       ..translate(-view.left, -view.top);
+    _sprites.begin(canvas);
     if (!reduceMotion && game.shake > 0) {
       final force = game.shake * game.shake * 6;
       canvas.translate(
@@ -75,7 +89,7 @@ class SpaceInvadersPainter extends CustomPainter {
       SpaceShotsArt.power(canvas, drop, _t);
     }
     for (final bullet in game.bullets) {
-      SpaceShotsArt.bullet(canvas, bullet, _t);
+      SpaceShotsArt.bullet(canvas, bullet, _t, fadeOutY: game.fadeOutY);
     }
     _ships(canvas);
     _rings(canvas);
@@ -153,7 +167,7 @@ class SpaceInvadersPainter extends CustomPainter {
         ..save()
         ..translate(x, y);
       if (e.flash > 0 && !reduceMotion) canvas.scale(1.14, .88);
-      SpaceFoesArt.enemy(canvas, e, _t);
+      SpaceFoesArt.sprite(canvas, e, _t, _sprites);
       // Tough ones show what they have left.
       if (e.maxHp > 1 && e.hp < e.maxHp) _health(canvas, e);
       canvas.restore();
@@ -305,6 +319,7 @@ class SpaceInvadersPainter extends CustomPainter {
         worried: game.blinking,
         damaged: lead && game.lives == 1,
         shield: lead && game.shield,
+        sprites: _sprites,
       );
       canvas.restore();
       if (game.muzzle > 0 && !reduceMotion) {
@@ -434,17 +449,22 @@ class SpaceInvadersPainter extends CustomPainter {
     final k = p / .32;
     final x = reduceMotion ? _w / 2 : _w * (1.25 - 1.5 * k);
     canvas
-      ..saveLayer(
-        Rect.fromCenter(center: Offset(x, 140), width: 360, height: 360),
+      ..save()
+      ..translate(x, 140)
+      ..scale(2);
+    const bounds = Rect.fromLTRB(-90, -90, 90, 90);
+    _sprites.paint(canvas, ('shadow', boss.kind), bounds, (c) {
+      c.saveLayer(
+        bounds,
         Paint()
           ..colorFilter = ColorFilter.mode(
             const Color(0xff120a22).withValues(alpha: .62),
             BlendMode.srcIn,
           ),
-      )
-      ..translate(x, 140)
-      ..scale(2);
-    SpaceFoesArt.boss(canvas, boss.kind, t: _t, angry: false);
+      );
+      SpaceFoesArt.boss(c, boss.kind, t: 0, angry: false);
+      c.restore();
+    }, maxScale: 3);
     canvas.restore();
   }
 
@@ -606,8 +626,13 @@ class SpaceInvadersPainter extends CustomPainter {
     );
   }
 
+  /// The game itself changes without a new painter: [repaint] says when.
   @override
-  bool shouldRepaint(covariant SpaceInvadersPainter oldDelegate) => true;
+  bool shouldRepaint(covariant SpaceInvadersPainter old) =>
+      old.game != game ||
+      old.maruOutfit != maruOutfit ||
+      old.ladyOutfit != ladyOutfit ||
+      old.reduceMotion != reduceMotion;
 }
 
 /// Portrait of a boss for the level menu.

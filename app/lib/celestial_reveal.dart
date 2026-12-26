@@ -140,6 +140,21 @@ class _CelestialRevealDialogState extends State<CelestialRevealDialog>
         m
           ..translateByDouble(0, 90 * (1 - easeOut(k)), 0, 1)
           ..scaleByDouble(mix(.6, 1, easeOut(k)), mix(.6, 1, easeOut(k)), 1, 1);
+      case CelestialScene.aurora:
+        // Floats down with the light.
+        m
+          ..translateByDouble(
+            math.sin(k * math.pi * 2) * 14 * (1 - k),
+            -150 * (1 - easeOut(k)),
+            0,
+            1,
+          )
+          ..rotateZ(math.sin(k * math.pi * 2) * .08 * (1 - k));
+      case CelestialScene.clock:
+        // Turns backwards like the hands.
+        m
+          ..rotateZ(-math.pi * (1 - easeOut(k)))
+          ..scaleByDouble(mix(.3, 1, pop), mix(.3, 1, pop), 1, 1);
     }
     return m;
   }
@@ -253,16 +268,18 @@ class _CelestialRevealDialogState extends State<CelestialRevealDialog>
   @override
   Widget build(BuildContext context) => Dialog.fullscreen(
     backgroundColor: _scene.palette[3],
-    child: LayoutBuilder(
-      builder: (context, screen) => SingleChildScrollView(
-        clipBehavior: Clip.none,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: screen.maxHeight),
-          child: AnimatedBuilder(
-            animation: _reveal,
-            child: CardMedia(cardId: widget.cardId),
-            builder: (context, artwork) =>
-                _scenery(context, screen.biggest, artwork!),
+    child: SafeArea(
+      child: LayoutBuilder(
+        builder: (context, screen) => SingleChildScrollView(
+          clipBehavior: Clip.none,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: screen.maxHeight),
+            child: AnimatedBuilder(
+              animation: _reveal,
+              child: CardMedia(cardId: widget.cardId),
+              builder: (context, artwork) =>
+                  _scenery(context, screen.biggest, artwork!),
+            ),
           ),
         ),
       ),

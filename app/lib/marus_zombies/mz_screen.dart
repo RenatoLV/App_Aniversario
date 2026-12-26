@@ -321,7 +321,9 @@ class _MarusZombiesScreenState extends State<MarusZombiesScreen> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 980),
             child: ListView(
-              padding: const EdgeInsets.all(20),
+              padding:
+                  MediaQuery.paddingOf(context).copyWith(top: 0) +
+                  const EdgeInsets.all(20),
               children: [
                 Container(
                   padding: const EdgeInsets.all(22),

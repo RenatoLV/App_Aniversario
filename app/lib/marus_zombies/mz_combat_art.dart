@@ -237,9 +237,7 @@ void mzPaintDefeatedCutout(
 }) {
   final t = e.progress(time), fade = 1 - t;
   if (fade <= .1) return;
-  final size = e.enemy == MzEnemy.boss
-      ? cw * 1.55
-      : math.min(cw * .95, ch * 1.6);
+  final size = mzActorSize(cw, ch, e.enemy);
   c.saveLayer(
     Rect.fromCenter(
       center: pos.translate(0, -ch * .4),
@@ -262,7 +260,6 @@ void mzPaintDefeatedCutout(
     armed: e.armed,
     hurt: .7,
     walking: false,
-    refinedBoss: refinedBoss,
   );
   c.restore();
 }
@@ -353,6 +350,57 @@ void mzPaintCombatEffect(
           );
         }
       }
+    }
+    return;
+  }
+  if (f.type == 'smash') {
+    final life = (f.ttl / .5).clamp(0.0, 1.0),
+        t = reducedMotion ? .5 : 1 - life;
+    final foot = pos.translate(0, ch * .25);
+    c.drawOval(
+      Rect.fromCenter(
+        center: foot,
+        width: cw * (.5 + t * 1.3),
+        height: ch * (.18 + t * .4),
+      ),
+      Paint()
+        ..color = const Color(0xfff3dfb0).withValues(alpha: life * .8)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4 * life + 1,
+    );
+    for (var i = 0; i < 7; i++) {
+      final a = math.pi + i * math.pi / 6;
+      c.drawCircle(
+        foot.translate(
+          math.cos(a) * cw * (.2 + t * .7),
+          math.sin(a) * ch * t * .9,
+        ),
+        cw * .07 * life,
+        Paint()..color = const Color(0xffa9804e),
+      );
+    }
+    return;
+  }
+  if (f.type == 'swipe') {
+    // Three claw marks sweep the whole row.
+    final life = (f.ttl / .5).clamp(0.0, 1.0),
+        t = reducedMotion ? .6 : Curves.easeOut.transform(1 - life);
+    final from = point(f.row, 0).dx, to = point(f.row, 9).dx;
+    for (var i = -1; i <= 1; i++) {
+      final y = pos.dy + i * ch * .2, x = from + (to - from) * t;
+      c.drawPath(
+        Path()
+          ..moveTo(math.max(from, x - cw * 3), y + ch * .06)
+          ..quadraticBezierTo(x - cw, y - ch * .1, x, y)
+          ..quadraticBezierTo(
+            x - cw,
+            y + ch * .05,
+            math.max(from, x - cw * 3),
+            y + ch * .06,
+          )
+          ..close(),
+        Paint()..color = const Color(0xfffff6dc).withValues(alpha: life),
+      );
     }
     return;
   }

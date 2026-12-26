@@ -56,7 +56,7 @@ class _LeapScreenState extends State<LeapScreen>
   /// after a moment, so that a drag does not begin with a pull.
   final Map<int, (double, double)> _holds = {};
   final Set<int> _dragging = {};
-  static const _holdDelay = .12;
+  static const _holdDelay = .06;
 
   void _steerHolds() => _holds.removeWhere((pointer, hold) {
     if (_game.clock - hold.$1 < _holdDelay) return false;
@@ -74,6 +74,15 @@ class _LeapScreenState extends State<LeapScreen>
   bool _tiltEnabled = false;
   double _tiltDirection = 0;
   double? _tiltNeutral;
+  final _tiltClock = Stopwatch()..start();
+  int _tiltAt = 0;
+
+  /// The sensor only works while the cat is climbing.
+  void _syncTilt() {
+    final tilt = _tiltSubscription;
+    if (tilt == null || tilt.isPaused != _running) return;
+    _running ? tilt.resume() : tilt.pause();
+  }
 
   Future<void> _toggleTilt() async {
     if (_tiltEnabled) {
@@ -100,7 +109,12 @@ class _LeapScreenState extends State<LeapScreen>
             final target = delta.abs() < .45
                 ? 0.0
                 : (delta / 3.6).clamp(-1.0, 1.0);
-            _tiltDirection += (target - _tiltDirection) * .18;
+            // The same smoothness whatever the speed of the sensor.
+            final now = _tiltClock.elapsedMicroseconds;
+            final dt = ((now - _tiltAt) / 1e6).clamp(0.0, .1);
+            _tiltAt = now;
+            _tiltDirection +=
+                (target - _tiltDirection) * (1 - math.exp(-dt / .1));
           },
           onError: (Object error) {
             _tiltSubscription?.cancel();
@@ -119,6 +133,7 @@ class _LeapScreenState extends State<LeapScreen>
             );
           },
         );
+    _syncTilt();
   }
 
   bool _left = false,
@@ -198,6 +213,7 @@ class _LeapScreenState extends State<LeapScreen>
 
   /// Breathing, tail and blinks rest while paused or with reduced motion.
   void _syncIdle() {
+    _syncTilt();
     final still = _paused || MediaQuery.disableAnimationsOf(context);
     if (still) {
       _breath.stop();
@@ -243,9 +259,13 @@ class _LeapScreenState extends State<LeapScreen>
     );
     if (_game.coins > coins) {
       GameAudio.instance.play(GameSfx.coin);
-      widget.store.collectLeapCoins(_game.coins - coins, goal: DailyGoal.climb);
+      _unpaid += _game.coins - coins;
       if (!MediaQuery.disableAnimationsOf(context)) _joy.forward(from: 0);
       HapticFeedback.selectionClick();
+    }
+    // Every payment writes the whole save: coins travel together.
+    if (_unpaid > 0 && (_game.over || _game.clock - _paidAt >= 5)) {
+      _flushCoins();
     }
     if (_game.rockets > rockets) {
       GameAudio.instance.play(GameSfx.rocket);
@@ -279,6 +299,7 @@ class _LeapScreenState extends State<LeapScreen>
       HapticFeedback.mediumImpact();
     }
     if (_game.over) {
+      _syncTilt();
       _physics.stop();
       _fall.forward(from: 0);
       _record();
@@ -298,6 +319,19 @@ class _LeapScreenState extends State<LeapScreen>
       _lastHudClock = _game.clock;
       setState(() {});
     }
+  }
+
+  int _unpaid = 0;
+  double _paidAt = 0;
+  void _flushCoins({bool leaving = false}) {
+    _paidAt = _game.clock;
+    if (_unpaid == 0) return;
+    final coins = _unpaid;
+    _unpaid = 0;
+    void pay() =>
+        unawaited(widget.store.collectLeapCoins(coins, goal: DailyGoal.climb));
+    // The menu listens to the wallet and cannot rebuild while this closes.
+    leaving ? scheduleMicrotask(pay) : pay();
   }
 
   /// The record goes first: closing the app must not leave only the summary.
@@ -326,6 +360,7 @@ class _LeapScreenState extends State<LeapScreen>
 
   /// From the pause: the run it ends still counts for the record.
   Future<void> _restart() async {
+    _flushCoins();
     await _record();
     if (!mounted) return;
     GameAudio.instance.pauseGame(false);
@@ -335,6 +370,7 @@ class _LeapScreenState extends State<LeapScreen>
   void _start() {
     setState(() {
       _game = LeapGame();
+      _paidAt = 0;
       _lastHudClock = 0;
       _started = true;
       _paused = false;
@@ -367,6 +403,7 @@ class _LeapScreenState extends State<LeapScreen>
     if (pause) {
       _physics.stop();
       _record();
+      _flushCoins();
     } else {
       _lastTick = null;
       if (!_physics.isActive) _physics.start();
@@ -466,6 +503,8 @@ class _LeapScreenState extends State<LeapScreen>
     ];
     await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
       showDragHandle: true,
       builder: (context) => StatefulBuilder(
         builder: (context, setSheet) => SafeArea(
@@ -624,6 +663,7 @@ class _LeapScreenState extends State<LeapScreen>
   void dispose() {
     // However the screen goes away, the record stays and the music returns.
     unawaited(_record());
+    _flushCoins(leaving: true);
     GameAudio.instance.pauseGame(false);
     _tiltSubscription?.cancel();
     WidgetsBinding.instance.removeObserver(this);
@@ -656,7 +696,7 @@ class _LeapScreenState extends State<LeapScreen>
         key: const ValueKey('leap-fold-umbrella'),
         behavior: HitTestBehavior.opaque,
         onTap: _foldUmbrella,
-        child: child,
+        child: MouseRegion(cursor: SystemMouseCursors.click, child: child),
       ),
     );
   }
@@ -836,7 +876,11 @@ class _LeapScreenState extends State<LeapScreen>
               constraints: const BoxConstraints(maxWidth: 480),
               child: LayoutBuilder(
                 builder: (context, c) {
-                  final scale = c.maxWidth / LeapGame.width;
+                  // In a short window the world is narrower, never closer.
+                  final scale = math.min(
+                    c.maxWidth / LeapGame.width,
+                    c.maxHeight / 620,
+                  );
                   _height = c.maxHeight / scale;
                   final catSize = 60 * scale;
                   return RepaintBoundary(
@@ -873,6 +917,15 @@ class _LeapScreenState extends State<LeapScreen>
                                       _dragging.contains(e.pointer)) {
                                     _dragging.add(e.pointer);
                                     _holds.remove(e.pointer);
+                                    // Turning back answers at once instead of
+                                    // after undoing the whole drag.
+                                    final reach = 60 * scale;
+                                    if (dx.abs() > reach) {
+                                      _dragOrigins[e.pointer] = Offset(
+                                        e.localPosition.dx - dx.sign * reach,
+                                        origin.dy,
+                                      );
+                                    }
                                     _touches[e.pointer] = (dx / (60 * scale))
                                         .clamp(-1.0, 1.0);
                                   }
@@ -1608,14 +1661,14 @@ class LeapWorldPainter extends CustomPainter {
     canvas.save();
     canvas.translate(at.dx, at.dy);
     final bounds = Rect.fromLTWH(-width / 2, -23, width, 30);
-    canvas.drawOval(
-      bounds.inflate(5),
-      Paint()
-        ..color = color.withValues(
-          alpha: .18 + math.sin(game.clock * 6 + seed) * .06,
-        )
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
-    );
+    // Two soft edges look like a blur and cost a tenth.
+    final glow = .18 + math.sin(game.clock * 6 + seed) * .06;
+    for (final (grow, part) in const [(10.0, .35), (4.0, .5)]) {
+      canvas.drawOval(
+        bounds.inflate(grow),
+        Paint()..color = color.withValues(alpha: glow * part),
+      );
+    }
     if (space) {
       canvas.drawPath(
         Path()
@@ -2229,14 +2282,22 @@ class LeapWorldPainter extends CustomPainter {
           ..close();
         if (storm) {
           final pulse = .58 + math.sin(game.clock * 9 + platform.id) * .22;
-          canvas.drawPath(
-            path,
-            Paint()
-              ..color = const Color(0xff77ddff).withValues(alpha: pulse)
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 9
-              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
-          );
+          for (final (wide, part) in const [
+            (20.0, .16),
+            (12.0, .24),
+            (6.0, .4),
+          ]) {
+            canvas.drawPath(
+              path,
+              Paint()
+                ..color = const Color(
+                  0xff77ddff,
+                ).withValues(alpha: pulse * part)
+                ..style = PaintingStyle.stroke
+                ..strokeJoin = StrokeJoin.round
+                ..strokeWidth = wide,
+            );
+          }
           canvas.drawPath(
             path,
             Paint()
@@ -2640,28 +2701,29 @@ class LeapWorldPainter extends CustomPainter {
           );
       }
 
-      final gain = TextPainter(
-        text: TextSpan(
+      // Eight steps of fading, kept between coins.
+      final step = (fade * 8).ceil() / 8;
+      final gain = textCache.get(
+        ('leap-gain', burst.value, step),
+        () => TextSpan(
           text: '+${burst.value}',
           style: TextStyle(
-            color: Colors.white.withValues(alpha: fade),
+            color: Colors.white.withValues(alpha: step),
             fontSize: burst.value >= 5 ? 16 : 14,
             fontWeight: FontWeight.w900,
             shadows: [
               Shadow(
-                color: const Color(0xff23173a).withValues(alpha: fade),
+                color: const Color(0xff23173a).withValues(alpha: step),
                 blurRadius: 4,
               ),
             ],
           ),
         ),
-        textDirection: TextDirection.ltr,
-      )..layout();
+      );
       gain.paint(
         canvas,
         Offset(-gain.width / 2, -16 - p * 28 - gain.height / 2),
       );
-      gain.dispose(); // Fades on every frame, so it is not worth caching.
       canvas.restore();
     }
   }
@@ -2936,18 +2998,10 @@ class LeapWorldPainter extends CustomPainter {
         : ((altitude - zoneStart) / 700).clamp(0.0, 1.0);
     final blendOut = ((zoneEnd - altitude) / 700).clamp(0.0, 1.0);
     final alpha = math.min(blendIn, blendOut);
-    // The layer is only for the fade between two worlds.
-    if (alpha >= 1) {
-      canvas.save();
-    } else {
-      canvas.saveLayer(
-        Rect.fromLTWH(0, 0, 360, height),
-        Paint()
-          ..color = Colors.white.withValues(
-            alpha: alpha * alpha * (3 - 2 * alpha),
-          ),
-      );
-    }
+    // Every stroke fades by itself: a layer of the whole screen cost more than
+    // all of them together.
+    final fade = alpha * alpha * (3 - 2 * alpha);
+    if (fade <= 0) return;
     final paint = Paint()..strokeWidth = 1.5;
     for (var i = 0; i < 12; i++) {
       final x = 18.0 + (i * 83.0) % 324;
@@ -2955,7 +3009,7 @@ class LeapWorldPainter extends CustomPainter {
       final at = Offset(x, y);
       switch (zone) {
         case LeapWorldZone.underground:
-          paint.color = const Color(0xffc596bd).withValues(alpha: .22);
+          paint.color = const Color(0xffc596bd).withValues(alpha: .22 * fade);
           canvas.drawOval(
             Rect.fromCenter(center: at, width: 23, height: 10),
             paint,
@@ -2966,11 +3020,11 @@ class LeapWorldPainter extends CustomPainter {
             paint,
           );
         case LeapWorldZone.meadow:
-          paint.color = const Color(0xff488e69).withValues(alpha: .25);
+          paint.color = const Color(0xff488e69).withValues(alpha: .25 * fade);
           canvas.drawLine(at, at + const Offset(0, 15), paint);
           for (var petal = 0; petal < 5; petal++) {
             final angle = petal * math.pi * 2 / 5;
-            paint.color = const Color(0xffffdaa1).withValues(alpha: .45);
+            paint.color = const Color(0xffffdaa1).withValues(alpha: .45 * fade);
             canvas.drawCircle(
               at + Offset(math.cos(angle) * 4, math.sin(angle) * 4),
               3,
@@ -2979,7 +3033,7 @@ class LeapWorldPainter extends CustomPainter {
           }
         case LeapWorldZone.neighborhood:
         case LeapWorldZone.city:
-          paint.color = const Color(0xffe9f5ee).withValues(alpha: .35);
+          paint.color = const Color(0xffe9f5ee).withValues(alpha: .35 * fade);
           final bird = Path()
             ..moveTo(x - 8, y + 3)
             ..quadraticBezierTo(x - 4, y - 3, x, y)
@@ -2989,7 +3043,7 @@ class LeapWorldPainter extends CustomPainter {
           paint.style = PaintingStyle.fill;
         case LeapWorldZone.skyscrapers:
         case LeapWorldZone.upperSky:
-          paint.color = const Color(0xffeef8ff).withValues(alpha: .18);
+          paint.color = const Color(0xffeef8ff).withValues(alpha: .18 * fade);
           canvas.drawOval(
             Rect.fromCenter(center: at, width: 46, height: 9),
             paint,
@@ -3003,12 +3057,12 @@ class LeapWorldPainter extends CustomPainter {
             paint,
           );
         case LeapWorldZone.space:
-          paint.color = const Color(0xffcbb0ed).withValues(alpha: .13);
+          paint.color = const Color(0xffcbb0ed).withValues(alpha: .13 * fade);
           canvas.drawOval(
             Rect.fromCenter(center: at, width: 64, height: 23),
             paint,
           );
-          paint.color = const Color(0xffffe4a8).withValues(alpha: .55);
+          paint.color = const Color(0xffffe4a8).withValues(alpha: .55 * fade);
           canvas.drawLine(
             at - const Offset(3, 0),
             at + const Offset(3, 0),
@@ -3020,7 +3074,7 @@ class LeapWorldPainter extends CustomPainter {
             paint,
           );
         case LeapWorldZone.heaven:
-          paint.color = const Color(0xffcfab54).withValues(alpha: .3);
+          paint.color = const Color(0xffcfab54).withValues(alpha: .3 * fade);
           canvas.drawCircle(at, 4, paint);
           canvas.drawLine(
             at + const Offset(-8, 0),
@@ -3034,7 +3088,6 @@ class LeapWorldPainter extends CustomPainter {
           );
       }
     }
-    canvas.restore();
   }
 
   void _caveSkeleton(Canvas canvas, Offset at, double alpha, bool flipped) {
@@ -3085,12 +3138,12 @@ class LeapWorldPainter extends CustomPainter {
       topLeft: const Radius.circular(64),
       topRight: const Radius.circular(64),
     );
-    canvas.drawRRect(
-      arch,
-      Paint()
-        ..color = const Color(0xffffdf72)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 18),
-    );
+    for (final grow in const [30.0, 22.0, 14.0, 7.0]) {
+      canvas.drawRRect(
+        arch.inflate(grow),
+        Paint()..color = const Color(0x2effdf72),
+      );
+    }
     canvas.drawRRect(
       arch,
       Paint()

@@ -9,12 +9,12 @@ La animación solo presenta el resultado: no cambia precios ni probabilidades (e
 | `lib/pack_styles.dart` | Movimientos y momentos de sonido |
 | `lib/card_reveal_art.dart` | Carta obtenida: luz por rareza, cinta, marco metálico y fila de diez |
 | `lib/card_foil.dart` | Relieve de los foils, en la carta obtenida y en la colección |
-| `lib/pack_props.dart` | Objetos que usa el gato: lana, cuerda, varita, lazo, sombrilla |
+| `lib/pack_props.dart` | Objetos que usa el gato: lana, cuerda, varita, tijeras, globo, caña, espejo… |
 | `lib/opening_bag.dart` | Elección sin repetir, compartida con la música |
 | `lib/pack_opening.dart` | Dibujo del sobre, las cintas, el gato y los diez sobres |
 | `lib/pack_summary.dart` | Resumen de las diez cartas y barra de legendaria asegurada |
 | `lib/ten_pack_table.dart` | Las diez cartas boca abajo y el aviso de una celestial |
-| `lib/celestial_scenes.dart` | Las cinco escenas celestiales |
+| `lib/celestial_scenes.dart` | Las siete escenas celestiales |
 | `lib/celestial_reveal.dart` | Pantalla de la carta celestial, con textos, sonidos y botones |
 | `tool/create_pack_sfx.py` | Genera los sonidos `pack_*` y `celestial_*` |
 
@@ -31,13 +31,13 @@ Con las animaciones reducidas se salta todo y la carta aparece de inmediato.
 
 ## Variantes
 
-- **Un sobre** (`PackStyle`), los dos gatos: tirón de la cinta, mordida, zarpazo, salto encima y sacudida.
-- **Solo Maru:** cabezazo, bola de lana, cuerda, escarbar y estornudo.
-- **Solo Lady:** varita mágica, beso, baile con cinta, lazo y sombrilla.
-- **Lote** (`MultiPackStyle`): lluvia, abanico, torre, rueda y caja de regalo.
-- **Celestial** (`CelestialScene`): eclipse, cometa, gato de estrellas, portal y puertas del cielo.
+- **Un sobre** (`PackStyle`), los dos gatos: tirón de la cinta, mordida, zarpazo, salto encima, sacudida, tijeras y globo.
+- **Solo Maru:** cabezazo, bola de lana, cuerda, escarbar, estornudo, caña de pescar y patineta.
+- **Solo Lady:** varita mágica, beso, baile con cinta, lazo, sombrilla, canción y espejo.
+- **Lote** (`MultiPackStyle`): lluvia, abanico, torre, rueda, caja de regalo, tren y malabares.
+- **Celestial** (`CelestialScene`): eclipse, cometa, gato de estrellas, portal, puertas del cielo, aurora y reloj.
 
-Cada gato tiene su propia ronda de diez. Todas salen una vez antes de repetirse, y nunca dos veces seguidas. `OpeningBag` guarda la ronda en el teléfono (`packs.styles.*`), así que sigue al reabrir la app; las celestiales la reinician.
+Cada gato tiene su propia ronda de catorce. Todas salen una vez antes de repetirse, y nunca dos veces seguidas. `OpeningBag` guarda la ronda en el teléfono (`packs.styles.*`), así que sigue al reabrir la app; las celestiales la reinician.
 
 ## Agregar una
 

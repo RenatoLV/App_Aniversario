@@ -61,7 +61,7 @@ void main() {
       expect(restored.freePowers[0], 2);
       expect((before['freePowers'] as List)[0], 3);
       final legacy = Map<String, dynamic>.from(before)..remove('freePowers');
-      expect(MzSimulation.fromJson(legacy).freePowers, [0, 0, 0]);
+      expect(MzSimulation.fromJson(legacy).freePowers, [0, 0, 0, 0, 0]);
     },
   );
 

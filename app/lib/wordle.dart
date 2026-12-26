@@ -272,13 +272,13 @@ String normalizeWordle(String word) => word
 Future<void>? _dictionaryLoad;
 
 Future<void> _readVocabulary() async {
-  final validWord = RegExp(r'^[A-ZÑ]{5}$');
   // It already holds every five-letter word of both Hunspell dictionaries.
   final raw = await rootBundle.loadString('assets/wordle_expanded.txt');
-  for (final line in const LineSplitter().convert(raw)) {
-    final word = normalizeWordle(line);
-    if (validWord.hasMatch(word)) _dictionary.add(word);
-  }
+  // The file is kept ready to use (a test checks it): cleaning nine thousand
+  // lines here held the first frames of the game.
+  _dictionary.addAll(
+    const LineSplitter().convert(raw).where((word) => word.length == 5),
+  );
 }
 
 final _dictionary = {
@@ -909,8 +909,7 @@ class _WordleScreenState extends State<WordleScreen>
             ],
           ),
           actions: [
-            if (_finished)
-              _CopyResult(copy: _copyResult),
+            if (_finished) _CopyResult(copy: _copyResult),
             TextButton(
               onPressed: () => Navigator.pop(dialog),
               child: const Text('Cerrar'),

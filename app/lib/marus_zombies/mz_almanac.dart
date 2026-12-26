@@ -85,6 +85,9 @@ class _Entry {
           MzEnemy.mecha || MzEnemy.shield || MzEnemy.boss => Icons.settings,
           MzEnemy.mummy || MzEnemy.pharaoh => Icons.account_balance,
           MzEnemy.corsair || MzEnemy.parrot || MzEnemy.cannon => Icons.sailing,
+          MzEnemy.paper => Icons.newspaper,
+          MzEnemy.giant => Icons.fitness_center,
+          MzEnemy.imp => Icons.local_fire_department,
           _ => Icons.pets,
         }
       : switch (cat!) {
@@ -329,7 +332,10 @@ class _MzAlmanacScreenState extends State<MzAlmanacScreen>
                     ),
                   ),
                   SizedBox(
-                    height: 48,
+                    height: math.max(
+                      48,
+                      MediaQuery.textScalerOf(context).scale(14) + 34,
+                    ),
                     child: ListView(
                       scrollDirection: Axis.horizontal,
                       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -988,6 +994,12 @@ String _enemyAbility(MzEnemy e) => switch (e) {
     'Se lleva al defensor que alcanza; derrotarlo permite recuperar al gato.',
   MzEnemy.boss =>
     'Amenaza de tres fases: cambia de carril, convoca invasores y, con menos vida, añade pisotones anunciados.',
+  MzEnemy.paper =>
+    'Camina tranquila mientras lee. Si le rompes el diario, se enfurece y avanza mucho más rápido.',
+  MzEnemy.giant =>
+    'Aplasta de un golpe casi cualquier defensa. Cuando pierde la mitad de la vida, lanza a su diablilla por encima de tus gatos.',
+  MzEnemy.imp =>
+    'Pequeña, rápida y frágil. Llega volando desde la espalda del Gatantúar.',
   MzEnemy.miner => 'Aparece detrás de las líneas defensoras.',
   MzEnemy.corsair => 'Entra al tablero balanceándose desde una cuerda.',
   _ =>
@@ -1069,7 +1081,11 @@ class _Portrait extends CustomPainter {
   void paint(Canvas c, Size s) {
     final size =
         math.min(s.width * .84, s.height * .82) *
-        (entry.enemy == MzEnemy.boss ? .88 : 1);
+        (entry.enemy == MzEnemy.boss
+            ? .88
+            : entry.enemy == MzEnemy.imp
+            ? .75
+            : 1);
     if (silhouette) {
       c.saveLayer(
         Offset.zero & s,

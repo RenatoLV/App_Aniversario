@@ -103,18 +103,15 @@ void main() {
     s.invaders.clear();
     expect(a.events(s), isEmpty);
   });
-  test(
-    'pause and restored snapshots generate no catch-up cues',
-    () {
-      final s = lawn()
-        ..spawn(MzEnemy.common, 2, x: 7)
-        ..paused = true;
-      final a = MzCombatAudio();
-      expect(advance(a, s, .5), isEmpty);
-      final restored = MzSimulation.fromJson(s.toJson());
-      expect(a.events(restored), isEmpty);
-    },
-  );
+  test('pause and restored snapshots generate no catch-up cues', () {
+    final s = lawn()
+      ..spawn(MzEnemy.common, 2, x: 7)
+      ..paused = true;
+    final a = MzCombatAudio();
+    expect(advance(a, s, .5), isEmpty);
+    final restored = MzSimulation.fromJson(s.toJson());
+    expect(a.events(restored), isEmpty);
+  });
   test('voice limits, priorities, small variation and silent states', () {
     final mix = CombatSfxLimiter(random: Random(5));
     const all = [

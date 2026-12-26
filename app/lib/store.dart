@@ -15,6 +15,7 @@ import 'celestial_cards.dart';
 export 'celestial_cards.dart';
 import 'cat_character.dart';
 import 'progress_sync.dart';
+import 'app_state.dart';
 import 'local_vault.dart';
 import 'note_cloud.dart';
 import 'lucky_palace/lucky_prizes.dart';
@@ -756,10 +757,9 @@ class GameStore extends ChangeNotifier {
     _noteWriteError = null;
     _watchNotes(spaceId);
     _noteRetry?.cancel();
-    _noteRetry = Timer.periodic(
-      const Duration(seconds: 12),
-      (_) => _autoRetryNotes(),
-    );
+    _noteRetry = Timer.periodic(const Duration(seconds: 12), (_) {
+      if (appOnScreen) _autoRetryNotes();
+    });
     unawaited(_flushNotes());
     unawaited(_noteCloud.startPresence(spaceId).catchError((_) {}));
   }

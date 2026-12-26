@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+
+import '../text_cache.dart';
 import 'mz_threat_feedback.dart';
 import 'mz_catalog.dart';
 
@@ -32,42 +34,39 @@ void _caption(Canvas c, String label, Rect box, Color fill, double opacity) {
     math.min(23.0, math.min(box.width / 21, box.height * .7)),
   );
   final lines = box.height >= font * 2.5 ? 2 : 1;
-  final stroke = TextPainter(
-    text: TextSpan(
+  // Fades in steps, so the same few texts serve every frame.
+  final shown = (opacity * 10).ceil() / 10;
+  TextStyle style() => TextStyle(
+    fontFamily: 'Fredoka',
+    fontSize: font,
+    fontWeight: FontWeight.w700,
+  );
+  final stroke = textCache.get(
+    ('mz-stroke', label, font, shown, box.width, lines),
+    () => TextSpan(
       text: label,
-      style: TextStyle(
-        fontFamily: 'Fredoka',
-        fontSize: font,
-        fontWeight: FontWeight.w700,
+      style: style().copyWith(
         foreground: Paint()
-          ..color = _ink.withValues(alpha: opacity)
+          ..color = _ink.withValues(alpha: shown)
           ..style = PaintingStyle.stroke
           ..strokeWidth = math.max(1.5, font * .13),
       ),
     ),
-    textDirection: TextDirection.ltr,
+    maxWidth: box.width,
     maxLines: lines,
-    ellipsis: '…',
-  )..layout(maxWidth: box.width);
-  final text = TextPainter(
-    text: TextSpan(
+  );
+  final text = textCache.get(
+    ('mz-fill', label, font, shown, box.width, lines, fill),
+    () => TextSpan(
       text: label,
-      style: TextStyle(
-        fontFamily: 'Fredoka',
-        fontSize: font,
-        fontWeight: FontWeight.w700,
-        color: fill.withValues(alpha: opacity),
-      ),
+      style: style().copyWith(color: fill.withValues(alpha: shown)),
     ),
-    textDirection: TextDirection.ltr,
+    maxWidth: box.width,
     maxLines: lines,
-    ellipsis: '…',
-  )..layout(maxWidth: box.width);
+  );
   final pos = box.center - Offset(text.width / 2, text.height / 2);
   stroke.paint(c, pos);
   text.paint(c, pos);
-  stroke.dispose();
-  text.dispose();
 }
 
 /// Ground FX painted before entities; all cues refer to actual invader arrivals.
@@ -280,9 +279,11 @@ void mzPaintThreatHeader(
       c.restore();
       return;
     }
-    final text = TextPainter(
-      text: TextSpan(
-        text: '${threats.bossHp.ceil()} / ${threats.bossMaximum.ceil()}',
+    final life = '${threats.bossHp.ceil()} / ${threats.bossMaximum.ceil()}';
+    final text = textCache.get(
+      ('mz-boss', life, height),
+      () => TextSpan(
+        text: life,
         style: TextStyle(
           fontFamily: 'Nunito',
           fontWeight: FontWeight.w900,
@@ -290,10 +291,8 @@ void mzPaintThreatHeader(
           color: Colors.white,
         ),
       ),
-      textDirection: TextDirection.ltr,
-    )..layout();
+    );
     text.paint(c, Offset(rect.center.dx - text.width / 2, track.bottom + 1));
-    text.dispose();
   }
   c.restore();
 }

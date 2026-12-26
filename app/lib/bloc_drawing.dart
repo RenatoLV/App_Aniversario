@@ -18,6 +18,7 @@ class _BlocDrawingDialogState extends State<BlocDrawingDialog> {
   double width = 5;
   String tool = 'Lápiz';
   bool saving = false;
+  int? _pen;
   @override
   void initState() {
     super.initState();
@@ -44,13 +45,24 @@ class _BlocDrawingDialogState extends State<BlocDrawingDialog> {
 
   Future<void> _save() async {
     setState(() => saving = true);
-    await WidgetsBinding.instance.endOfFrame;
-    final boundary =
-        key.currentContext!.findRenderObject() as RenderRepaintBoundary;
-    final image = await boundary.toImage(pixelRatio: 2);
-    final data = await image.toByteData(format: ui.ImageByteFormat.png);
-    image.dispose();
-    if (mounted) Navigator.pop(context, data!.buffer.asUint8List());
+    try {
+      await WidgetsBinding.instance.endOfFrame;
+      final boundary =
+          key.currentContext!.findRenderObject() as RenderRepaintBoundary;
+      final image = await boundary.toImage(pixelRatio: 2);
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
+      if (mounted) Navigator.pop(context, data!.buffer.asUint8List());
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('No se pudo guardar el dibujo.'),
+          action: SnackBarAction(label: 'Reintentar', onPressed: _save),
+        ),
+      );
+    }
   }
 
   static const _tools = [
@@ -122,56 +134,66 @@ class _BlocDrawingDialogState extends State<BlocDrawingDialog> {
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.all(14),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(20),
-                  child: LayoutBuilder(
-                    builder: (context, c) {
-                      Offset point(Offset p) => Offset(
-                        (p.dx / c.maxWidth).clamp(0, 1),
-                        (p.dy / c.maxHeight).clamp(0, 1),
-                      );
-                      return RepaintBoundary(
-                        key: key,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTapUp: (d) => setState(() {
-                            redo.clear();
-                            strokes.add(
-                              BlocStroke(
-                                color,
-                                width,
-                                [point(d.localPosition)],
-                                erase: tool == 'Goma',
-                                marker: tool == 'Marcador',
+                // Square on every screen, so a drawing keeps its proportions
+                // when it is edited on another one.
+                child: Center(
+                  child: AspectRatio(
+                    aspectRatio: 1,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(20),
+                      child: LayoutBuilder(
+                        builder: (context, c) {
+                          Offset point(Offset p) => Offset(
+                            (p.dx / c.maxWidth).clamp(0, 1),
+                            (p.dy / c.maxHeight).clamp(0, 1),
+                          );
+                          return RepaintBoundary(
+                            key: key,
+                            // Raw pointer: the line begins under the finger instead of
+                            // after the distance a gesture needs to be recognized.
+                            child: Listener(
+                              behavior: HitTestBehavior.opaque,
+                              onPointerDown: (d) => setState(() {
+                                if (_pen != null || saving) return;
+                                _pen = d.pointer;
+                                redo.clear();
+                                strokes.add(
+                                  BlocStroke(
+                                    color,
+                                    width,
+                                    [point(d.localPosition)],
+                                    erase: tool == 'Goma',
+                                    marker: tool == 'Marcador',
+                                  ),
+                                );
+                              }),
+                              onPointerMove: (d) {
+                                // A second finger or the palm draws nothing.
+                                if (d.pointer != _pen) return;
+                                setState(
+                                  () => strokes.last.points.add(
+                                    point(d.localPosition),
+                                  ),
+                                );
+                              },
+                              onPointerUp: (d) {
+                                if (d.pointer == _pen) _pen = null;
+                              },
+                              onPointerCancel: (d) {
+                                if (d.pointer == _pen) _pen = null;
+                              },
+                              child: CustomPaint(
+                                painter: BlocDrawingPainter(
+                                  strokes,
+                                  initial: initial,
+                                ),
+                                child: const SizedBox.expand(),
                               ),
-                            );
-                          }),
-                          onPanStart: (d) => setState(() {
-                            redo.clear();
-                            strokes.add(
-                              BlocStroke(
-                                color,
-                                width,
-                                [point(d.localPosition)],
-                                erase: tool == 'Goma',
-                                marker: tool == 'Marcador',
-                              ),
-                            );
-                          }),
-                          onPanUpdate: (d) => setState(
-                            () =>
-                                strokes.last.points.add(point(d.localPosition)),
-                          ),
-                          child: CustomPaint(
-                            painter: BlocDrawingPainter(
-                              strokes,
-                              initial: initial,
                             ),
-                            child: const SizedBox.expand(),
-                          ),
-                        ),
-                      );
-                    },
+                          );
+                        },
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -225,7 +247,11 @@ class _BlocDrawingDialogState extends State<BlocDrawingDialog> {
                       child: InkWell(
                         key: ValueKey('ink-$name'),
                         customBorder: const CircleBorder(),
-                        onTap: () => setState(() => color = ink),
+                        onTap: () => setState(() {
+                          color = ink;
+                          // Choosing an ink means drawing, not erasing.
+                          if (tool == 'Goma') tool = 'Lápiz';
+                        }),
                         child: SizedBox.square(
                           dimension: 48,
                           child: Center(
@@ -325,7 +351,7 @@ class BlocDrawingPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..blendMode = stroke.erase ? BlendMode.clear : BlendMode.srcOver;
       Offset at(Offset v) => Offset(v.dx * s.width, v.dy * s.height);
-      if (stroke.points.length == 1) {
+      if (stroke.points.every((v) => v == stroke.points.first)) {
         c.drawCircle(
           at(stroke.points.first),
           p.strokeWidth / 2,

@@ -1,11 +1,18 @@
 import 'mz_catalog.dart';
 
 class MzSpawn {
-  const MzSpawn(this.time, this.row, this.kind, {this.shiny = false});
+  const MzSpawn(
+    this.time,
+    this.row,
+    this.kind, {
+    this.shiny = false,
+    this.wave = 0,
+  });
   final double time;
   final int row;
   final MzEnemy kind;
   final bool shiny;
+  final int wave;
 }
 
 class MzLevel {
@@ -60,53 +67,125 @@ class MzLevel {
       MzWorld.west => [MzEnemy.pianist, if (number >= 3) MzEnemy.miner],
       MzWorld.future => [MzEnemy.mecha, if (number >= 3) MzEnemy.shield],
     },
+    if (id >= 4) MzEnemy.paper,
+    if (hasGiant) ...[MzEnemy.giant, MzEnemy.imp],
     if (boss) MzEnemy.boss,
   ];
 
-  // Explicit opening plus deterministic groups: each world introduces its
-  // special invaders gradually, with a finite end and guaranteed tuna drops.
+  /// The giant closes each world: from its seventh mission, and at the end of
+  /// the first one.
+  bool get hasGiant => id == 9 || (world != MzWorld.patio && number >= 7);
+
+  /// 1 to 60, in the order they are played.
+  int get step => mzWorldOrder.indexOf(world) * 10 + number;
+
+  int get waveCount =>
+      id == 0 ? 4 : 5 + (number ~/ 2) + (mzWorldOrder.indexOf(world) + 1) ~/ 2;
+
+  /// Waves led by a flag: always the last one, and also the middle one when
+  /// the mission is long.
+  bool hugeWave(int wave) =>
+      id > 0 &&
+      (wave == waveCount || (waveCount >= 8 && wave == waveCount ~/ 2));
+
+  static const firstWave = 16.0, waveGap = 21.0;
+
+  /// The invasion in waves, each with a budget that grows. The times are the
+  /// latest possible: clearing the garden brings the next wave sooner.
+  /// It is always the same for a level and seed.
   List<MzSpawn> get spawns {
     final result = <MzSpawn>[];
-    final count = id == 0
-        ? 8
-        : 14 + number * 2 + (world == MzWorld.cemetery ? 1 : world.index) * 3;
-    final choices = enemies
-        .where((e) => e != MzEnemy.boss && e != MzEnemy.flag)
-        .toList();
-    for (var i = 0; i < count; i++) {
-      final row = rows[(i * 3 + seed + id) % rows.length];
-      var kind = i < 3
-          ? MzEnemy.common
-          : choices[(i + seed + number) % choices.length];
-      if (world == MzWorld.west && number >= 3) {
-        if (kind == MzEnemy.miner) kind = MzEnemy.common;
-        if (i == count ~/ 2 || (finale && i == count - 3)) kind = MzEnemy.miner;
-      }
-      result.add(
-        MzSpawn(
-          16 + i * (id == 0 ? 12.0 : 5.5),
-          row,
-          kind,
-          shiny: id >= 7 && i % 9 == 4,
-        ),
-      );
+    var rng = (seed * 31 + id * 7919 + 97) & 0x7fffffff;
+    int random(int max) {
+      rng = (rng * 1664525 + 1013904223) & 0x7fffffff;
+      return (rng >> 8) % max;
     }
-    final start = result.last.time + 14;
-    if (id >= 8) {
-      for (final row in rows) {
-        result.add(MzSpawn(start, row, MzEnemy.flag));
+
+    final choices = enemies
+        .where(
+          (e) => ![
+            MzEnemy.boss,
+            MzEnemy.flag,
+            MzEnemy.giant,
+            MzEnemy.imp,
+          ].contains(e),
+        )
+        .toList();
+    // Every enemy of the mission appears at least once, the new ones first.
+    final debut = choices.reversed.where((e) => e != MzEnemy.common).toList();
+    final bag = <int>[];
+    int nextRow() {
+      if (bag.isEmpty) {
+        bag.addAll(rows);
+        for (var i = bag.length - 1; i > 0; i--) {
+          final j = random(i + 1), row = bag[i];
+          bag[i] = bag[j];
+          bag[j] = row;
+        }
+      }
+      return bag.removeLast();
+    }
+
+    var miners = 0;
+    for (var wave = 1; wave <= waveCount; wave++) {
+      final huge = hugeWave(wave);
+      final at = firstWave + (wave - 1) * (id == 0 ? 19.0 : waveGap);
+      var budget = id == 0
+          ? wave
+          : (1 + wave * (.39 + step * .013) * (huge ? 1.6 : 1)).round();
+      var delay = 0.0;
+      final counts = <MzEnemy, int>{};
+      void add(MzEnemy kind) {
+        counts.update(kind, (n) => n + 1, ifAbsent: () => 1);
         result.add(
           MzSpawn(
-            start + 5,
-            row,
-            finale ? MzEnemy.bucket : MzEnemy.common,
-            shiny: row == 2,
+            at + delay,
+            nextRow(),
+            kind,
+            wave: wave,
+            shiny: id >= 4 && result.length % 10 == 6,
           ),
         );
+        delay += huge ? .8 : 1.7;
+      }
+
+      if (huge) {
+        add(id >= 8 ? MzEnemy.flag : MzEnemy.common);
+        if (hasGiant && wave == waveCount) {
+          add(MzEnemy.giant);
+          budget -= MzEnemy.giant.threat ~/ 2;
+        }
+      }
+      while (budget > 0) {
+        final open = choices
+            .where(
+              (e) =>
+                  e.threat <= budget &&
+                  (wave > 2 || e == MzEnemy.common) &&
+                  // They appear behind the defense: only a few per mission.
+                  (e != MzEnemy.miner || miners < 3) &&
+                  (![
+                        MzEnemy.cannon,
+                        MzEnemy.pianist,
+                        MzEnemy.parrot,
+                        MzEnemy.corsair,
+                      ].contains(e) ||
+                      (counts[e] ?? 0) < 2),
+            )
+            .toList();
+        final first = debut.where(open.contains).firstOrNull;
+        final kind = first ?? open[random(open.length)];
+        debut.remove(kind);
+        if (kind == MzEnemy.miner) miners++;
+        budget -= kind.threat;
+        add(kind);
       }
     }
-    if (boss) result.add(MzSpawn(start + 10, 2, MzEnemy.boss));
-    result.sort((a, b) => a.time.compareTo(b.time));
+    if (boss) {
+      result.add(
+        MzSpawn(result.last.time + 12, 2, MzEnemy.boss, wave: waveCount + 1),
+      );
+    }
     return result;
   }
 }

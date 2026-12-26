@@ -8,13 +8,18 @@ class SpaceShotsArt {
   /// Allies are slim, bright and have no outline. Enemy fire is round, dark
   /// edged and sits on a red halo, whatever its color: the shape alone says
   /// who fired it.
-  static void bullet(Canvas canvas, SpaceBullet b, double t) {
+  static void bullet(
+    Canvas canvas,
+    SpaceBullet b,
+    double t, {
+    double fadeOutY = -60,
+  }) {
     final color = Color(b.colorHex);
     // Shots pop out instead of appearing full size, and leave the arena
     // getting smaller, as if they went far away.
     var size = t == 0 ? 1.0 : (.45 + b.age * 6).clamp(0.0, 1.0);
     if (b.y < 20) {
-      size *= (1 - (20 - b.y) / (20 - SpaceInvadersGame.fadeOutY)).clamp(0, 1);
+      size *= (1 - (20 - b.y) / (20 - fadeOutY)).clamp(0, 1);
     }
     canvas
       ..save()

@@ -586,9 +586,11 @@ class _SweetScreenState extends State<SweetScreen>
     }
     final delta = end - _dragStart!;
     if (delta.distance < 12) return;
-    // Wait for a clear axis instead of guessing on a diagonal gesture.
+    // Wait for a clear axis; the longer the drag, the smaller the lead one
+    // axis needs. An exact diagonal still asks for nothing.
     if (math.max(delta.dx.abs(), delta.dy.abs()) <
-        math.min(delta.dx.abs(), delta.dy.abs()) * 1.25) {
+        math.min(delta.dx.abs(), delta.dy.abs()) *
+            (delta.distance < 28 ? 1.25 : 1.08)) {
       return;
     }
     _dragStart = null; // At most one adjacent swap per continuous drag.
@@ -862,7 +864,10 @@ class _SweetScreenState extends State<SweetScreen>
                     final boardSize = math.min(
                       available,
                       wide
-                          ? math.min(700.0, c.maxHeight - (split ? 24 : 230))
+                          ? (c.maxHeight - (split ? 24 : 230)).clamp(
+                              200.0,
+                              700.0,
+                            )
                           : math.max(220.0, c.maxHeight - 290),
                     );
                     final moving = <int, Offset>{};

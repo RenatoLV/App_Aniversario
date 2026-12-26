@@ -16,40 +16,39 @@ class SpaceInk {
   final bool flash;
   final double weight;
 
+  // Hundreds of strokes per frame share these two pens.
+  static final _edge = Paint()
+    ..color = plum
+    ..style = PaintingStyle.stroke
+    ..strokeJoin = StrokeJoin.round;
+  static final _fill = Paint();
+
+  Paint get _outline => _edge..strokeWidth = weight * 2;
+  Paint _paint(Color color) => _fill..color = flash ? Colors.white : color;
+
   void shape(Path path, Color color, {bool outline = true}) {
-    if (outline) {
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = plum
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = weight * 2
-          ..strokeJoin = StrokeJoin.round,
-      );
-    }
-    canvas.drawPath(path, Paint()..color = flash ? Colors.white : color);
+    if (outline) canvas.drawPath(path, _outline);
+    canvas.drawPath(path, _paint(color));
   }
 
   void poly(List<Offset> points, Color color, {bool outline = true}) =>
       shape(Path()..addPolygon(points, true), color, outline: outline);
 
-  void oval(Rect rect, Color color, {bool outline = true}) =>
-      shape(Path()..addOval(rect), color, outline: outline);
+  void oval(Rect rect, Color color, {bool outline = true}) {
+    if (outline) canvas.drawOval(rect, _outline);
+    canvas.drawOval(rect, _paint(color));
+  }
 
-  void dot(Offset at, double radius, Color color, {bool outline = true}) =>
-      oval(
-        Rect.fromCircle(center: at, radius: radius),
-        color,
-        outline: outline,
-      );
+  void dot(Offset at, double radius, Color color, {bool outline = true}) {
+    if (outline) canvas.drawCircle(at, radius, _outline);
+    canvas.drawCircle(at, radius, _paint(color));
+  }
 
-  void box(Rect rect, double radius, Color color, {bool outline = true}) =>
-      shape(
-        Path()
-          ..addRRect(RRect.fromRectAndRadius(rect, Radius.circular(radius))),
-        color,
-        outline: outline,
-      );
+  void box(Rect rect, double radius, Color color, {bool outline = true}) {
+    final round = RRect.fromRectAndRadius(rect, Radius.circular(radius));
+    if (outline) canvas.drawRRect(round, _outline);
+    canvas.drawRRect(round, _paint(color));
+  }
 
   void line(Path path, Color color, double width) => canvas.drawPath(
     path,
@@ -170,6 +169,15 @@ class SpaceInk {
 
   static final _texts = <Object, (TextPainter, TextPainter)>{};
 
+  /// The labels stay between frames, not after closing the game.
+  static void forget() {
+    for (final (edge, fill) in _texts.values) {
+      edge.dispose();
+      fill.dispose();
+    }
+    _texts.clear();
+  }
+
   /// Laying out text is the most expensive thing here, so what repeats from
   /// one frame to the next is kept. Sizes and fades move in small steps.
   void text(
@@ -182,9 +190,13 @@ class SpaceInk {
   }) {
     final step = (size * 2).round() / 2, fade = (alpha * 8).round() / 8;
     if (fade <= 0 || step <= 0) return;
-    if (_texts.length > 48) {
-      final oldest = _texts.keys.first;
-      final gone = _texts.remove(oldest)!;
+    final key = (value, step, color, maxWidth, fade);
+    // What was just used goes to the end; the first one is the forgotten one.
+    final known = _texts.remove(key);
+    if (known != null) {
+      _texts[key] = known;
+    } else if (_texts.length >= 96) {
+      final gone = _texts.remove(_texts.keys.first)!;
       gone.$1.dispose();
       gone.$2.dispose();
     }
@@ -203,7 +215,7 @@ class SpaceInk {
       textAlign: TextAlign.center,
       textDirection: TextDirection.ltr,
     )..layout(maxWidth: maxWidth);
-    final (edge, fill) = _texts[(value, step, color, maxWidth, fade)] ??= (
+    final (edge, fill) = _texts[key] ??= (
       build(
         Paint()
           ..style = PaintingStyle.stroke

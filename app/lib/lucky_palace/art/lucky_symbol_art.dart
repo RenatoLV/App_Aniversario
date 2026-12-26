@@ -50,10 +50,12 @@ abstract final class LuckyDrawing {
         ).copyWith(foreground: stroke(outline, width), color: null),
       );
     }
-    draw(
-      ('lucky', text, size, color),
-      () => LuckyPalette.text(size, title: true, color: color),
-    );
+    draw((
+      'lucky',
+      text,
+      size,
+      color,
+    ), () => LuckyPalette.text(size, title: true, color: color));
   }
 
   static void star(Canvas c, Offset center, double radius, Color color) {

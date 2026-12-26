@@ -77,7 +77,8 @@ void main() {
           visuals: art,
         ).paint(Canvas(r), Size(960 + run * 2, 540));
         r.endRecording().dispose();
-        expect(cache.pictureCount, 2);
+        // Only the patio has hedges in front.
+        expect(cache.pictureCount, s.level.world == MzWorld.patio ? 2 : 1);
         art.reset();
         audio.reset();
         threats.reset();

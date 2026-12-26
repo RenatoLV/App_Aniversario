@@ -47,19 +47,23 @@ class MzDefender {
 class MzInvader {
   MzInvader(this.id, this.kind, this.row, {this.x = 9.6, this.shiny = false})
     : hp = kind.health,
-      armor = kind.protection;
+      armor = kind.protection,
+      attack = kind == MzEnemy.giant ? 1.2 : 0;
   final int id;
   final MzEnemy kind;
   int row;
   double x,
       hp,
       armor,
-      attack = 0,
+      attack,
       special = 12,
       slowUntil = 0,
       frozenUntil = 0,
       immuneUntil = 0;
   bool shiny;
+
+  /// The giant already threw its little one.
+  bool thrown = false;
   double lureUntil = 0, lureX = 0;
   int? captive;
   bool get alive => hp > 0;
@@ -79,6 +83,7 @@ class MzInvader {
     'captive': captive,
     'lureUntil': lureUntil,
     'lureX': lureX,
+    if (thrown) 'thrown': true,
   };
   factory MzInvader.fromJson(Map<String, dynamic> j) =>
       MzInvader(
@@ -97,6 +102,7 @@ class MzInvader {
         ..immuneUntil = mzNum(j, 'immune')
         ..lureUntil = mzNum(j, 'lureUntil')
         ..lureX = mzNum(j, 'lureX')
+        ..thrown = j['thrown'] == true
         ..captive = j['captive'] as int?;
 }
 

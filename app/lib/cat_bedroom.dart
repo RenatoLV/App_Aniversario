@@ -127,7 +127,7 @@ class CatBedroomScene extends StatelessWidget {
                     ),
                   ),
                   Positioned(
-                    right: 14,
+                    left: 14,
                     bottom: 14,
                     child: FilledButton.icon(
                       key: const ValueKey('bedroom-light-toggle'),

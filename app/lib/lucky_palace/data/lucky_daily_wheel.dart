@@ -2,6 +2,7 @@ import 'package:sembast/sembast.dart';
 import '../engine/lucky_engine.dart';
 import 'local_lucky_wallet.dart';
 import 'lucky_database.dart';
+import 'lucky_mirror.dart';
 import 'lucky_models.dart';
 
 class LuckyWheelSpin {
@@ -23,12 +24,9 @@ class LuckyDailyWheel {
   final DateTime Function() now;
 
   static const chips = [25, 100, 40, 75, 30, 250, 50, 60];
-  static final _record = luckyRecords.record('wheel.daily.v1');
+  static final _record = LuckyMirror.wheel;
 
-  String get _today {
-    final d = now();
-    return '${d.year}-${'${d.month}'.padLeft(2, '0')}-${'${d.day}'.padLeft(2, '0')}';
-  }
+  String get _today => luckyDay(now());
 
   Future<bool> available() => storage.transaction(
     (tx) async => (await _record.get(tx))?['day'] != _today,

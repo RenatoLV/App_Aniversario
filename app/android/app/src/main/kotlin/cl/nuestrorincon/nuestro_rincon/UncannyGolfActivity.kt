@@ -1,9 +1,11 @@
 package cl.nuestrorincon.nuestro_rincon
 
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.content.pm.ActivityInfo
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.ViewCompat
@@ -28,6 +30,12 @@ class UncannyGolfActivity : GodotActivity() {
         super.onCreate(savedInstanceState)
         game = findViewById(org.godotengine.godot.R.id.godot_fragment_container)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         enterFullscreen()
         keepClearOfCutout()
         // Godot handles direct aiming; only translucent buttons intercept touches.
@@ -47,7 +55,9 @@ class UncannyGolfActivity : GodotActivity() {
         val left = findViewById<View>(R.id.ucg_overlay_left)
         val right = findViewById<View>(R.id.ucg_overlay_right)
         ViewCompat.setOnApplyWindowInsetsListener(left.parent as View) { _, insets ->
-            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            val cutout = insets.getInsets(
+                WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.systemBars()
+            )
             left.translationX = cutout.left.toFloat()
             right.translationX = -cutout.right.toFloat()
             insets
@@ -90,18 +100,39 @@ class UncannyGolfActivity : GodotActivity() {
         }
     }
 
+    /** The key lasts as long as the finger; accessibility clicks send a short one. */
+    @Suppress("ClickableViewAccessibility")
     private fun bindKey(id: Int, code: Int) {
-        findViewById<View>(id).setOnClickListener { sendKey(code) }
+        findViewById<View>(id).apply {
+            setOnClickListener { sendKey(code) }
+            setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        view.isPressed = true
+                        key(code, true)
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        view.isPressed = false
+                        // Never shorter than a physics frame.
+                        val held = event.eventTime - event.downTime
+                        game.postDelayed({ key(code, false) }, (60 - held).coerceAtLeast(0))
+                    }
+                }
+                true
+            }
+        }
+    }
+
+    private fun key(code: Int, down: Boolean) {
+        val now = SystemClock.uptimeMillis()
+        val input = godot?.renderView?.inputHandler ?: return
+        val action = if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP
+        val event = KeyEvent(now, now, action, code, 0)
+        if (down) input.onKeyDown(code, event) else input.onKeyUp(code, event)
     }
 
     private fun sendKey(code: Int) {
-        val now = SystemClock.uptimeMillis()
-        godot?.renderView?.inputHandler?.onKeyDown(code,
-            KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0))
-        // Keep the key pressed long enough for a physics frame.
-        game.postDelayed({
-            godot?.renderView?.inputHandler?.onKeyUp(code,
-                KeyEvent(now, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, code, 0))
-        }, 60)
+        key(code, true)
+        game.postDelayed({ key(code, false) }, 60)
     }
 }

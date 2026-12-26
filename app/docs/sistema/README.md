@@ -8,6 +8,7 @@ Punto de entrada para entender o modificar Anivermaru. Describe el código de la
 | [economia.md](economia.md) | Vas a dar, cobrar o convertir monedas o fichas |
 | [lucky-palace.md](lucky-palace.md) | Vas a tocar el tragamonedas, los raspes, la ruleta o los premios |
 | [miau-invaders.md](miau-invaders.md) | Vas a tocar jefes, disparos, enemigos o el arte de Miau Invaders |
+| [marus-vs-zombies.md](marus-vs-zombies.md) | Vas a tocar oleadas, defensores, zombis, poderes o el arte de Marus vs Zombies |
 | [bomber-miau.md](bomber-miau.md) | Vas a tocar arenas, IA, controles, gatos o premios de Bomber Miau |
 | [tiempo-real.md](tiempo-real.md) | Vas a tocar el multijugador en tiempo real o crear otro juego en línea |
 | [casita.md](casita.md) | Vas a tocar los cuartos, la decoración o los menús de cuidado |
@@ -38,7 +39,7 @@ Punto de entrada para entender o modificar Anivermaru. Describe el código de la
 | Candy Churu Cat | `/sweet` | `match3.dart`, `sweet_levels.dart`, `sweet_screen.dart` ([niveles](candy-churu-cat.md)) | `sweet.*` |
 | Ascenso Maruzon | `/leap` | `leap.dart`, `leap_screen.dart` | `leap.*` |
 | Miau Invaders | `/space-invaders` | `space_invaders/` | `space.*` |
-| Marus vs Zombies | `/marus-zombies` | `marus_zombies/` | `marusZombies.v1` |
+| Marus vs Zombies | `/marus-zombies` | `marus_zombies/` ([guía](marus-vs-zombies.md)) | `marusZombies.v1` |
 | Fútbol de patitas | `/goal` | `football_game.dart`, `football_screen.dart` | dentro de `rincon.v1` |
 | Bomber Miau | `/bomber` | `bomber/` ([guía](bomber-miau.md), [tiempo real](tiempo-real.md)) | dentro de `rincon.v1` |
 | Lucky Palace | `/lucky-palace` | `lucky_palace/` | base local del casino |

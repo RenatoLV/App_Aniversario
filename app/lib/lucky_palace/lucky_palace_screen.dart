@@ -696,6 +696,7 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
 
   @override
   void dispose() {
+    LuckyCabinetPainter.release();
     machineSound.cancel();
     _silenceMachineAudio();
     autoTimer?.cancel();
@@ -1431,8 +1432,8 @@ class _LuckyPalaceScreenState extends State<LuckyPalaceScreen>
           Row(
             children: [
               Expanded(
-                child: SizedBox(
-                  height: 48,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
                   child: TextButton.icon(
                     key: const ValueKey('lucky-details'),
                     onPressed: () => unawaited(_details()),

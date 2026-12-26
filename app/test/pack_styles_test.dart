@@ -17,6 +17,8 @@ import 'package:nuestro_rincon/store.dart';
 import 'package:nuestro_rincon/ten_pack_table.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'wave_two_shots.dart';
+
 const _shots = String.fromEnvironment('PACK_SHOTS');
 
 Future<void> _capture(WidgetTester t, Enum style, int step) async {
@@ -65,12 +67,12 @@ void main() {
     },
   );
 
-  test('Each cat has five openings of its own besides the shared ones', () {
+  test('Each cat has seven openings of its own besides the shared ones', () {
     for (final cat in CatKind.values) {
       final styles = PackStyle.of(cat);
-      expect(styles.where((s) => s.cat == null).length, 5);
-      expect(styles.where((s) => s.cat == cat).length, 5);
-      expect(styles.length, 10);
+      expect(styles.where((s) => s.cat == null).length, 7);
+      expect(styles.where((s) => s.cat == cat).length, 7);
+      expect(styles.length, 14);
     }
   });
 
@@ -79,9 +81,9 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     OpeningBag<PackStyle> open() =>
         OpeningBag(PackStyle.of(CatKind.maru), prefs: prefs, key: 'k');
-    // One opening per session: ten sessions show the ten.
-    final seen = [for (var i = 0; i < 10; i++) open().next()];
-    expect(seen.toSet().length, 10);
+    // One opening per session: fourteen sessions show them all.
+    final seen = [for (var i = 0; i < 14; i++) open().next()];
+    expect(seen.toSet().length, 14);
     expect(open().next(), isNot(seen.last));
     // A saved name that no longer exists is ignored.
     await prefs.setStringList('k', ['gone', 'gone too']);
@@ -124,6 +126,7 @@ void main() {
       expect(File('assets/audio/${sound.file}').existsSync(), isTrue);
     }
     expect(CelestialScene.values.map((s) => s.sound).toSet().length, 5);
+    expect(CelestialScene.values.map((s) => s.omen).toSet().length, 7);
   });
 
   testWidgets('Every single and multiple opening paints from start to end', (
@@ -198,7 +201,7 @@ void main() {
     (const Size(320, 640), 2.0),
     (const Size(390, 844), 1.0),
   ]) {
-    testWidgets('The five celestial arrivals fit $size at $text', (t) async {
+    testWidgets('Every celestial arrival fits $size at $text', (t) async {
       _phone(t, size, text);
       for (final scene in CelestialScene.values) {
         await t.pumpWidget(
@@ -220,6 +223,9 @@ void main() {
         for (var i = 0; i < 26; i++) {
           await t.pump(const Duration(milliseconds: 200));
           expect(t.takeException(), isNull, reason: '$scene $i');
+          if (_shots.isNotEmpty && text == 1 && i.isEven && i < 22) {
+            await waveShot(t, '${scene.name}-${'$i'.padLeft(2, '0')}');
+          }
         }
         expect(find.text('¡CELESTIAL!'), findsOneWidget);
         final next = find.byKey(const ValueKey('celestial-continue'));

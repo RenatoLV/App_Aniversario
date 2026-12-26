@@ -760,10 +760,16 @@ class _ScratchScreenState extends State<ScratchScreen>
                         )
                       : Column(
                           children: [
-                            SizedBox(height: 56, child: _header()),
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 56),
+                              child: _header(),
+                            ),
                             if (catalog) SizedBox(height: 56, child: _themes()),
                             Expanded(child: ticketWidget),
-                            SizedBox(height: 48, child: _status()),
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 48),
+                              child: _status(),
+                            ),
                             Padding(
                               padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
                               child: _primary(),

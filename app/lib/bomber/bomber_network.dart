@@ -156,7 +156,11 @@ class BomberNetwork {
         now = DateTime.now().millisecondsSinceEpoch;
     final turned =
         lastVelocity == null || (velocity - lastVelocity!).distance > .2;
-    if (!force && !turned && now - lastWrite < (lastPosition == p ? 1000 : 100)) return;
+    if (!force &&
+        !turned &&
+        now - lastWrite < (lastPosition == p ? 1000 : 100)) {
+      return;
+    }
     lastPosition = p;
     lastVelocity = velocity;
     lastWrite = now;

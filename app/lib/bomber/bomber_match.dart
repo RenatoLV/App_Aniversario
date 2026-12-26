@@ -57,8 +57,12 @@ class _BomberGameScreenState extends State<BomberGameScreen>
   late final settings = BomberSettings(widget.store.prefs);
   BomberNetwork? network;
   final focus = FocusNode();
-  Duration last = Duration.zero;
-  late int localTime;
+  Duration? last;
+
+  /// Milliseconds with their fraction: at 120 frames a second a frame lasts
+  /// 8.33, and rounding each one made the game run 4 % slow.
+  late double _localMs;
+  int get localTime => _localMs.floor();
   int hudAt = 0, _paidCoins = 0, _messageAt = 0;
   int? _finishedAt;
 
@@ -75,7 +79,7 @@ class _BomberGameScreenState extends State<BomberGameScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    localTime = DateTime.now().millisecondsSinceEpoch;
+    _localMs = DateTime.now().millisecondsSinceEpoch.toDouble();
     _rewardId = widget.room ?? 'training:$localTime';
     sim.now = localTime;
     sim.onEffect = (effect) {
@@ -98,11 +102,11 @@ class _BomberGameScreenState extends State<BomberGameScreen>
   void _tick(Duration elapsed) {
     final dt = math.min(
       .05,
-      math.max(0.0, (elapsed - last).inMicroseconds / 1000000),
+      math.max(0.0, (elapsed - (last ?? elapsed)).inMicroseconds / 1000000),
     );
     last = elapsed;
     if (paused) return;
-    localTime += (dt * 1000).round();
+    _localMs += dt * 1000;
     sim.tick(
       dt,
       sim.online
@@ -218,6 +222,7 @@ class _BomberGameScreenState extends State<BomberGameScreen>
     if (sim.online) return;
     _away = state != AppLifecycleState.resumed;
     ticker.muted = paused = _away || _choosing;
+    last = null;
   }
 
   Future<void> _exit([BomberNext? next]) async {
@@ -236,7 +241,7 @@ class _BomberGameScreenState extends State<BomberGameScreen>
         setState(() => _leaving = false);
         _say('No se pudo cerrar la sala. Intenta salir de nuevo.');
         if (!_showResult) {
-          last = Duration.zero; // The ticker counts from zero again.
+          last = null; // The ticker counts from zero again.
           unawaited(ticker.start());
         }
         return;
@@ -283,6 +288,29 @@ class _BomberGameScreenState extends State<BomberGameScreen>
     } catch (e) {
       _say(bomberMessage(e));
     }
+  }
+
+  static final _gameKeys = {
+    LogicalKeyboardKey.escape,
+    LogicalKeyboardKey.space,
+    LogicalKeyboardKey.arrowUp,
+    LogicalKeyboardKey.arrowDown,
+    LogicalKeyboardKey.arrowLeft,
+    LogicalKeyboardKey.arrowRight,
+    LogicalKeyboardKey.keyW,
+    LogicalKeyboardKey.keyA,
+    LogicalKeyboardKey.keyS,
+    LogicalKeyboardKey.keyD,
+  };
+
+  /// Keys of the game do not also move the focus between buttons.
+  KeyEventResult _onKey(FocusNode _, KeyEvent event) {
+    // With the result in sight, the arrows and space belong to its buttons.
+    if (_showResult) return KeyEventResult.ignored;
+    keyboard(event);
+    return _gameKeys.contains(event.logicalKey)
+        ? KeyEventResult.handled
+        : KeyEventResult.ignored;
   }
 
   void keyboard(KeyEvent event) {
@@ -374,6 +402,7 @@ class _BomberGameScreenState extends State<BomberGameScreen>
     }
     _choosing = false;
     ticker.muted = paused = _away;
+    last = null;
     setState(() {});
     focus.requestFocus();
   }
@@ -387,10 +416,10 @@ class _BomberGameScreenState extends State<BomberGameScreen>
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop) unawaited(_askToLeave());
       },
-      child: KeyboardListener(
+      child: Focus(
         focusNode: focus,
         autofocus: true,
-        onKeyEvent: keyboard,
+        onKeyEvent: _onKey,
         child: Scaffold(
           body: DecoratedBox(
             decoration: BoxDecoration(
@@ -454,7 +483,16 @@ class _BomberGameScreenState extends State<BomberGameScreen>
                 children: [
                   Expanded(child: _stick(arena)),
                   Expanded(flex: 3, child: _board(arena)),
-                  Expanded(child: Center(child: _bombButton(arena))),
+                  Expanded(
+                    // Lower on a tablet, where the thumb rests.
+                    child: Align(
+                      alignment: Alignment(
+                        0,
+                        MediaQuery.sizeOf(context).shortestSide >= 600 ? .6 : 0,
+                      ),
+                      child: _bombButton(arena),
+                    ),
+                  ),
                 ],
               ),
       ),

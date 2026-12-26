@@ -28,6 +28,10 @@ enum MzEnemy {
   mecha,
   shield,
   boss,
+  // Append only: saves and the almanac keep the index.
+  paper,
+  giant,
+  imp,
 }
 
 // Append new worlds so persisted indices and existing reward claims stay valid.
@@ -42,7 +46,7 @@ const mzWorldOrder = [
   MzWorld.future,
 ];
 
-enum MzPower { pinch, pointer, spray }
+enum MzPower { pinch, pointer, spray, toss, mower }
 
 enum MzMode { campaign, challenge, survival }
 
@@ -79,8 +83,8 @@ const mzCats = <MzCat, MzCatSpec>{
     5,
     300,
     0,
-    24,
-    'Genera 25 de hierba cada 24 s.',
+    15,
+    'Genera 25 de hierba cada 15 s.',
     '15 burbujas de hierba.',
   ),
   MzCat.barrier: MzCatSpec(
@@ -192,12 +196,15 @@ extension MzEnemyStats on MzEnemy {
     'Maru Locotrón',
     'Wuatón Blindado',
     'Dr. Maru Cat-trófico',
+    'Lady Diario',
+    'Maru Gatantúar',
+    'Lady Diablilla',
   ][index];
 
   /// Nicknames are presentation only; the role keeps each archetype identifiable.
   String get role => const [
     'Gato zombi',
-    'Cono veterinario',
+    'Cono de tránsito',
     'Balde oxidado',
     'Abanderado',
     'Momia',
@@ -209,33 +216,59 @@ extension MzEnemyStats on MzEnemy {
     'Pianista',
     'Minero',
     'Mecha-gato',
-    'Perro escudo',
+    'Escudo de energía',
     'Dr. Cat-trófico',
+    'Lectora furiosa',
+    'Gigante',
+    'Diablilla',
   ][index];
-  double get health => this == MzEnemy.boss
-      ? 12000
-      : this == MzEnemy.flag
-      ? 260
-      : this == MzEnemy.mecha
-      ? 500
-      : 200;
+  double get health => switch (this) {
+    MzEnemy.boss => 12000,
+    MzEnemy.giant => 2600,
+    MzEnemy.mecha => 650,
+    MzEnemy.flag => 260,
+    MzEnemy.imp => 90,
+    _ => 200,
+  };
   double get protection => switch (this) {
-    MzEnemy.cone => 200,
-    MzEnemy.bucket => 600,
-    MzEnemy.pharaoh => 900,
-    MzEnemy.shield => 450,
+    MzEnemy.cone => 340,
+    MzEnemy.bucket => 900,
+    MzEnemy.pharaoh => 1000,
+    MzEnemy.shield => 500,
+    MzEnemy.paper => 200,
     _ => 0,
   };
+
+  /// Tiles per second. A plain zombie crosses one in about five seconds.
   double get speed => switch (this) {
-    MzEnemy.parrot => .32,
-    MzEnemy.thief => .23,
-    MzEnemy.flag => .18,
-    MzEnemy.bucket || MzEnemy.pharaoh || MzEnemy.mecha => .12,
+    MzEnemy.parrot => .36,
+    MzEnemy.imp => .34,
+    MzEnemy.thief => .28,
+    MzEnemy.flag => .23,
+    MzEnemy.bucket || MzEnemy.pharaoh || MzEnemy.mecha => .17,
+    MzEnemy.giant => .12,
     MzEnemy.boss => 0,
-    _ => .15,
+    _ => .2,
+  };
+
+  /// What it takes from the budget of a wave.
+  int get threat => switch (this) {
+    MzEnemy.giant => 10,
+    MzEnemy.pharaoh => 5,
+    MzEnemy.bucket || MzEnemy.cannon || MzEnemy.pianist || MzEnemy.shield => 4,
+    MzEnemy.mecha || MzEnemy.miner => 3,
+    MzEnemy.cone ||
+    MzEnemy.paper ||
+    MzEnemy.thief ||
+    MzEnemy.corsair ||
+    MzEnemy.parrot => 2,
+    _ => 1,
   };
   bool get elite =>
-      protection > 0 || this == MzEnemy.mecha || this == MzEnemy.boss;
+      protection > 0 ||
+      this == MzEnemy.mecha ||
+      this == MzEnemy.giant ||
+      this == MzEnemy.boss;
 }
 
 extension MzWorldInfo on MzWorld {
@@ -258,9 +291,22 @@ extension MzWorldInfo on MzWorld {
 }
 
 extension MzPowerInfo on MzPower {
-  String get label =>
-      const ['Pellizco', 'Puntero láser', 'Spray de agua'][index];
-  int get cost => const [50, 75, 100][index];
+  String get label => const [
+    'Pellizco',
+    'Puntero láser',
+    'Spray de agua',
+    'Zarpazo',
+    'Roomba nueva',
+  ][index];
+  int get cost => const [50, 75, 100, 90, 120][index];
+  double get cooldown => const [8.0, 12.0, 15.0, 15.0, 25.0][index];
+  String get hint => const [
+    'toca un zombi para eliminarlo; a los blindados les quita 500.',
+    'toca una zona y hasta cinco zombis correrán hacia ella.',
+    'toca una zona para congelarla dos segundos.',
+    'toca una fila para lanzar a sus zombis hacia atrás.',
+    'toca una fila que ya gastó su Roomba.',
+  ][index];
 }
 
 List<MzCat> mzUnlockedCats(int highest) => MzCat.values

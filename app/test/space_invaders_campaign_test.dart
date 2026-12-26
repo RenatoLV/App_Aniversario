@@ -217,7 +217,8 @@ void main() {
     final before = await beatLastBoss(tester, store);
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
-    expect(store.coins, before + 1060);
+    // The prize, the last wave and the bonus of the score so far.
+    expect(store.coins, before + 1060 + 50);
     expect(tester.takeException(), isNull);
   });
 }

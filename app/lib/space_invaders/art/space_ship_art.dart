@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../cat_character.dart';
+import '../../sprite_cache.dart';
 import '../space_invaders_game.dart';
 import 'space_ink.dart';
 
@@ -19,6 +20,7 @@ class SpaceShipArt {
     bool worried = false,
     bool damaged = false,
     bool shield = false,
+    SpriteCache? sprites,
   }) {
     canvas
       ..save()
@@ -36,23 +38,40 @@ class SpaceShipArt {
     const extent = 52.0;
     canvas.translate(-extent / 2 - lean * 2, -30 - joy * 2.5);
     final phase = (t * .4) % 1;
-    final blink = worried ? 1.0 : 0.0;
-    (cat == SpaceCat.maru
-            ? MaruPainter(
-                outfit: outfit,
-                phase: phase,
-                joy: joy,
-                blink: blink,
-                showWorkingPaw: false,
-              )
-            : LadyPainter(
-                outfit: outfit,
-                phase: phase,
-                joy: joy,
-                blink: blink,
-                showWorkingPaw: false,
-              ))
-        .paint(canvas, const Size.square(extent));
+    void pilot(Canvas canvas, double phase) {
+      final blink = worried ? 1.0 : 0.0;
+      (cat == SpaceCat.maru
+              ? MaruPainter(
+                  outfit: outfit,
+                  phase: phase,
+                  joy: joy,
+                  blink: blink,
+                  showWorkingPaw: false,
+                )
+              : LadyPainter(
+                  outfit: outfit,
+                  phase: phase,
+                  joy: joy,
+                  blink: blink,
+                  showWorkingPaw: false,
+                ))
+          .paint(canvas, const Size.square(extent));
+    }
+
+    // While the smile fades every frame is different: nothing to keep.
+    if (sprites == null || (joy > 0 && joy < 1)) {
+      pilot(canvas, phase);
+    } else {
+      const frames = 30;
+      final frame = (phase * frames).floor();
+      sprites.paint(
+        canvas,
+        (cat, outfit, joy, worried, frame),
+        const Rect.fromLTRB(-7, -34, 59, 42),
+        (c) => pilot(c, frame / frames),
+        maxScale: 4,
+      );
+    }
     canvas.restore();
     _hull(ink, t, look, cat, damaged);
     canvas.restore();

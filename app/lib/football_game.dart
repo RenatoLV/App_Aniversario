@@ -346,6 +346,7 @@ class FootballGame extends ChangeNotifier {
     if (ball.dx < radius || ball.dx > width - radius) {
       ball = Offset(ball.dx.clamp(radius, width - radius), ball.dy);
       velocity = Offset(-velocity.dx * .6, velocity.dy);
+      _turnLeft = 0;
     }
     if (result == null &&
         (ball.dy < goalY - 40 || (touchedPost && _hopeless))) {

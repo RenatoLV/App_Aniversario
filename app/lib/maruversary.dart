@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+
+import 'app_state.dart';
 import 'store.dart';
 
 bool isMaruversary(DateTime localDate) => localDate.day == 21;
@@ -61,7 +63,11 @@ class _MaruversaryDayState extends State<MaruversaryDay>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _refresh();
+    if (state == AppLifecycleState.resumed) {
+      _refresh();
+    } else if (!appOnScreen) {
+      _timer?.cancel();
+    }
   }
 
   @override

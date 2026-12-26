@@ -334,43 +334,48 @@ class _MzActionButtonState extends State<MzActionButton> {
     label: widget.label,
     child: Tooltip(
       message: widget.label,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: widget.onTap == null ? null : (_) => depress(true),
-        onTapUp: widget.onTap == null ? null : (_) => depress(false),
-        onTapCancel: () => depress(false),
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : const Duration(milliseconds: 80),
-          transform: Matrix4.translationValues(0, pressed ? 4 : 0, 0),
-          constraints: BoxConstraints(
-            minWidth: widget.dimension,
-            minHeight: widget.dimension,
-          ),
-          padding: const EdgeInsets.all(3),
-          decoration: mzActionDecoration(
-            pressed: pressed,
-            active: widget.active,
-            enabled: widget.onTap != null,
-          ),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: const Color(0x99fff1bc), width: 1),
+      child: MouseRegion(
+        cursor: widget.onTap == null
+            ? MouseCursor.defer
+            : SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: widget.onTap == null ? null : (_) => depress(true),
+          onTapUp: widget.onTap == null ? null : (_) => depress(false),
+          onTapCancel: () => depress(false),
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 80),
+            transform: Matrix4.translationValues(0, pressed ? 4 : 0, 0),
+            constraints: BoxConstraints(
+              minWidth: widget.dimension,
+              minHeight: widget.dimension,
             ),
-            child: IconTheme(
-              data: const IconThemeData(color: Color(0xff402b20)),
-              child: DefaultTextStyle(
-                style: const TextStyle(
-                  fontFamily: 'Nunito',
-                  color: Color(0xff402b20),
-                  fontWeight: FontWeight.w900,
-                  fontSize: 10,
+            padding: const EdgeInsets.all(3),
+            decoration: mzActionDecoration(
+              pressed: pressed,
+              active: widget.active,
+              enabled: widget.onTap != null,
+            ),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0x99fff1bc), width: 1),
+              ),
+              child: IconTheme(
+                data: const IconThemeData(color: Color(0xff402b20)),
+                child: DefaultTextStyle(
+                  style: const TextStyle(
+                    fontFamily: 'Nunito',
+                    color: Color(0xff402b20),
+                    fontWeight: FontWeight.w900,
+                    fontSize: 10,
+                  ),
+                  child: widget.child,
                 ),
-                child: widget.child,
               ),
             ),
           ),
@@ -503,6 +508,42 @@ class _ToolArt extends CustomPainter {
         2,
       );
       mzArtOval(c, const Rect.fromLTWH(15, 22, 8, 10), MzArt.paper, stroke: 1);
+    } else if (icon == Icons.swipe_right_alt) {
+      // Three claw marks.
+      for (var i = 0; i < 3; i++) {
+        final y = 9.0 + i * 10;
+        mzArtShape(
+          c,
+          Path()
+            ..moveTo(4, y + 3)
+            ..quadraticBezierTo(22, y - 5, 36, y - 2)
+            ..quadraticBezierTo(24, y + 3, 4, y + 3)
+            ..close(),
+          const Color(0xffe4553f),
+          stroke: 1.4,
+        );
+      }
+    } else if (icon == Icons.cleaning_services_outlined) {
+      mzOval(c, const Rect.fromLTWH(3, 14, 34, 21), const Color(0xff434f58), 2);
+      mzOval(c, const Rect.fromLTWH(3, 10, 34, 20), const Color(0xfff2f5ee), 2);
+      for (final x in [10.0, 24.0]) {
+        mzShape(
+          c,
+          Path()
+            ..moveTo(x, 13)
+            ..lineTo(x + 3, 4)
+            ..lineTo(x + 7, 12)
+            ..close(),
+          const Color(0xff6f5c4c),
+          1.4,
+        );
+      }
+      mzOval(
+        c,
+        const Rect.fromLTWH(16, 16, 9, 6),
+        const Color(0xff69d08a),
+        1.2,
+      );
     } else if (icon == Icons.back_hand_outlined) {
       for (final p in [
         const Offset(10, 12),
@@ -599,4 +640,79 @@ class _ToolArt extends CustomPainter {
 
   @override
   bool shouldRepaint(_ToolArt oldDelegate) => icon != oldDelegate.icon;
+}
+
+/// How far the invasion has come, with its flags, as in the original garden.
+class MzWaveBar extends StatelessWidget {
+  const MzWaveBar({super.key, required this.progress, this.flags = const []});
+  final double progress;
+  final List<double> flags;
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'Avance de la invasión',
+    value: '${(progress * 100).round()} %',
+    child: SizedBox(
+      height: 20,
+      child: CustomPaint(
+        size: Size.infinite,
+        painter: _WaveBar(progress, flags),
+      ),
+    ),
+  );
+}
+
+class _WaveBar extends CustomPainter {
+  const _WaveBar(this.progress, this.flags);
+  final double progress;
+  final List<double> flags;
+  @override
+  void paint(Canvas c, Size s) {
+    final track = Rect.fromLTWH(4, s.height - 11, s.width - 8, 9);
+    final shape = RRect.fromRectAndRadius(track, const Radius.circular(5));
+    c.drawRRect(shape.inflate(2), Paint()..color = MzArt.frame);
+    c.drawRRect(shape, Paint()..color = const Color(0xff1d3a2a));
+    final x = track.right - track.width * progress.clamp(0.0, 1.0);
+    c.save();
+    c.clipRRect(shape);
+    c.drawRect(
+      Rect.fromLTRB(x, track.top, track.right, track.bottom),
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xffd6f26a), Color(0xff6cab2c)],
+        ).createShader(track),
+    );
+    c.restore();
+    for (final flag in flags) {
+      final at = track.right - track.width * flag;
+      final raised = progress >= flag ? 4.0 : 0.0;
+      c.drawLine(
+        Offset(at, track.bottom),
+        Offset(at, 4 - raised + 1),
+        Paint()
+          ..color = MzArt.paper
+          ..strokeWidth = 1.8,
+      );
+      c.drawPath(
+        Path()
+          ..moveTo(at, 4 - raised)
+          ..lineTo(at + 9, 7 - raised)
+          ..lineTo(at, 10 - raised)
+          ..close(),
+        Paint()..color = const Color(0xffff5a48),
+      );
+    }
+    // The head of the horde walks towards the house.
+    mzDrawCat(
+      c,
+      Offset(x.clamp(9.0, s.width - 9), s.height * .72),
+      19,
+      enemy: MzEnemy.common,
+      walking: false,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_WaveBar old) => progress != old.progress;
 }

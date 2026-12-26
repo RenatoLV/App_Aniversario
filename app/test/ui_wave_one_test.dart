@@ -490,7 +490,7 @@ void main() {
     }
     await t.pumpWidget(app(1, RinconHome(store: store)));
     await t.pump();
-    await t.tap(find.byType(NavigationDestination).at(2));
+    await t.tap(find.text('Colección'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 300));
     await shot(t, 'coleccion-1280');

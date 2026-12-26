@@ -13,3 +13,7 @@ Bomber y Fútbol tienen escena propia, armada con canciones que ya estaban en la
 ## Efectos
 
 Los sonidos de `GameSfx` están en `assets/audio/`. Bomber, Fútbol, el raspado, el error y la racha se generan con `tool/create_play_sfx.py`, sin grabaciones ajenas.
+
+## Efectos cortos
+
+En Android, los que se repiten mucho (`_frequent` en `lib/game_audio.dart`) usan el modo de baja latencia: el sonido queda cargado y parte al tiro. Suenan como máximo seis en 100 ms y todos se liberan al volver al menú. En el navegador hay hasta ocho reproductores. En iPhone el navegador ignora el volumen, así que las canciones cambian sin fundido.

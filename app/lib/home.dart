@@ -10,6 +10,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -57,7 +58,9 @@ import 'app_theme.dart';
 import 'daily_board.dart';
 import 'daily_goals.dart';
 import 'lucky_palace/data/lucky_daily_wheel.dart';
+import 'app_state.dart';
 import 'lucky_palace/data/lucky_database.dart';
+import 'lucky_palace/data/lucky_mirror.dart';
 import 'home_catalog.dart';
 import 'coin_badge.dart';
 import 'game_pause_sheet.dart';
@@ -131,6 +134,10 @@ class _RinconAppState extends State<RinconApp> {
     debugShowCheckedModeBanner: false,
     title: 'Anivermaru',
     navigatorObservers: [_audioRoute, _routeAccent],
+    // With a mouse, lists and carousels can also be dragged.
+    scrollBehavior: const MaterialScrollBehavior().copyWith(
+      dragDevices: PointerDeviceKind.values.toSet(),
+    ),
     builder: (context, child) => CatCareScope(
       care: store.catCare,
       child: Listener(
@@ -384,7 +391,9 @@ class _RinconHomeState extends State<RinconHome>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     s.cloud.addListener(_queueProgressReview);
+    LuckyMirror.restore(s.prefs);
     _cloudRetry = Timer.periodic(const Duration(seconds: 12), (_) {
+      if (!appOnScreen) return;
       _queueProgressReview();
       // While the name is being chosen there is nothing to sync yet.
       if (Backend.uid != null &&
@@ -401,7 +410,10 @@ class _RinconHomeState extends State<RinconHome>
     _refreshCloud();
     unawaited(_checkWheel());
     _collectionPlayTimer = Timer.periodic(const Duration(seconds: 28), (_) {
-      if (mounted && page == 2 && ModalRoute.of(context)?.isCurrent == true) {
+      if (mounted &&
+          appOnScreen &&
+          page == 2 &&
+          ModalRoute.of(context)?.isCurrent == true) {
         setState(() => _collectionShuffle++);
       }
     });
@@ -614,6 +626,7 @@ class _RinconHomeState extends State<RinconHome>
       context: context,
       barrierDismissible: false,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: const Text('Tu nombre de usuario'),
         content: Form(
           key: form,
@@ -672,6 +685,7 @@ class _RinconHomeState extends State<RinconHome>
     final join = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: const Text('Compartir nuestro bloc'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -740,6 +754,7 @@ class _RinconHomeState extends State<RinconHome>
       );
     } finally {
       _gameRouteOpen = false;
+      if (mounted) setState(() {}); // It shows what changed meanwhile.
       s.cloud.allowRestore = true;
       await _settle();
       await s.cloud.sync();
@@ -855,9 +870,12 @@ class _RinconHomeState extends State<RinconHome>
   bool _wheelReady = false;
   Future<void> _checkWheel() async {
     try {
-      final ready = await LuckyDailyWheel(
-        LuckyDatabase(await openLuckyDatabase()),
-      ).available();
+      final known = LuckyMirror.changes.value;
+      final ready = known != null
+          ? known.wheelDay != luckyDay(DateTime.now())
+          : await LuckyDailyWheel(
+              LuckyDatabase(await openLuckyDatabase()),
+            ).available();
       if (mounted && ready != _wheelReady) setState(() => _wheelReady = ready);
     } catch (_) {
       // Only a reminder; the prize screen explains and retries.
@@ -1066,157 +1084,216 @@ class _RinconHomeState extends State<RinconHome>
     );
   }
 
+  /// The last menu built, for when a game covers it.
+  Widget? _menu;
+
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
     final showInlineChips = width >= 380 && textScale <= 1.3;
+    // A tablet on its side has width to spare and little height.
+    final rail = width >= 840 && width > MediaQuery.sizeOf(context).height;
+    const tabs = [
+      (Icons.cottage_outlined, Icons.cottage_rounded, 'Inicio'),
+      (Icons.auto_awesome_outlined, Icons.auto_awesome_rounded, 'Sobres'),
+      (Icons.style_outlined, Icons.style_rounded, 'Colección'),
+      (Icons.edit_note_outlined, Icons.edit_note_rounded, 'Nuestro bloc'),
+    ];
     return ListenableBuilder(
       listenable: s,
-      builder: (context, _) => MenuSwipe(
-        onStep: (step) => _selectPage((page + step).clamp(0, 3)),
-        child: Scaffold(
-          appBar: AppBar(
-            title: SizedBox(height: 48, child: BrandTitle(prefs: s.prefs)),
-            actions: [
-              CoinBadge(
-                s.coins,
-                key: const ValueKey('home-coins-badge'),
-                size: 13,
-              ),
-              if (showInlineChips) ...[
-                const SizedBox(width: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
+      builder: (context, _) =>
+          // Under a game nobody sees the menu, yet every coin rebuilt it all.
+          // The same widget again tells Flutter that there is nothing to do.
+          _gameRouteOpen && _menu != null
+          ? _menu!
+          : _menu = MenuSwipe(
+              onStep: (step) => _selectPage((page + step).clamp(0, 3)),
+              child: Scaffold(
+                appBar: AppBar(
+                  title: SizedBox(
+                    height: 48,
+                    child: BrandTitle(prefs: s.prefs),
                   ),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceWarm,
-                    borderRadius: BorderRadius.circular(AppRadius.sm),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: const CasinoBalanceBadge(),
+                  actions: [
+                    CoinBadge(
+                      s.coins,
+                      key: const ValueKey('home-coins-badge'),
+                      size: 13,
+                    ),
+                    if (showInlineChips) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceWarm,
+                          borderRadius: BorderRadius.circular(AppRadius.sm),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: const CasinoBalanceBadge(),
+                      ),
+                    ],
+                    const AudioSettingsButton(),
+                    IconButton(
+                      key: const ValueKey('home-more-button'),
+                      tooltip: 'Más opciones',
+                      icon: const Icon(Icons.more_vert_rounded),
+                      onPressed: _showMoreSheet,
+                    ),
+                    const SizedBox(width: 4),
+                  ],
                 ),
-              ],
-              const AudioSettingsButton(),
-              IconButton(
-                key: const ValueKey('home-more-button'),
-                tooltip: 'Más opciones',
-                icon: const Icon(Icons.more_vert_rounded),
-                onPressed: _showMoreSheet,
-              ),
-              const SizedBox(width: 4),
-            ],
-          ),
-          body: PawBackground(
-            startPalette: page,
-            child: SafeArea(
-              child: Column(
-                children: [
-                  if ((s.saveError ?? s.muralError ?? s.noteSyncError)
-                      case final String problem)
-                    MaterialBanner(
-                      content: Text(problem),
-                      actions: [
-                        TextButton(
-                          onPressed: s.retrySavedData,
-                          child: const Text('Reintentar'),
+                body: PawBackground(
+                  startPalette: page,
+                  child: SafeArea(
+                    child: Row(
+                      children: [
+                        if (rail)
+                          LayoutBuilder(
+                            builder: (context, room) => SingleChildScrollView(
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  minHeight: room.maxHeight,
+                                ),
+                                child: IntrinsicHeight(
+                                  child: NavigationRail(
+                                    selectedIndex: page,
+                                    onDestinationSelected: _selectPage,
+                                    labelType: NavigationRailLabelType.all,
+                                    groupAlignment: 0,
+                                    destinations: [
+                                      for (final (icon, chosen, label) in tabs)
+                                        NavigationRailDestination(
+                                          icon: Icon(icon),
+                                          selectedIcon: Icon(chosen),
+                                          label: Text(label),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        Expanded(
+                          child: Column(
+                            children: [
+                              if ((s.saveError ??
+                                      s.muralError ??
+                                      s.noteSyncError)
+                                  case final String problem)
+                                MaterialBanner(
+                                  content: Text(problem),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: s.retrySavedData,
+                                      child: const Text('Reintentar'),
+                                    ),
+                                  ],
+                                ),
+                              Expanded(
+                                child: Center(
+                                  child: ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxWidth: page == 3
+                                          ? 1440
+                                          : page == 1
+                                          ? 1000
+                                          : page == 0
+                                          ? 880
+                                          // Room for four or five columns of cards.
+                                          : 1120,
+                                    ),
+                                    child: TweenAnimationBuilder<double>(
+                                      key: ValueKey(page),
+                                      duration:
+                                          MediaQuery.disableAnimationsOf(
+                                            context,
+                                          )
+                                          ? Duration.zero
+                                          : const Duration(milliseconds: 180),
+                                      curve: Curves.easeOutCubic,
+                                      tween: Tween(begin: 0, end: 1),
+                                      builder: (context, t, child) {
+                                        final (motif, color) = switch (page) {
+                                          0 => (
+                                            MotionMotif.leaf,
+                                            const Color(0xff3c9876),
+                                          ),
+                                          1 => (
+                                            MotionMotif.glint,
+                                            const Color(0xffb4873d),
+                                          ),
+                                          2 => (
+                                            MotionMotif.ribbon,
+                                            const Color(0xff9270b0),
+                                          ),
+                                          _ => (
+                                            MotionMotif.paw,
+                                            const Color(0xffad7481),
+                                          ),
+                                        };
+                                        return Stack(
+                                          children: [
+                                            Opacity(
+                                              opacity: .84 + .16 * t,
+                                              child: child,
+                                            ),
+                                            if (t > 0 && t < 1)
+                                              Positioned(
+                                                right: 10,
+                                                top: 4,
+                                                width: 96,
+                                                height: 76,
+                                                child: MotionAccent(
+                                                  progress: t,
+                                                  motif: motif,
+                                                  color: color,
+                                                  variant: page,
+                                                  origin: const Alignment(
+                                                    0,
+                                                    .6,
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        );
+                                      },
+                                      child: switch (page) {
+                                        0 => home(),
+                                        1 => packs(),
+                                        2 => collection(),
+                                        _ => notes(),
+                                      },
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
-                  Expanded(
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: page == 3
-                              ? 1440
-                              : page == 1
-                              ? 1000
-                              : page == 0
-                              ? 880
-                              // Room for four or five columns of cards.
-                              : 1120,
-                        ),
-                        child: TweenAnimationBuilder<double>(
-                          key: ValueKey(page),
-                          duration: MediaQuery.disableAnimationsOf(context)
-                              ? Duration.zero
-                              : const Duration(milliseconds: 180),
-                          curve: Curves.easeOutCubic,
-                          tween: Tween(begin: 0, end: 1),
-                          builder: (context, t, child) {
-                            final (motif, color) = switch (page) {
-                              0 => (MotionMotif.leaf, const Color(0xff3c9876)),
-                              1 => (MotionMotif.glint, const Color(0xffb4873d)),
-                              2 => (
-                                MotionMotif.ribbon,
-                                const Color(0xff9270b0),
-                              ),
-                              _ => (MotionMotif.paw, const Color(0xffad7481)),
-                            };
-                            return Stack(
-                              children: [
-                                Opacity(opacity: .84 + .16 * t, child: child),
-                                if (t > 0 && t < 1)
-                                  Positioned(
-                                    right: 10,
-                                    top: 4,
-                                    width: 96,
-                                    height: 76,
-                                    child: MotionAccent(
-                                      progress: t,
-                                      motif: motif,
-                                      color: color,
-                                      variant: page,
-                                      origin: const Alignment(0, .6),
-                                    ),
-                                  ),
-                              ],
-                            );
-                          },
-                          child: switch (page) {
-                            0 => home(),
-                            1 => packs(),
-                            2 => collection(),
-                            _ => notes(),
-                          },
-                        ),
-                      ),
-                    ),
                   ),
-                ],
+                ),
+                bottomNavigationBar: rail
+                    ? null
+                    : NavigationBar(
+                        selectedIndex: page,
+                        onDestinationSelected: _selectPage,
+                        destinations: [
+                          for (final (icon, chosen, label) in tabs)
+                            NavigationDestination(
+                              icon: Icon(icon),
+                              selectedIcon: Icon(chosen),
+                              label: label,
+                            ),
+                        ],
+                      ),
               ),
             ),
-          ),
-          bottomNavigationBar: NavigationBar(
-            selectedIndex: page,
-            onDestinationSelected: _selectPage,
-            destinations: const [
-              NavigationDestination(
-                icon: Icon(Icons.cottage_outlined),
-                selectedIcon: Icon(Icons.cottage_rounded),
-                label: 'Inicio',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.auto_awesome_outlined),
-                selectedIcon: Icon(Icons.auto_awesome_rounded),
-                label: 'Sobres',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.style_outlined),
-                selectedIcon: Icon(Icons.style_rounded),
-                label: 'Colección',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.edit_note_outlined),
-                selectedIcon: Icon(Icons.edit_note_rounded),
-                label: 'Nuestro bloc',
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 
@@ -2118,6 +2195,8 @@ class _RinconHomeState extends State<RinconHome>
     if (variants.length > 1) {
       selected = await showModalBottomSheet<String>(
         context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
         showDragHandle: true,
         builder: (context) => SafeArea(
           child: ListView(
@@ -2204,6 +2283,25 @@ class _RinconHomeState extends State<RinconHome>
       .variantsFor(id)
       .map((key) => CardFinish.values.byName(key.split(':')[2]))
       .fold(CardFinish.normal, (a, b) => b.index > a.index ? b : a);
+
+  /// Larger text gets taller cards instead of squeezing the picture.
+  static SliverGridDelegate _cardGrid(BuildContext context, double width) {
+    final columns = width >= 1050
+        ? 5
+        : width >= 740
+        ? 4
+        : width >= 520
+        ? 3
+        : 2;
+    final card = (width - 12 * (columns - 1)) / columns;
+    final extra = MediaQuery.textScalerOf(context).scale(14) / 14 - 1;
+    return SliverGridDelegateWithFixedCrossAxisCount(
+      crossAxisCount: columns,
+      mainAxisExtent: card / .58 + 84 * extra.clamp(0.0, 1.5),
+      crossAxisSpacing: 12,
+      mainAxisSpacing: 12,
+    );
+  }
 
   Widget _collectionCard(int i, List<int> playfulOwned, {bool animate = true}) {
     final unlocked = s.cards.containsKey(i);
@@ -2736,18 +2834,7 @@ class _RinconHomeState extends State<RinconHome>
             padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
             sliver: SliverLayoutBuilder(
               builder: (context, constraints) => SliverGrid(
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: constraints.crossAxisExtent >= 1050
-                      ? 5
-                      : constraints.crossAxisExtent >= 740
-                      ? 4
-                      : constraints.crossAxisExtent >= 520
-                      ? 3
-                      : 2,
-                  childAspectRatio: .58,
-                  crossAxisSpacing: 12,
-                  mainAxisSpacing: 12,
-                ),
+                gridDelegate: _cardGrid(context, constraints.crossAxisExtent),
                 delegate: SliverChildBuilderDelegate((context, displayIndex) {
                   final i = order[displayIndex];
                   return _collectionCard(i, playfulOwned);
@@ -2850,27 +2937,33 @@ class _RinconHomeState extends State<RinconHome>
   Future<void> _choosePhotoSource() async {
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
       showDragHandle: true,
       builder: (context) => SafeArea(
-        child: Wrap(
-          children: [
-            const ListTile(
-              title: Text(
-                'Añadir una foto',
-                style: TextStyle(fontWeight: FontWeight.w800),
+        child: SingleChildScrollView(
+          child: Wrap(
+            children: [
+              const ListTile(
+                title: Text(
+                  'Añadir una foto',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
               ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_camera_outlined),
-              title: const Text('Sacar una foto'),
-              onTap: () => Navigator.pop(context, ImageSource.camera),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: const Text('Elegir de la galería'),
-              onTap: () => Navigator.pop(context, ImageSource.gallery),
-            ),
-          ],
+              // A computer would only open the same file picker again.
+              if (!hasKeyboard)
+                ListTile(
+                  leading: const Icon(Icons.photo_camera_outlined),
+                  title: const Text('Sacar una foto'),
+                  onTap: () => Navigator.pop(context, ImageSource.camera),
+                ),
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text('Elegir de la galería'),
+                onTap: () => Navigator.pop(context, ImageSource.gallery),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -3832,7 +3925,8 @@ class _BlockScreenState extends State<BlockScreen>
           onPointerDown: _pointer,
           child: Draggable<int>(
             data: t,
-            maxSimultaneousDrags: 1,
+            // What does not fit anywhere stays in the tray.
+            maxSimultaneousDrags: usable ? 1 : 0,
             dragAnchorStrategy: (_, _, _) =>
                 Offset(piece.width / 2, piece.height / 2 + rise),
             feedbackOffset: Offset(0, -rise),
@@ -4535,12 +4629,11 @@ class _InspectCardDialogState extends State<_InspectCardDialog>
     });
     _auto =
         AnimationController(vsync: this, duration: const Duration(seconds: 14))
-          ..addListener(
-            () => setState(() {
-              _turn = _spinBase + _auto.value * math.pi * 2;
-              _tilt = .16 * math.sin(_auto.value * math.pi * 2);
-            }),
-          );
+          // Only the card listens: the dialog around it does not change.
+          ..addListener(() {
+            _turn = _spinBase + _auto.value * math.pi * 2;
+            _tilt = .16 * math.sin(_auto.value * math.pi * 2);
+          });
   }
 
   bool? _reduceSpin;
@@ -4742,9 +4835,12 @@ class _InspectCardDialogState extends State<_InspectCardDialog>
     fit: StackFit.expand,
     children: [
       Positioned.fill(
-        child: CustomPaint(
-          painter: HoloPatternPainter(
-            progress: ((_turn / (math.pi * 2)) % 1).abs(),
+        child: AnimatedBuilder(
+          animation: _auto,
+          builder: (context, _) => CustomPaint(
+            painter: HoloPatternPainter(
+              progress: ((_turn / (math.pi * 2)) % 1).abs(),
+            ),
           ),
         ),
       ),
@@ -4869,8 +4965,7 @@ class _InspectCardDialogState extends State<_InspectCardDialog>
       minimumSize: WidgetStatePropertyAll(Size(48, 48)),
       visualDensity: VisualDensity.standard,
     );
-    final front = math.cos(_turn) >= 0;
-    final card = Container(
+    Widget face(bool front) => Container(
       width: 270,
       height: 355,
       clipBehavior: Clip.antiAlias,
@@ -4895,6 +4990,7 @@ class _InspectCardDialogState extends State<_InspectCardDialog>
       ),
       child: front ? _collectionFront() : _collectionBack(),
     );
+    final faces = [face(true), face(false)];
     return Dialog(
       backgroundColor: const Color(0xff21183e),
       insetPadding: const EdgeInsets.all(16),
@@ -4926,39 +5022,52 @@ class _InspectCardDialogState extends State<_InspectCardDialog>
                 ],
               ),
               const SizedBox(height: 10),
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onDoubleTap: () {
-                  _touch();
-                  setState(() => _zoom = _zoom > 1.1 ? 1 : 1.38);
-                },
-                onScaleStart: (_) {
-                  _pauseSpin();
-                  _zoomBase = _zoom;
-                },
-                onScaleEnd: (_) => _scheduleSpin(),
-                onScaleUpdate: (details) => setState(() {
-                  if (details.pointerCount >= 2) {
-                    _zoom = (_zoomBase * details.scale).clamp(.72, 1.5);
-                  } else {
-                    _turn += details.focalPointDelta.dx * .015;
-                    _tilt = (_tilt - details.focalPointDelta.dy * .007).clamp(
-                      -.35,
-                      .35,
-                    );
-                  }
-                }),
-                child: Transform(
-                  alignment: Alignment.center,
-                  transform: Matrix4.identity()
-                    ..setEntry(3, 2, .0012)
-                    ..scaleByDouble(_zoom, _zoom, _zoom, 1)
-                    ..rotateX(_tilt)
-                    ..rotateY(front ? _turn : _turn + math.pi),
-                  child: _RarityFrame(
-                    rarity: _activeRarity,
-                    forceShine: _auto.isAnimating,
-                    child: RepaintBoundary(key: _arTextureKey, child: card),
+              // The whole card in sight on the narrowest phones too.
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onDoubleTap: () {
+                    _touch();
+                    setState(() => _zoom = _zoom > 1.1 ? 1 : 1.38);
+                  },
+                  onScaleStart: (_) {
+                    _pauseSpin();
+                    _zoomBase = _zoom;
+                  },
+                  onScaleEnd: (_) => _scheduleSpin(),
+                  onScaleUpdate: (details) => setState(() {
+                    if (details.pointerCount >= 2) {
+                      _zoom = (_zoomBase * details.scale).clamp(.72, 1.5);
+                    } else {
+                      _turn += details.focalPointDelta.dx * .015;
+                      _tilt = (_tilt - details.focalPointDelta.dy * .007).clamp(
+                        -.35,
+                        .35,
+                      );
+                    }
+                  }),
+                  child: AnimatedBuilder(
+                    animation: _auto,
+                    builder: (context, _) {
+                      final front = math.cos(_turn) >= 0;
+                      return Transform(
+                        alignment: Alignment.center,
+                        transform: Matrix4.identity()
+                          ..setEntry(3, 2, .0012)
+                          ..scaleByDouble(_zoom, _zoom, _zoom, 1)
+                          ..rotateX(_tilt)
+                          ..rotateY(front ? _turn : _turn + math.pi),
+                        child: _RarityFrame(
+                          rarity: _activeRarity,
+                          forceShine: _auto.isAnimating,
+                          child: RepaintBoundary(
+                            key: _arTextureKey,
+                            child: faces[front ? 0 : 1],
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ),
               ),

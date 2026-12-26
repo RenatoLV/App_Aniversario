@@ -58,6 +58,8 @@ void main() {
         find.text('Lucky Palace'),
         500,
         maxScrolls: 30,
+        // The first one is the side menu of wide windows.
+        scrollable: find.byType(Scrollable).at(1),
       );
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text('Lucky Palace'));
@@ -91,6 +93,8 @@ void main() {
         find.text('Lucky Palace'),
         500,
         maxScrolls: 30,
+        // The first one is the side menu of wide windows.
+        scrollable: find.byType(Scrollable).at(1),
       );
       await tester.pump(const Duration(milliseconds: 250));
       await tester.tap(find.text('Lucky Palace'));
@@ -122,6 +126,8 @@ void main() {
         find.text('Patita de la Suerte'),
         500,
         maxScrolls: 30,
+        // The first one is the side menu of wide windows.
+        scrollable: find.byType(Scrollable).at(1),
       );
       await tester.ensureVisible(find.text('Patita de la Suerte'));
       await tester.tap(find.text('Patita de la Suerte'));
@@ -150,6 +156,7 @@ void main() {
         find.text('Wordlady'),
         -500,
         maxScrolls: 30,
+        scrollable: find.byType(Scrollable).at(1),
       );
       await tester.pump(const Duration(milliseconds: 200));
       await Scrollable.ensureVisible(

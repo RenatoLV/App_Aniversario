@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
@@ -9,7 +10,7 @@ import 'pack_styles.dart';
 /// The moment the card appears, as a fraction of the whole reveal.
 const celestialImpact = .64;
 
-/// The five ways a celestial card can arrive.
+/// The ways a celestial card can arrive.
 enum CelestialScene {
   eclipse(
     'El cielo se apaga…',
@@ -70,6 +71,30 @@ enum CelestialScene {
       Color(0xff3a4a86),
       Color(0xff10153a),
     ],
+  ),
+  aurora(
+    'El aire empieza a brillar…',
+    '¡El cielo está bailando!',
+    GameSfx.celestialCat,
+    .45,
+    [
+      Color(0xff8dffc9),
+      Color(0xffc48bff),
+      Color(0xff123a4c),
+      Color(0xff040b1a),
+    ],
+  ),
+  clock(
+    'El tiempo se detuvo…',
+    'Las agujas vuelven atrás…',
+    GameSfx.celestialGate,
+    .5,
+    [
+      Color(0xffffe08a),
+      Color(0xffff9fb8),
+      Color(0xff3b2350),
+      Color(0xff0e0718),
+    ],
   );
 
   final String omen, climax;
@@ -126,6 +151,10 @@ class CelestialScenePainter extends CustomPainter {
           _portal(canvas);
         case CelestialScene.gate:
           _gate(canvas);
+        case CelestialScene.aurora:
+          _aurora(canvas);
+        case CelestialScene.clock:
+          _clock(canvas);
       }
     }
     if (after > 0) _burst(canvas, after);
@@ -333,6 +362,173 @@ class CelestialScenePainter extends CustomPainter {
   }
 
   // --- 1. The moon covers the sun, darkness, and the corona bursts --------
+  /// Curtains of light that wave, gather over the middle and fall as one.
+  void _aurora(Canvas canvas) {
+    final show = smooth(part(t, .04, .22));
+    final gather = easeIn(part(t, .42, celestialImpact));
+    final fade = show * (1 - part(t, celestialImpact, .78));
+    if (fade <= 0) return;
+    final wide = screen.width * .75, tall = screen.height * .5;
+    const tones = [
+      Color(0xff6dffbe),
+      Color(0xff59d9ff),
+      Color(0xffb98bff),
+      Color(0xffff8fd0),
+    ];
+    for (var sheet = 0; sheet < 4; sheet++) {
+      final top = -tall * (.95 - sheet * .12);
+      final edge = <Offset>[];
+      for (var i = 0; i <= 26; i++) {
+        final u = i / 26 * 2 - 1;
+        final wave =
+            math.sin(u * 4 + t * 16 + sheet * 1.7) * .5 +
+            math.sin(u * 9 - t * 22 + sheet) * .22;
+        edge.add(
+          Offset(
+            u * wide * mix(1, .1, gather),
+            mix(top + tall * (.55 + .2 * wave), -40.0 + sheet * 26, gather),
+          ),
+        );
+      }
+      // Each fold is a strip that fades upwards by itself, like a real one.
+      final points = <Offset>[], colors = <Color>[];
+      for (var i = 0; i < edge.length; i++) {
+        final fold = .45 + .55 * math.sin(i * 1.15 + t * 26 + sheet * 2).abs();
+        final rise = tall * mix(.45 + .3 * fold, 1, gather);
+        points
+          ..add(edge[i] + Offset(0, tall * .035))
+          ..add(edge[i])
+          ..add(edge[i] - Offset(0, rise * .38))
+          ..add(edge[i] - Offset(0, rise));
+        final low = tones[sheet], high = tones[(sheet + 1) % 4];
+        colors
+          ..add(low.withValues(alpha: 0))
+          ..add(low.withValues(alpha: .6 * fold * fade))
+          ..add(high.withValues(alpha: .24 * fold * fade))
+          ..add(high.withValues(alpha: 0));
+      }
+      canvas.drawVertices(
+        ui.Vertices(
+          ui.VertexMode.triangles,
+          points,
+          colors: colors,
+          indices: [
+            for (var i = 0; i < edge.length - 1; i++)
+              for (var row = 0; row < 3; row++)
+                for (final k in const [0, 1, 4, 1, 5, 4]) i * 4 + row + k,
+          ],
+        ),
+        BlendMode.dst,
+        Paint()..blendMode = BlendMode.plus,
+      );
+    }
+    // Two cats of light run along the lowest curtain.
+    for (var i = 0; i < 7; i++) {
+      final k = (part(t, .12, .6) * 1.3 - i * .06).clamp(0.0, 1.0);
+      if (k <= 0 || k >= 1) continue;
+      for (final side in const [-1.0, 1.0]) {
+        paintPackPaw(
+          canvas,
+          Offset(
+            side * wide * (1 - k) * .9,
+            -20 + math.sin(k * 9 + i) * 26 + (i.isEven ? 9 : -9),
+          ),
+          20,
+          _light.withValues(alpha: .85 * fade * math.sin(k * math.pi)),
+        );
+      }
+    }
+    _glow(canvas, Offset.zero, 60 + 130 * gather, _light, .9 * gather * fade);
+  }
+
+  /// A clock as big as the sky: it stops, runs backwards and strikes.
+  void _clock(Canvas canvas) {
+    final show = backOut(part(t, .03, .2)).clamp(0.0, 1.2);
+    final gone = part(t, celestialImpact, .76);
+    final fade = math.min(1.0, show) * (1 - gone);
+    if (fade <= 0) return;
+    final r = math.min(screen.width, screen.height) * .43 * show;
+    canvas.save();
+    canvas.scale(1 + gone * .8);
+    _glow(canvas, Offset.zero, r * 1.5, _light, .3 * fade);
+    Paint line(Color color, double width, [double alpha = 1]) => Paint()
+      ..color = color.withValues(alpha: alpha * fade)
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = width;
+    canvas.drawCircle(
+      Offset.zero,
+      r,
+      Paint()..color = const Color(0xff2a1740).withValues(alpha: .82 * fade),
+    );
+    canvas.drawCircle(Offset.zero, r, line(_light, 7));
+    canvas.drawCircle(Offset.zero, r * .9, line(_second, 1.6, .7));
+    // Slow at first, then back in time faster and faster.
+    final back = part(t, .28, celestialImpact);
+    final spin = -math.pi * 2 * 5 * back * back * back;
+    for (var i = 0; i < 12; i++) {
+      final a = i * math.pi / 6 - math.pi / 2;
+      final at = Offset(math.cos(a), math.sin(a)) * r * .77;
+      final lit = part(back, i / 13, i / 13 + .1);
+      paintPackPaw(
+        canvas,
+        at,
+        (i % 3 == 0 ? r * .15 : r * .1) * (1 + .25 * lit),
+        Color.lerp(_second, _light, lit)!.withValues(alpha: fade),
+      );
+    }
+    // Gears behind the glass turn with the hands.
+    for (final (at, size, way) in [
+      (Offset(-r * .3, r * .26), r * .23, 1.0),
+      (Offset(r * .12, r * .38), r * .16, -1.5),
+    ]) {
+      canvas.save();
+      canvas.translate(at.dx, at.dy);
+      canvas.rotate(spin * .3 * way);
+      canvas.drawCircle(Offset.zero, size * .72, line(_light, 3, .4));
+      for (var i = 0; i < 8; i++) {
+        canvas.rotate(math.pi / 4);
+        canvas.drawLine(
+          Offset(size * .74, 0),
+          Offset(size, 0),
+          line(_light, 6, .4),
+        );
+      }
+      canvas.restore();
+    }
+    void hand(double angle, double long, double wide) {
+      canvas.save();
+      canvas.rotate(angle);
+      final shape = Path()
+        ..moveTo(-wide, r * .08)
+        ..lineTo(0, -long)
+        ..lineTo(wide, r * .08)
+        ..close();
+      canvas.drawPath(
+        shape,
+        Paint()..color = Colors.white.withValues(alpha: fade),
+      );
+      canvas.drawPath(shape, line(_light, 2));
+      canvas.restore();
+    }
+
+    hand(spin / 6 + 1.9 * (1 - back), r * .42, r * .045);
+    hand(spin + .7 * (1 - back), r * .66, r * .032);
+    canvas.drawCircle(
+      Offset.zero,
+      r * .06,
+      Paint()..color = _light.withValues(alpha: fade),
+    );
+    canvas.restore();
+    _glow(
+      canvas,
+      Offset.zero,
+      r * back,
+      Colors.white,
+      .85 * easeIn(back) * fade,
+    );
+  }
+
   void _eclipse(Canvas canvas) {
     final cover = smooth(part(t, .04, .42));
     final dark = part(t, .3, .46);

@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'opening_bag.dart';
+
 enum GameSfx {
   kitten('kitten.mp3', .62, 1500),
   paper('paper.wav', .55, 300),
@@ -185,8 +186,12 @@ class CombatSfxLimiter {
   }
 }
 
+/// Players ask the system for their position on every frame while they sound.
+/// Nothing here shows it.
+AudioPlayer _newPlayer() => AudioPlayer()..positionUpdater = null;
+
 class _CombatVoice {
-  final player = AudioPlayer();
+  final player = _newPlayer();
   int revision = 0;
   double gain = 0;
   Future<void> queue = Future.value();
@@ -383,10 +388,19 @@ class GameAudio with WidgetsBindingObserver {
         now - (_lastEffect[effect] ?? -10000) < effect.cooldownMs) {
       return;
     }
+    _starts.removeWhere((at) => now - at > 100);
+    final short = _frequent.contains(effect);
+    // Beyond this nobody tells one from another, they only pile up.
+    if (short && _starts.length >= 6) return;
+    _starts.add(now);
     _lastEffect[effect] = now;
+    if (short && _hasSoundPool) {
+      unawaited(_playPooled(effect));
+      return;
+    }
     unawaited(
       _safe(() async {
-        final player = _effects.remove(effect) ?? AudioPlayer();
+        final player = _effects.remove(effect) ?? _newPlayer();
         _effects[effect] = player;
         _dropIdleEffects(now);
         await player.play(
@@ -400,7 +414,66 @@ class GameAudio with WidgetsBindingObserver {
     );
   }
 
-  static const maxEffectPlayers = 16;
+  /// Short sounds that games repeat all the time.
+  static const _frequent = {
+    GameSfx.spaceShoot,
+    GameSfx.spaceLaser,
+    GameSfx.spaceExplosion,
+    GameSfx.place,
+    GameSfx.coin,
+    GameSfx.bomberDrop,
+    GameSfx.bomberBlast,
+    GameSfx.bomberPower,
+    GameSfx.jump,
+    GameSfx.footballKick,
+  };
+  final _starts = <int>[];
+
+  /// Android keeps these sounds decoded and starts them at once, instead of
+  /// preparing a whole media player for every shot.
+  bool get _hasSoundPool =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  final _pool = <GameSfx, Future<AudioPlayer>>{};
+
+  Future<void> _playPooled(GameSfx effect) => _safe(() async {
+    final loading = _pool[effect] ??= () async {
+      final player = _newPlayer();
+      try {
+        // It must not unload itself when it stops.
+        await player.setReleaseMode(ReleaseMode.stop);
+        await player.setPlayerMode(PlayerMode.lowLatency);
+        await player
+            .setSource(AssetSource('audio/${effect.file}'))
+            .timeout(const Duration(seconds: 4));
+        return player;
+      } catch (_) {
+        unawaited(_pool.remove(effect)?.then((_) {}, onError: (_) {}));
+        unawaited(player.dispose());
+        rethrow;
+      }
+    }();
+    final player = await loading;
+    if (_background || _paused || !effectsEnabled) return;
+    // It never says when it ends: without a stop it would stay silent.
+    await player.stop();
+    await player.setVolume(effectsVolume * effect.gain);
+    await player.resume();
+  });
+
+  /// Back in the menu, what the game used goes away.
+  void _releaseEffects() {
+    final idle = [..._effects.values], pooled = [..._pool.values];
+    _effects.clear();
+    _pool.clear();
+    for (final player in idle) {
+      unawaited(_safe(player.dispose));
+    }
+    for (final loading in pooled) {
+      unawaited(_safe(() async => (await loading).dispose()));
+    }
+  }
+
+  static const maxEffectPlayers = kIsWeb ? 8 : 16;
 
   /// Phones and browsers allow a limited number of players: release the ones
   /// used longest ago, never one that may still be sounding.
@@ -422,8 +495,12 @@ class GameAudio with WidgetsBindingObserver {
     stopCombat();
     _scene = scene;
     _paused = false;
-    for (final player in _effects.values) {
-      unawaited(_safe(player.stop));
+    if (scene == 'menu') {
+      _releaseEffects();
+    } else {
+      for (final player in _effects.values) {
+        unawaited(_safe(player.stop));
+      }
     }
     _nextSong();
     _queueMusic();
@@ -524,9 +601,14 @@ class GameAudio with WidgetsBindingObserver {
     });
   }
 
+  /// Safari on iPhone ignores the volume, so two songs would sound together
+  /// at full strength instead of fading into each other.
+  static final bool _fixedVolume =
+      kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
   Future<void> _crossfade(String? asset, int revision) async {
     if (revision != _revision) return;
-    final previous = _music;
+    var previous = _music;
     if (asset == null && previous == null) return;
     if (asset == null &&
         musicEnabled &&
@@ -537,7 +619,7 @@ class GameAudio with WidgetsBindingObserver {
       await previous?.pause();
       return;
     }
-    final startGain = _currentGain;
+    var startGain = _currentGain;
     if (asset == _musicAsset && previous != null) {
       await previous.resume();
       for (var i = 1; i <= 12 && revision == _revision; i++) {
@@ -547,11 +629,18 @@ class GameAudio with WidgetsBindingObserver {
       }
       return;
     }
+    if (_fixedVolume && previous != null) {
+      await previous.dispose();
+      _musicPlayers.remove(previous);
+      previous = _music = null;
+      _musicAsset = null;
+      startGain = _currentGain = 0;
+    }
     AudioPlayer? next;
     var promoted = false;
     try {
       if (asset != null) {
-        next = AudioPlayer();
+        next = _newPlayer();
         _musicPlayers.add(next);
         await next.setReleaseMode(
           _tracks[_scene]?.length == 1 ? ReleaseMode.loop : ReleaseMode.stop,

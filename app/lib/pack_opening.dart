@@ -648,7 +648,11 @@ class _PackFrontPainter extends CustomPainter {
     final burst = switch (style) {
       PackStyle.peel => .56,
       PackStyle.bite => .56,
-      PackStyle.rope || PackStyle.dig || PackStyle.ribbon => .56,
+      PackStyle.rope ||
+      PackStyle.dig ||
+      PackStyle.ribbon ||
+      PackStyle.scissors ||
+      PackStyle.skate => .56,
       _ => .51,
     };
     _foil(
@@ -846,6 +850,117 @@ class _MultiPackPainter extends CustomPainter {
       }
     }
     canvas.restore();
+  }
+
+  static Paint _line(Color color, double width) => Paint()
+    ..color = color
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round
+    ..strokeWidth = width;
+
+  void _track(Canvas canvas) {
+    for (var x = 6.0; x < 340; x += 24) {
+      canvas.drawLine(
+        Offset(x, 360),
+        Offset(x + 9, 360),
+        _line(const Color(0xffa9794f), 6),
+      );
+    }
+    canvas.drawLine(
+      const Offset(0, 355),
+      const Offset(340, 355),
+      _line(const Color(0xff7c8aa0), 3),
+    );
+  }
+
+  void _wheel(Canvas canvas, Offset at, double r) {
+    canvas.drawCircle(at, r, Paint()..color = const Color(0xff3a3350));
+    canvas.drawCircle(at, r * .55, Paint()..color = const Color(0xffffd36b));
+    final a = at.dx / r;
+    canvas.drawLine(
+      at - Offset(math.cos(a), math.sin(a)) * r * .8,
+      at + Offset(math.cos(a), math.sin(a)) * r * .8,
+      _line(const Color(0xff3a3350), 2),
+    );
+  }
+
+  /// An open car, by the middle of its floor.
+  void _car(Canvas canvas, Offset at, int i) {
+    final body = Rect.fromCenter(
+      center: at - const Offset(0, 6),
+      width: 54,
+      height: 30,
+    );
+    final color = const [
+      Color(0xffff7a8f),
+      Color(0xff52b8d9),
+      Color(0xffffc34d),
+      Color(0xff7ccf83),
+      Color(0xffa98bea),
+    ][i];
+    canvas.drawLine(
+      at + const Offset(27, 4),
+      at + const Offset(35, 4),
+      _line(const Color(0xff3a3350), 4),
+    );
+    final shape = RRect.fromRectAndRadius(body, const Radius.circular(7));
+    canvas.drawRRect(shape, Paint()..color = color);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(body.left, body.top, body.width, 9),
+        const Radius.circular(5),
+      ),
+      Paint()..color = const Color(0x55ffffff),
+    );
+    canvas.drawRRect(shape, _line(const Color(0xff3a3350), 2));
+    for (final x in const [-16.0, 16.0]) {
+      _wheel(canvas, at + Offset(x, 11), 8);
+    }
+  }
+
+  void _engine(Canvas canvas, Offset at) {
+    final red = Paint()..color = const Color(0xffe2506c);
+    final ink = _line(const Color(0xff3a3350), 2.2);
+    final boiler = RRect.fromRectAndCorners(
+      Rect.fromLTWH(at.dx - 24, at.dy - 38, 62, 44),
+      topRight: const Radius.circular(20),
+      bottomRight: const Radius.circular(8),
+    );
+    final cab = RRect.fromRectAndRadius(
+      Rect.fromLTWH(at.dx - 48, at.dy - 46, 40, 52),
+      const Radius.circular(8),
+    );
+    final chimney = Path()
+      ..moveTo(at.dx + 12, at.dy - 38)
+      ..lineTo(at.dx + 8, at.dy - 62)
+      ..lineTo(at.dx + 30, at.dy - 62)
+      ..lineTo(at.dx + 26, at.dy - 38)
+      ..close();
+    canvas.drawPath(chimney, Paint()..color = const Color(0xff3f86ad));
+    canvas.drawPath(chimney, ink);
+    canvas.drawRRect(boiler, red);
+    canvas.drawRRect(boiler, ink);
+    canvas.drawRRect(cab, Paint()..color = const Color(0xffffc34d));
+    canvas.drawRRect(cab, ink);
+    canvas.drawCircle(
+      at + const Offset(37, -18),
+      7,
+      Paint()..color = const Color(0xfffff3c4),
+    );
+    canvas.drawCircle(at + const Offset(37, -18), 7, ink);
+    for (final (x, r) in const [(-32.0, 11.0), (-4.0, 9.0), (22.0, 9.0)]) {
+      _wheel(canvas, at + Offset(x, 19 - r), r);
+    }
+    // Steam shaped like paws, while it moves.
+    for (var i = 0; i < 4; i++) {
+      final k = (t * 7 + i / 4) % 1;
+      paintPackPaw(
+        canvas,
+        at + Offset(19 - 60 * k, -70 - 46 * k),
+        10 + 18 * k,
+        Colors.white.withValues(alpha: .8 * (1 - k)),
+      );
+    }
   }
 
   @override
@@ -1053,6 +1168,98 @@ class _MultiPackPainter extends CustomPainter {
           force: 190,
           count: 26,
         );
+      case MultiPackStyle.train:
+        final x = trainAt(t);
+        final rolling = t < .36 || t > .62;
+        final step = rolling ? math.sin(t * math.pi * 34) * 1.6 : 0.0;
+        // Both ride: one drives, the other waves from the last car.
+        final jump = math.sin(part(t, .36, .5) * math.pi) * 22;
+        friend.body(
+          canvas,
+          Offset(x - 352, 214 - jump),
+          t,
+          size: 92,
+          gaze: .8,
+          turn: .25,
+          joy: joy,
+        );
+        _track(canvas);
+        for (var car = 4; car >= 0; car--) {
+          _car(canvas, Offset(x - 74 - car * 62, 336 + step), car);
+        }
+        for (final p in packs) {
+          if (p.at.dy > 200) _pack(canvas, p);
+        }
+        final seat = Offset(x - 66, 196 + step - jump);
+        opener.body(
+          canvas,
+          seat,
+          t,
+          size: 100,
+          gaze: .9,
+          turn: .3,
+          joy: math.max(joy, .3),
+          tilt: rolling ? .04 : -.06,
+          restingPaws: false,
+        );
+        _engine(canvas, Offset(x, 336 + step));
+        opener.arm(
+          canvas,
+          seat,
+          seat + Offset(86, 74 + step * 3),
+          left: false,
+          size: 100,
+        );
+        for (final p in packs) {
+          if (p.at.dy <= 200) _pack(canvas, p);
+        }
+      case MultiPackStyle.juggle:
+        final come = easeOut(part(t, 0, .14));
+        final busy = t > .12 && t < .84;
+        final beat = math.sin(t * math.pi * 14);
+        final at = Offset(108, mix(390, 236, come) - beat.abs() * 5);
+        final clap = math.sin(part(t, .5, .9) * math.pi * 6).abs();
+        friend.body(
+          canvas,
+          Offset(mix(346, 236, easeOut(part(t, .1, .26))), 246 - clap * 10),
+          t,
+          size: 108,
+          gaze: -.8,
+          turn: -.3,
+          joy: math.max(joy, clap * .6),
+        );
+        for (var i = 0; i < 10; i += 2) {
+          _pack(canvas, packs[i]);
+        }
+        opener.body(
+          canvas,
+          at,
+          t,
+          gaze: beat * .8,
+          turn: beat * .2,
+          tilt: beat * .05,
+          joy: math.max(joy, .3),
+          restingPaws: !busy,
+        );
+        for (var i = 1; i < 10; i += 2) {
+          _pack(canvas, packs[i]);
+        }
+        if (busy) {
+          opener.arm(
+            canvas,
+            at,
+            at + Offset(6, 40 - beat * 22),
+            left: true,
+            pads: true,
+          );
+          opener.arm(
+            canvas,
+            at,
+            at + Offset(118, 40 + beat * 22),
+            left: false,
+            pads: true,
+          );
+        }
     }
     for (var i = 0; i < 10; i++) {
       final start = MiniPack.openAt(style, i);

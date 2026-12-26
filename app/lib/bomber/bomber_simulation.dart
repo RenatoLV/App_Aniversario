@@ -7,6 +7,13 @@ Map<String, dynamic> objectMap(dynamic v) =>
     v is Map ? Map<String, dynamic>.from(v) : {};
 double valueNum(dynamic v, [double fallback = 0]) =>
     v is num ? v.toDouble() : fallback;
+final _cells = <String, List<int>>{};
+
+/// Column and row of a [cellKey]. A board has a few hundred, asked for many
+/// times on every frame.
+List<int> cellAt(String key) =>
+    _cells[key] ??= List.unmodifiable(key.split('_').map(int.parse));
+
 String cellKey(int x, int y) => '${x}_$y';
 int bomberHash(int seed, int x, int y) =>
     (seed ^ ((x + 17) * 73856093) ^ ((y + 31) * 19349663)) & 0xffffffff;
@@ -435,6 +442,17 @@ class BomberSimulation extends ChangeNotifier {
     if (!alive(uid) || valueNum(stats(uid)['stunUntil']) > now) {
       return;
     }
+    if (direction.dx != 0 && direction.dy != 0) {
+      // Diagonal in a corridor: full speed along the side that is open.
+      final from = positions[uid]!;
+      final h = passable(from + Offset(direction.dx.sign * .08, 0), uid),
+          v = passable(from + Offset(0, direction.dy.sign * .08), uid);
+      if (h != v) {
+        direction = h
+            ? Offset(direction.dx.sign, 0)
+            : Offset(0, direction.dy.sign);
+      }
+    }
     if (direction.distance > 1) {
       direction = direction / direction.distance;
     }
@@ -627,7 +645,8 @@ class BomberSimulation extends ChangeNotifier {
       if (online) _blastLocally(time);
       for (final uid in positions.keys) {
         final moved = positions[uid]! - (before[uid] ?? positions[uid]!);
-        if (moved.distance < .002) continue;
+        // By speed, not by frame: at 120 Hz each step is half as long.
+        if (moved.distance < .12 * dt) continue;
         strides[uid] = (strides[uid] ?? 0) + moved.distance;
         facing[uid] = _axis(moved.dx, moved.dy);
       }
@@ -690,7 +709,7 @@ class BomberSimulation extends ChangeNotifier {
           );
       for (final k in cells) {
         if (crates.remove(k) != null) {
-          final xy = k.split('_').map(int.parse).toList(),
+          final xy = cellAt(k),
               roll = bomberHash((board['seed'] as num).toInt(), xy[0], xy[1]);
           if (roll % 100 < 30) {
             final r = (roll >> 8) % 100,

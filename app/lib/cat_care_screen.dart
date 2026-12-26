@@ -2,6 +2,7 @@ import 'paw_background.dart';
 import 'dart:math' as math;
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'app_state.dart';
 import 'cat_character.dart';
 import 'store.dart';
 import 'game_audio.dart';
@@ -196,11 +197,7 @@ class _CatCareScreenState extends State<CatCareScreen>
       _wardrobeTurn = 0;
       _liveTryOutfits.clear();
       _liveTryItem = null;
-      if (room == HouseRoom.bath) {
-        _action.repeat();
-      } else {
-        _action.stop();
-      }
+      _syncBath();
       _message = _roomMessage(room);
     });
   }
@@ -216,11 +213,7 @@ class _CatCareScreenState extends State<CatCareScreen>
       _liveTryOutfits.clear();
       _liveTryItem = null;
       _selectedWardrobeItem = null;
-      if (_room == HouseRoom.bath) {
-        _action.repeat();
-      } else {
-        _action.stop();
-      }
+      _syncBath();
       _message = _roomMessage(_room);
     });
   }
@@ -504,9 +497,9 @@ class _CatCareScreenState extends State<CatCareScreen>
       }
     });
     // The shower keeps rinsing while held still, also when opening here.
-    if (_room == HouseRoom.bath) _action.repeat();
+    _syncBath();
     _needsRefresh = Timer.periodic(const Duration(minutes: 1), (_) {
-      if (mounted) setState(() {});
+      if (mounted && appOnScreen) setState(() {});
     });
   }
 
@@ -568,6 +561,7 @@ class _CatCareScreenState extends State<CatCareScreen>
         _message =
             '¡Barriguita contenta! Saciedad de $name: ${care.needs(target).food}/100.';
       });
+      _syncBath();
     }
   }
 
@@ -592,6 +586,7 @@ class _CatCareScreenState extends State<CatCareScreen>
       if (!MediaQuery.disableAnimationsOf(context)) {
         unawaited(_bathGlow.forward(from: 0));
       }
+      _syncBath();
     }
     GameAudio.instance.play(GameSfx.kitten);
   }
@@ -619,6 +614,16 @@ class _CatCareScreenState extends State<CatCareScreen>
     } else {
       _applyTool(distance / (catSize * 2.5));
     }
+  }
+
+  /// The bath only moves while a tool is on the cat or there is foam left.
+  void _syncBath() {
+    if (_busy) return;
+    final moving =
+        _room == HouseRoom.bath && (_hand != null || _foam.deposited > 0);
+    if (moving == _action.isAnimating) return;
+    _lastWaterTick = null;
+    moving ? _action.repeat() : _action.stop();
   }
 
   void _applyTool(double amount) {
@@ -650,6 +655,7 @@ class _CatCareScreenState extends State<CatCareScreen>
         _message = 'Primero frota con el jabón o la esponja para hacer espuma';
       }
     });
+    _syncBath();
     if (_foam.finished &&
         (_tool == BathTool.shower || _tool == BathTool.towel)) {
       _finishBath();
@@ -661,6 +667,7 @@ class _CatCareScreenState extends State<CatCareScreen>
     setState(() {
       _tool = tool;
       _hand = null;
+      _syncBath();
       _message = switch (tool) {
         BathTool.soap =>
           'Frota el jabón sobre el gato. También puedes tocar su pelaje.',
@@ -819,6 +826,7 @@ class _CatCareScreenState extends State<CatCareScreen>
             _foam.clear();
             _rinse = 0;
             _hand = null;
+            _syncBath();
             _message = _room == HouseRoom.bedroom
                 ? _roomMessage(_room)
                 : 'Ahora cuidamos a $name';
@@ -1382,6 +1390,7 @@ class _CatCareScreenState extends State<CatCareScreen>
                                 setState(() {
                                   _bathSize = size;
                                   _hand = d.localPosition;
+                                  _syncBath();
                                 });
                               }
                             : null,
@@ -1393,6 +1402,7 @@ class _CatCareScreenState extends State<CatCareScreen>
                                 _lastScrub = null;
                                 _hand = null;
                                 _bathFinishedDuringDrag = false;
+                                _syncBath();
                               })
                             : null,
                         onPanCancel: _room == HouseRoom.bath
@@ -1400,6 +1410,7 @@ class _CatCareScreenState extends State<CatCareScreen>
                                 _lastScrub = null;
                                 _hand = null;
                                 _bathFinishedDuringDrag = false;
+                                _syncBath();
                               })
                             : null,
                         child: Stack(
