@@ -38,7 +38,10 @@ void main() {
   });
 
   test('download addresses cannot leave this repository', () {
-    expect(isReleaseUrl('${releasePrefix}v1.14.0-build1044/a-1.apk', '.apk'), isTrue);
+    expect(
+      isReleaseUrl('${releasePrefix}v1.14.0-build1044/a-1.apk', '.apk'),
+      isTrue,
+    );
     for (final path in [
       '../../../../otro/repo/releases/download/v1/app.apk',
       'v1/../../x/app.apk',
@@ -47,7 +50,11 @@ void main() {
       'v1/app.exe#.apk',
       '.apk',
     ]) {
-      expect(isReleaseUrl('$releasePrefix$path', '.apk'), isFalse, reason: path);
+      expect(
+        isReleaseUrl('$releasePrefix$path', '.apk'),
+        isFalse,
+        reason: path,
+      );
     }
   });
 
@@ -67,10 +74,10 @@ void main() {
       throwsFormatException,
     );
     expect(
-      () => AvailableUpdate.parse(
-        release('${releasePrefix}v1.1.1/app.apk'),
-        {...metadata, 'sha256': 'not-a-sha'},
-      ),
+      () => AvailableUpdate.parse(release('${releasePrefix}v1.1.1/app.apk'), {
+        ...metadata,
+        'sha256': 'not-a-sha',
+      }),
       throwsFormatException,
     );
   });
@@ -98,11 +105,10 @@ void main() {
 
     test('solo se ofrece para la versión instalada y desde GitHub', () {
       String? patchFor(int installed, {String url = goodUrl, Map? meta}) =>
-          AvailableUpdate.parse(
-            withPatch(url),
-            {...patched, ...?meta},
-            installedCode: installed,
-          ).patchUrl;
+          AvailableUpdate.parse(withPatch(url), {
+            ...patched,
+            ...?meta,
+          }, installedCode: installed).patchUrl;
       expect(patchFor(2), goodUrl);
       expect(patchFor(1), isNull);
       expect(patchFor(2, url: 'https://example.com/a.patch'), isNull);
@@ -164,7 +170,10 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Actualizaciones'));
         await tester.pumpAndSettle();
-        expect(find.textContaining('Solo descargas los cambios: 4.4 MB'), findsOne);
+        expect(
+          find.textContaining('solo los cambios, ~4,4 MB en vez de ~722 MB'),
+          findsOne,
+        );
 
         await tester.tap(find.byKey(const ValueKey('update-download-btn')));
         await tester.pump();
@@ -174,7 +183,10 @@ void main() {
         progress.add({'stage': 'building', 'progress': .4});
         await tester.pump();
         await tester.pump();
-        expect(find.textContaining('armando la nueva versión · 40 %'), findsOne);
+        expect(
+          find.textContaining('armando la nueva versión · 40 %'),
+          findsOne,
+        );
         expect(find.text('Cancelar'), findsOne);
 
         progress.add({'stage': 'patchFailed'});
@@ -216,9 +228,7 @@ void main() {
             return null;
           });
       addTearDown(
-        () => TestDefaultBinaryMessengerBinding
-            .instance
-            .defaultBinaryMessenger
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, null),
       );
 

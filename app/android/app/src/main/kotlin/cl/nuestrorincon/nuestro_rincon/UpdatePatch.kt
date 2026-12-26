@@ -21,11 +21,19 @@ object UpdatePatch {
     fun apply(oldApk: File, patch: InputStream, out: OutputStream, onProgress: (Long, Long) -> Boolean): Boolean =
         DataInputStream(GZIPInputStream(patch, 64 * 1024)).use { build(oldApk, it, out, onProgress) }
 
-    private fun build(oldApk: File, input: DataInputStream, out: OutputStream, onProgress: (Long, Long) -> Boolean): Boolean {
+    /** Lo que pesará el APK armado; se lee sin descomprimir el resto. */
+    fun targetSize(patch: InputStream): Long = DataInputStream(GZIPInputStream(patch)).use(::header)
+
+    private fun header(input: DataInputStream): Long {
         val magic = ByteArray(MAGIC.length).also(input::readFully)
         if (String(magic, Charsets.US_ASCII) != MAGIC) throw IOException("Parche inválido")
         val total = input.readLong()
         if (total !in 1L..MAX_TOTAL) throw IOException("Parche inválido")
+        return total
+    }
+
+    private fun build(oldApk: File, input: DataInputStream, out: OutputStream, onProgress: (Long, Long) -> Boolean): Boolean {
+        val total = header(input)
         var written = 0L
         val buffer = ByteArray(256 * 1024)
         RandomAccessFile(oldApk, "r").use { old ->

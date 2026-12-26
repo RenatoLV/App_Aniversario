@@ -1,6 +1,6 @@
 # Lógica del sistema
 
-Punto de entrada para entender o modificar Anivermaru. Describe el código de la versión 1.18.0. Si un dato cambia, actualiza el documento en el mismo commit.
+Punto de entrada para entender o modificar Anivermaru. Describe el código de la versión 1.19.0. Si un dato cambia, actualiza el documento en el mismo commit.
 
 | Documento | Cuándo leerlo |
 | --- | --- |
@@ -45,7 +45,7 @@ Punto de entrada para entender o modificar Anivermaru. Describe el código de la
 | Bomber Miau | `/bomber` | `bomber/` ([guía](bomber-miau.md), [tiempo real](tiempo-real.md)) | dentro de `rincon.v1` |
 | Lucky Palace | `/lucky-palace` | `lucky_palace/` | base local del casino |
 | Patita de la Suerte | `/lucky-palace/scratch` | `lucky_palace/scratch/` | base local del casino |
-| Uncanny Cat Golf | `/uncanny-golf` | `uncanny_golf/`, proyecto Godot en `android/` | propio de Godot, solo Android |
+| Uncanny Cat Golf | `/uncanny-golf` | `uncanny_golf/`, `UncannyStore.kt` y Godot en `android/`; se descarga aparte ([detalle](pruebas-y-actualizaciones.md#uncanny-cat-golf-se-descarga-aparte)) | propio de Godot, solo Android |
 
 El ranking global acepta ocho juegos; la lista está en [guardado-y-nube.md](guardado-y-nube.md). Agregar otro exige cambiar `highscore_outbox.dart` **y** las reglas de Firestore.
 

@@ -262,6 +262,9 @@ void main() {
       });
       const channel = MethodChannel('anivermaru/uncanny_golf');
       messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'status') {
+          return {'installed': true, 'bytes': 553807328, 'received': 0};
+        }
         if (++calls == 1) {
           throw PlatformException(code: 'x', message: 'No se pudo abrir.');
         }

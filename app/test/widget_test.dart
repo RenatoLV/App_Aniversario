@@ -222,7 +222,10 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(seconds: 4));
     await tester.pump(const Duration(milliseconds: 800));
-    expect(store.coins, 10);
+    final celestialBonus = store.achievementUnlocked('cards:celestial')
+        ? 800
+        : 0;
+    expect(store.coins, 10 + celestialBonus);
     expect(store.cards.length, 1);
     final revealNow = find.text('Revelar ahora').hitTestable();
     if (revealNow.evaluate().isNotEmpty) {
@@ -257,7 +260,7 @@ void main() {
     store.notes.single.scale = .46;
     await store.save();
     final restored = GameStore(prefs);
-    expect(restored.coins, 10);
+    expect(restored.coins, 10 + celestialBonus);
     expect(restored.cards, store.cards);
     expect(restored.cardOpeners, store.cardOpeners);
     expect(restored.cardOpeners.values.single, CatKind.lady.index);

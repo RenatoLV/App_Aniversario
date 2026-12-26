@@ -6,14 +6,37 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// One source for the size, hash and address of the Golf pack.
+abstract class UncannyManifest : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val source: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val assets: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val target = assets.file("uncanny/uncanny_pack.json").get().asFile
+        target.parentFile.mkdirs()
+        source.get().asFile.copyTo(target, overwrite = true)
+    }
+}
+val uncannyManifest = tasks.register<UncannyManifest>("uncannyManifest") {
+    source = file("../../tool/uncanny_pack.json")
+}
+androidComponents.onVariants { variant ->
+    variant.sources.assets?.addGeneratedSourceDirectory(uncannyManifest, UncannyManifest::assets)
+}
+
 android {
     namespace = "cl.nuestrorincon.nuestro_rincon"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = "28.2.13676358"
     androidResources {
-        // Godot seeks directly within its pack; ZIP compression would force
-        // expensive decompression of the entire original game on startup.
-        noCompress += "pck"
+        // The original Golf game weighs 528 MB and is downloaded on demand; a
+        // local copy left in the assets must never travel inside the APK.
+        ignoreAssetsPatterns += "!*.pck"
     }
     if (providers.gradleProperty("target-platform").orNull == "android-arm64") {
         // Newer Flutter plugins reset defaultConfig ABI filters after the DSL.
@@ -84,4 +107,6 @@ dependencies {
     // Same engine version as the supplied original Windows executable.
     implementation("org.godotengine:godot:4.4.1.stable")
     testImplementation("junit:junit:4.13.2")
+    // Android only gives an empty org.json to the unit tests.
+    testImplementation("org.json:json:20240303")
 }

@@ -13,6 +13,7 @@ import android.hardware.SensorManager
 import io.flutter.plugin.common.EventChannel
 import android.os.Build
 import android.view.Surface
+import android.view.WindowManager
 
 class MainActivity : FlutterActivity() {
     private var tiltSink: EventChannel.EventSink? = null
@@ -51,6 +52,14 @@ class MainActivity : FlutterActivity() {
         if (tiltSink != null) startTilt()
     }
     private val updater by lazy { AppUpdater(applicationContext) }
+
+    // With the screen off Android stops the app and the download with it.
+    private val golf = lazy {
+        UncannyDownloader(applicationContext) { busy ->
+            if (busy) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
     private var pendingAr: MethodChannel.Result? = null
     private var textureFile: File? = null
     private var backTextureFile: File? = null
@@ -65,16 +74,47 @@ class MainActivity : FlutterActivity() {
             ?.forEach { it.delete() }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "anivermaru/uncanny_golf")
             .setMethodCallHandler { call, result ->
-                if (call.method != "launch") {
-                    result.notImplemented()
-                } else try {
-                    assets.open("uncanny/uncanny-mobile.pck").close()
-                    startActivity(Intent(this, UncannyGolfActivity::class.java))
-                    result.success(null)
+                try {
+                    when (call.method) {
+                        "status" -> result.success(golf.value.status())
+                        "download" -> {
+                            golf.value.start()
+                            result.success(null)
+                        }
+                        "cancelDownload" -> {
+                            golf.value.cancel()
+                            result.success(null)
+                        }
+                        "remove" -> {
+                            golf.value.remove()
+                            result.success(golf.value.status())
+                        }
+                        "launch" -> if (golf.value.store.isReady()) {
+                            startActivity(Intent(this, UncannyGolfActivity::class.java))
+                            result.success(null)
+                        } else {
+                            result.error("missing", "Falta descargar el juego o quedó incompleto.", null)
+                        }
+                        else -> result.notImplemented()
+                    }
                 } catch (_: Exception) {
-                    result.error("unavailable", "No se pudo abrir el juego original.", null)
+                    result.error(
+                        "unavailable",
+                        if (call.method == "remove") "No se pudieron borrar los datos de Golf."
+                        else "No se pudo abrir el juego original.",
+                        null,
+                    )
                 }
             }
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "anivermaru/uncanny_golf_progress")
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+                    golf.value.setProgressSink(events)
+                }
+                override fun onCancel(arguments: Any?) {
+                    golf.value.setProgressSink(null)
+                }
+            })
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "anivermaru/updates")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -235,6 +275,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         updater.dispose()
+        if (golf.isInitialized()) golf.value.dispose()
         super.onDestroy()
     }
 }

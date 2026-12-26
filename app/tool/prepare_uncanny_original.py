@@ -105,7 +105,8 @@ script_export_mode=2
 architectures/arm64-v8a=true
 architectures/armeabi-v7a=false
 ''', encoding='utf-8')
-    pack = APP / 'android/app/src/main/assets/uncanny/uncanny-mobile.pck'
+    # Publish it as a release asset; the app downloads it from there.
+    pack = ROOT / '.tools/uncanny-pack/uncanny-mobile.pck'
     pack.parent.mkdir(parents=True, exist_ok=True)
     run_godot([godot, '--headless', '--path', str(stage), '--editor', '--import'])
     run_godot([godot, '--headless', '--path', str(stage), '--export-pack',

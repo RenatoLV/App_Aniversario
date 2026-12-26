@@ -1,4 +1,7 @@
-"""Fetch the exact original-game export pinned by the repository manifest."""
+"""Fetch the exact original-game export pinned by the repository manifest.
+
+Only for checking or republishing it: neither the APK nor its build needs it.
+"""
 import hashlib
 import json
 from pathlib import Path
@@ -7,7 +10,7 @@ import urllib.request
 
 app = Path(__file__).resolve().parents[1]
 spec = json.loads((app / 'tool/uncanny_pack.json').read_text(encoding='utf-8'))
-target = app / 'android/app/src/main/assets/uncanny' / spec['file']
+target = app.parent / '.tools/uncanny-pack' / spec['file']
 
 def verified(path):
     if not path.is_file() or path.stat().st_size != spec['bytes']:
@@ -26,6 +29,6 @@ if not verified(target):
         raise
     if not verified(pending):
         pending.unlink()
-        raise RuntimeError('Original Godot package checksum mismatch; refusing to build')
+        raise RuntimeError('Original Godot package checksum mismatch; refusing to keep it')
     pending.replace(target)
 print(f'Original Uncanny Cat Golf package verified: {spec["sha256"]}')

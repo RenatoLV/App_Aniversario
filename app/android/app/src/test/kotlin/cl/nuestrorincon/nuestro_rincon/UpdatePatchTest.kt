@@ -57,6 +57,14 @@ class UpdatePatchTest {
         }
     }
 
+    /** Golf left the APK: the new one weighs four times less than the installed. */
+    @Test fun knowsTheSizeOfTheNewApkBeforeBuildingIt() {
+        val patch = patch(176) { copy(0, 176); writeByte(0) }
+        assertEquals(176, UpdatePatch.targetSize(ByteArrayInputStream(patch)))
+        assertThrows(IOException::class.java) { UpdatePatch.targetSize(ByteArrayInputStream(patch(0) {})) }
+        assertThrows(IOException::class.java) { UpdatePatch.targetSize(ByteArrayInputStream("no".toByteArray())) }
+    }
+
     /** Con APK reales: PATCH_OLD, PATCH_FILE y PATCH_SHA. Se omite si faltan. */
     @Test fun rebuildsRealApk() {
         val old = System.getenv("PATCH_OLD")

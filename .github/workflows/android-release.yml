@@ -64,7 +64,6 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          python3 tool/fetch_uncanny_pack.py
           flutter pub get
           flutter analyze --no-pub
           flutter test --concurrency=2
@@ -85,7 +84,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           PREVIOUS="$RUNNER_TEMP/previous"
-          for OLD in $(gh release list --limit 30 --exclude-drafts --exclude-pre-releases --json tagName --jq '[.[].tagName | select(test("^v[0-9.]+-build[0-9]+$"))][:3][]'); do
+          for OLD in $(gh release list --limit 30 --exclude-drafts --exclude-pre-releases --json tagName --jq '[.[].tagName | select(test("^v[0-9.]+-build[0-9]+$"))][:5][]'); do
             test "$OLD" = "$TAG" && continue
             gh release download "$OLD" --pattern '*.apk' --pattern update.json --dir "$PREVIOUS/$OLD" || rm -rf "$PREVIOUS/$OLD"
           done

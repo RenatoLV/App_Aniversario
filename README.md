@@ -25,7 +25,7 @@ El backend activo es **Firebase**. Android y web conservan datos locales sin int
 - **Block Blaster Maru Editions:** tablero 8 × 8 con combos, patitas que barren líneas, saltos de Maru y Lady desde tres líneas, paletas por puntaje, récord y monedas. Detalles: [app/docs/sistema/block-blaster.md](app/docs/sistema/block-blaster.md).
 - **Música rotativa:** cambia al abrir la app y entre juegos sin repetir la última canción. Detalles: [app/docs/sistema/musica.md](app/docs/sistema/musica.md).
 - **Colección, Nuestro bloc y rankings globales:** álbum por volumen con variantes foil, intercambios de cartas, mural compartido con notas, fotos y dibujos editables ([app/docs/sistema/bloc.md](app/docs/sistema/bloc.md)), búsqueda de jugadores (`PeopleSearch`) y clasificaciones globales en ocho juegos ([app/docs/sistema/guardado-y-nube.md](app/docs/sistema/guardado-y-nube.md)).
-- **Exclusivo de Android:** Uncanny Cat Golf (Godot 4.4.1), cámara 3D para cartas, inclinación/vibración y actualizador in-app con parches livianos (`.patch`).
+- **Exclusivo de Android:** Uncanny Cat Golf (Godot 4.4.1, descarga opcional de 528 MB), cámara 3D para cartas, inclinación/vibración y actualizador in-app con parches livianos (`.patch`).
 
 ## Requisitos
 

@@ -21,12 +21,22 @@ import org.godotengine.godot.Godot
 class UncannyGolfActivity : GodotActivity() {
     override fun getGodotAppLayout() = R.layout.uncanny_golf
     override fun getCommandLine() = mutableListOf(
-        "--main-pack", "res://uncanny/uncanny-mobile.pck", "--rendering-method", "gl_compatibility",
+        // The pack is a real file. The scene is not inside it: Godot looks for
+        // `res://` files in the pack and then among the assets of the APK.
+        "--main-pack", store.file.path, "--rendering-method", "gl_compatibility",
         "res://uncanny/mobile_landscape.tscn"
     )
 
+    private val store by lazy { UncannyStore.of(this) }
     private lateinit var game: FrameLayout
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (!store.isReady()) {
+            // Android can bring this screen back after the pack was removed.
+            // GodotActivity.onCreate would start the engine without a game.
+            finish()
+            android.os.Process.killProcess(android.os.Process.myPid())
+            return
+        }
         super.onCreate(savedInstanceState)
         game = findViewById(org.godotengine.godot.R.id.godot_fragment_container)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

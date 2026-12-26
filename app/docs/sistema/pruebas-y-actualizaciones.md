@@ -53,20 +53,37 @@ Además de la APK de Android y las pruebas locales en PC, el repositorio publica
 
 ## Actualización liviana
 
-El APK pesa unos 757 MB, y 554 son el paquete de Uncanny Cat Golf. Entre la 1.12.4 y la 1.13.0 cambiaron 10,8 MB, que comprimidos son 4,4.
+El APK pesa unos 176 MB. Hasta la 1.18.0 pesaba unos 705 MB, porque llevaba dentro el paquete de Uncanny Cat Golf (528 MB); ahora se descarga aparte (ver más abajo). Entre la 1.12.4 y la 1.13.0 cambiaron 10,8 MB, que comprimidos son 4,4.
 
-1. Al publicar, `tool/update_patch.cjs` compara el APK nuevo con los de las tres versiones anteriores y crea un `.patch` por cada una. Comprueba que cada parche reconstruya el APK exacto.
+1. Al publicar, `tool/update_patch.cjs` compara el APK nuevo con los de las cinco versiones anteriores y crea un `.patch` por cada una. Comprueba que cada parche reconstruya el APK exacto.
 2. `update.json` agrega `size` y `patches: [{from, file, size}]`. Las versiones antiguas de la app ignoran esos campos.
 3. `app_updates.dart` busca un parche para el `versionCode` instalado. Si no hay, ofrece la descarga completa.
-4. `AppUpdater.startPatch` descarga el parche y `UpdatePatch.kt` arma el APK con el instalado. Solo lo entrega a Android si su SHA-256 es el publicado; si no, la app ofrece la descarga completa.
+4. `AppUpdater.startPatch` descarga el parche y `UpdatePatch.kt` arma el APK con el instalado. Antes comprueba el espacio con el tamaño del APK nuevo, que viene al inicio del parche. Solo lo entrega a Android si su SHA-256 es el publicado; si no, la app ofrece la descarga completa.
 
 El formato del parche está descrito al inicio de `tool/update_patch.cjs`. Si cambia, cambia también `UpdatePatch.kt` y el texto `AVMPATCH1`.
 
 Límites:
 
-- Android instala siempre un APK completo: el teléfono necesita unos 800 MB libres mientras actualiza.
+- Android instala siempre un APK completo: el teléfono necesita espacio para el APK nuevo mientras actualiza, además de lo que use Android al instalarlo.
+- Quien actualiza desde la 1.18.0 o antes usa todavía el actualizador viejo, que exige libre el tamaño del APK instalado (unos 755 MB) para armar un parche. Desde la versión siguiente ya no.
 - La primera versión que incluya este actualizador se descarga completa, porque la anterior no sabe usar parches.
-- Quien esté más de tres versiones atrás descarga el APK completo.
-- Si cambia el paquete de Uncanny Cat Golf, el parche incluye el paquete nuevo entero.
+- Quien esté más de cinco versiones atrás descarga el APK completo.
 
 Pruebas: `functions/test/update_patch.test.cjs`, `UpdatePatchTest.kt` y `test/app_updates_test.dart`.
+
+## Uncanny Cat Golf se descarga aparte
+
+El juego original (`uncanny-mobile.pck`) no va en el APK. Se baja una vez, cuando alguien lo pide, y se guarda en `filesDir/uncanny/`: sobrevive a las actualizaciones y se borra solo desde la pantalla de Golf (o al borrar los datos de la app o desinstalarla).
+
+- **Una sola fuente:** `tool/uncanny_pack.json` tiene la dirección, el tamaño y el SHA-256. Gradle lo copia a los assets de Android (tarea `uncannyManifest`) y Flutter recibe el tamaño por el canal `anivermaru/uncanny_golf` (`status`, `download`, `cancelDownload`, `remove`, `launch`). El avance llega por `anivermaru/uncanny_golf_progress`.
+- **Descarga (`UncannyStore.kt`, `UncannyDownloader.kt`):** baja a un `.part`, comprueba tamaño y SHA-256 y recién entonces lo renombra. Si se corta o se cancela, continúa donde quedó. Solo acepta GitHub por HTTPS, igual que el actualizador (`ReleaseDownload.kt`, `UpdateSecurity`).
+- **Al abrir:** no se vuelve a leer el paquete entero, porque son varios segundos. Un sello junto al archivo guarda el SHA-256 comprobado, el tamaño y la fecha; si algo no calza, el juego no abre y se ofrece descargarlo.
+- **Escena puente:** `mobile_landscape.gd` y `.tscn` siguen sueltos en los assets del APK. Godot busca `res://` primero en el paquete y después en esos assets, aunque el paquete esté en una carpeta del teléfono.
+- **Respaldo de Android:** la carpeta queda excluida (`res/xml/backup_rules.xml` y `data_extraction_rules.xml`), porque supera el límite de 25 MB.
+- La descarga necesita la app abierta; mientras baja, la pantalla no se apaga.
+
+Para cambiar el paquete: publícalo en una release con otra etiqueta y actualiza `tool/uncanny_pack.json`. La app verá que el guardado ya no corresponde y pedirá descargar el nuevo. No reemplaces ni borres el archivo de una release en uso: las versiones instaladas lo siguen pidiendo.
+
+`tool/verify_uncanny_apk.py` detiene la publicación si un `.pck` quedó dentro del APK o si faltan el manifiesto, la escena puente o las clases de Godot. Gradle, además, ignora cualquier `.pck` de los assets.
+
+Pruebas: `UncannyStoreTest.kt` y `test/uncanny_golf_test.dart`.

@@ -17,7 +17,6 @@ import java.net.URL
 import java.security.DigestOutputStream
 import java.security.MessageDigest
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
 
 object UpdateSecurity {
     const val RELEASE_PREFIX = "https://github.com/RenatoLV/App_Aniversario/releases/download/"
@@ -32,6 +31,8 @@ object UpdateSecurity {
     fun isValidDownloadUrl(url: String?): Boolean = isReleaseFile(url, ".apk")
 
     fun isValidPatchUrl(url: String?): Boolean = isReleaseFile(url, ".patch")
+
+    fun isValidPackUrl(url: String?): Boolean = isReleaseFile(url, ".pck")
 
     /** GitHub entrega los archivos desde sus propios servidores. */
     fun isTrustedHop(url: URL): Boolean {
@@ -64,17 +65,12 @@ class AppUpdater(private val context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
 
-    /** Cada descarga tiene su propia señal: cancelar una no revive otra anterior. */
-    private class Job {
-        val cancelled = AtomicBoolean(false)
-        @Volatile var connection: HttpURLConnection? = null
-    }
     @Volatile
-    private var job = Job()
+    private var job = DownloadJob()
 
-    private fun newJob(): Job {
+    private fun newJob(): DownloadJob {
         cancelDownload()
-        return Job().also { job = it }
+        return DownloadJob().also { job = it }
     }
 
     private val dir get() = File(context.cacheDir, "updates").apply { mkdirs() }
@@ -132,10 +128,10 @@ class AppUpdater(private val context: Context) {
             var conn: HttpURLConnection? = null
             try {
                 emit(job, mapOf("stage" to "connecting", "progress" to 0.0, "received" to 0L, "total" to -1L))
-                conn = openHttpsWithRedirects(url, job)
+                conn = ReleaseDownload.open(url, job)
                 val total = conn.contentLengthLong
-                if (total > 0 && dir.usableSpace < total + SPARE_BYTES) {
-                    emit(job, mapOf("stage" to "error", "message" to spaceMessage(total + SPARE_BYTES)))
+                if (total > 0 && dir.usableSpace < total + ReleaseDownload.SPARE_BYTES) {
+                    emit(job, mapOf("stage" to "error", "message" to spaceMessage(total + ReleaseDownload.SPARE_BYTES)))
                     return@execute
                 }
                 val digest = MessageDigest.getInstance("SHA-256")
@@ -144,7 +140,7 @@ class AppUpdater(private val context: Context) {
 
                 conn.inputStream.use { input ->
                     FileOutputStream(temp).use { out ->
-                        val buffer = ByteArray(BUFFER_BYTES)
+                        val buffer = ByteArray(ReleaseDownload.BUFFER_BYTES)
                         while (true) {
                             if (cancelled.get()) {
                                 temp.delete()
@@ -244,7 +240,8 @@ class AppUpdater(private val context: Context) {
             }
             try {
                 val installed = File(context.applicationInfo.sourceDir)
-                val needed = installed.length() + SPARE_BYTES
+                // Lo que se arma es el APK nuevo, que puede ser mucho más chico que el instalado.
+                val needed = patch.inputStream().use(UpdatePatch::targetSize) + ReleaseDownload.SPARE_BYTES
                 if (dir.usableSpace < needed) {
                     emit(
                         job,
@@ -257,7 +254,7 @@ class AppUpdater(private val context: Context) {
                 }
                 val digest = MessageDigest.getInstance("SHA-256")
                 var lastEmit = 0L
-                val finished = DigestOutputStream(FileOutputStream(temp).buffered(BUFFER_BYTES), digest).use { out ->
+                val finished = DigestOutputStream(FileOutputStream(temp).buffered(ReleaseDownload.BUFFER_BYTES), digest).use { out ->
                     patch.inputStream().use { changes ->
                         UpdatePatch.apply(installed, changes, out) { written, total ->
                             val now = System.currentTimeMillis()
@@ -289,15 +286,15 @@ class AppUpdater(private val context: Context) {
     }
 
     /** Devuelve `false` si la persona canceló. */
-    private fun downloadPatch(url: String, file: File, job: Job): Boolean {
-        val conn = openHttpsWithRedirects(url, job)
+    private fun downloadPatch(url: String, file: File, job: DownloadJob): Boolean {
+        val conn = ReleaseDownload.open(url, job)
         try {
             val total = conn.contentLengthLong
             var received = 0L
             var lastEmit = 0L
             conn.inputStream.use { input ->
                 FileOutputStream(file).use { out ->
-                    val buffer = ByteArray(BUFFER_BYTES)
+                    val buffer = ByteArray(ReleaseDownload.BUFFER_BYTES)
                     while (true) {
                         if (job.cancelled.get()) {
                             file.delete()
@@ -331,13 +328,7 @@ class AppUpdater(private val context: Context) {
         }
     }
 
-    fun cancelDownload() {
-        val current = job
-        current.cancelled.set(true)
-        // A stalled read would otherwise wait for its 30 s limit.
-        val connection = current.connection ?: return
-        Thread { connection.disconnect() }.start()
-    }
+    fun cancelDownload() = job.cancel()
 
     private fun spaceMessage(needed: Long) =
         "Falta espacio para la actualización. Deja libres unos ${needed / 1_000_000} MB y vuelve a intentarlo."
@@ -364,40 +355,8 @@ class AppUpdater(private val context: Context) {
         worker.shutdownNow()
     }
 
-    private fun openHttpsWithRedirects(initialUrl: String, job: Job): HttpURLConnection {
-        var currentUrl = initialUrl
-        for (hop in 0..6) {
-            val parsed = URL(currentUrl)
-            require(UpdateSecurity.isTrustedHop(parsed)) { "Solo se permiten descargas de GitHub" }
-            val conn = (parsed.openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = false
-                connectTimeout = 15_000
-                readTimeout = 30_000
-                setRequestProperty("Accept", "application/octet-stream")
-            }
-            job.connection = conn
-            if (job.cancelled.get()) throw java.io.IOException("Cancelada")
-            val code = conn.responseCode
-            if (code in 300..399) {
-                val location = conn.getHeaderField("Location")
-                conn.disconnect()
-                require(!location.isNullOrBlank()) { "Redirección vacía" }
-                currentUrl = URL(parsed, location).toString()
-                continue
-            }
-            require(code in 200..299) { "Error HTTP $code" }
-            return conn
-        }
-        throw IllegalStateException("Demasiadas redirecciones")
-    }
-
     /** Una descarga ya reemplazada no puede avisar sobre la nueva. */
-    private fun emit(from: Job, event: Map<String, Any>) {
+    private fun emit(from: DownloadJob, event: Map<String, Any>) {
         mainHandler.post { if (from === job) progressSink?.success(event) }
-    }
-
-    private companion object {
-        const val SPARE_BYTES = 50_000_000L
-        const val BUFFER_BYTES = 256 * 1024
     }
 }

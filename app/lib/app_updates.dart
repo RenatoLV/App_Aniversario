@@ -8,6 +8,7 @@ import 'app_theme.dart';
 import 'cat_character.dart';
 import 'christmas_decor.dart';
 import 'christmas_season.dart';
+import 'file_size.dart';
 
 const releasePrefix =
     'https://github.com/RenatoLV/App_Aniversario/releases/download/';
@@ -468,7 +469,7 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog>
           _patchFailed = true;
           _stage = _UpdateStage.error;
           _errorMessage =
-              'No pudimos armar la actualización liviana. Puedes descargar la versión completa.';
+              'No pudimos armar la actualización liviana. Puedes descargar la app completa${_update?.size == null ? '' : ' (~${megabytes(_update!.size!)})'}.';
         case 'verifying':
           _stage = _UpdateStage.verifying;
           _progress = 1.0;
@@ -598,18 +599,14 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog>
     }
   }
 
-  String _formatBytes(int bytes) {
-    final mb = bytes / (1024 * 1024);
-    return '${mb.toStringAsFixed(1)} MB';
-  }
-
+  /// The patch or the whole app: whoever is on mobile data must know before.
   String _downloadHint(AvailableUpdate target) {
     final patch = target.patchSize, full = target.size;
     if (_usePatch && patch != null) {
-      return 'Solo descargas los cambios: ${_formatBytes(patch)}.';
+      return 'Actualización liviana: descargas solo los cambios, ~${megabytes(patch)}${full == null ? '' : ' en vez de ~${megabytes(full)}'}.';
     }
     if (full != null) {
-      return 'Es una descarga completa de ${_formatBytes(full)}. Conviene usar wifi.';
+      return 'Esta vez toca descargar la app completa: ~${megabytes(full)}. Conviene usar wifi.';
     }
     return 'Toca descargar para actualizar sin salir al navegador.';
   }
@@ -620,8 +617,8 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog>
       _UpdateStage.connecting => 'Maru y Lady están conectando con GitHub...',
       _UpdateStage.downloading =>
         _indeterminate
-            ? 'Descargando paquete (${_formatBytes(_receivedBytes)})...'
-            : 'Trayendo la versión ${target?.version ?? ''} · ${(_progress * 100).round()} % (${_formatBytes(_receivedBytes)} / ${_formatBytes(_totalBytes)})',
+            ? 'Descargando paquete (${megabytes(_receivedBytes)})...'
+            : 'Trayendo la versión ${target?.version ?? ''} · ${(_progress * 100).round()} % (${megabytes(_receivedBytes)} / ${megabytes(_totalBytes)})',
       _UpdateStage.building =>
         'Maru y Lady están armando la nueva versión · ${(_progress * 100).round()} %',
       _UpdateStage.verifying =>

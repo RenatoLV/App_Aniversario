@@ -4,7 +4,6 @@ Usage: python tool/verify_uncanny_apk.py build/app/outputs/flutter-apk/app-relea
 This deliberately runs after R8; launcher widget tests cannot catch JNI stripping.
 """
 import argparse
-import hashlib
 import json
 from pathlib import Path
 import re
@@ -105,22 +104,20 @@ def verify(path):
                 if name.startswith('lib/') and name.endswith('.so')}
         if abis != {'arm64-v8a'}:
             raise ValueError(f'Expected ARM64-only release, found {sorted(abis)}')
-        manifest = json.loads((Path(__file__).parent / 'uncanny_pack.json').read_text())
-        pack = apk.getinfo('assets/uncanny/uncanny-mobile.pck')
-        digest = hashlib.sha256()
-        with apk.open(pack) as stream:
-            while chunk := stream.read(1024 * 1024):
-                digest.update(chunk)
-        if pack.file_size != manifest['bytes'] or digest.hexdigest() != manifest['sha256']:
-            raise ValueError('Original game pack does not match the verified manifest')
-        if pack.compress_type != zipfile.ZIP_STORED:
-            raise ValueError('Godot pack must remain uncompressed for random access')
+        # The game is downloaded on demand: inside, it would add 528 MB to
+        # every full download of the app.
+        packs = [name for name in apk.namelist() if name.lower().endswith('.pck')]
+        if packs:
+            raise ValueError('Golf pack must not travel inside the APK: ' + ', '.join(packs))
+        source = Path(__file__).parent / 'uncanny_pack.json'
+        if apk.read('assets/uncanny/uncanny_pack.json') != source.read_bytes():
+            raise ValueError('Missing or stale Golf manifest')
         for name in ('mobile_landscape.gd', 'mobile_landscape.tscn'):
             source = Path(__file__).parents[1] / 'android/app/src/main/assets/uncanny' / name
             if apk.read('assets/uncanny/' + name) != source.read_bytes():
                 raise ValueError('Missing or stale landscape entry point: ' + name)
         print(json.dumps({'apkBytes': Path(path).stat().st_size,
-                          'packBytes': pack.file_size, 'abis': sorted(abis),
+                          'packInside': False, 'abis': sorted(abis),
                           'nativeGodotClassesVerified': len(required),
                           'startupCallbacksVerified': len(callbacks)}, indent=2))
 

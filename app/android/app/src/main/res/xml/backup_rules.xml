@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 y anteriores. El paquete de Golf supera el límite del respaldo
+     (25 MB) y dejaría sin copia a todo lo demás. -->
+<full-backup-content>
+    <exclude domain="file" path="uncanny/" />
+</full-backup-content>
