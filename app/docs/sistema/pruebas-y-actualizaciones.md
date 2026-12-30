@@ -37,6 +37,21 @@ Reglas para que una pantalla vaya fluida a 120 Hz (8,3 ms por cuadro) y no gaste
 - En un dibujo que corre en cada cuadro, usa `textCache` (`lib/text_cache.dart`) para los textos.
 - Si corres varios `flutter test` a la vez después de cambiar `pubspec.yaml`, lanza uno primero: chocan al preparar los recursos.
 
+## Cómo se reparte la publicación
+
+La compilación no espera a las pruebas: todo parte a la vez y la publicación espera a que todo pase.
+
+| Tarea | Qué hace |
+| --- | --- |
+| `app` (`pruebas-app.yml`) | `flutter analyze` y la suite en dos grupos de archivos. La comparten Android y la web. |
+| `servidor` | `npm test` y emuladores de Firebase. |
+| `nativas` | Pruebas JUnit de Kotlin, sin la llave de firma. |
+| `compilar` | APK firmada y sus verificaciones. Es la única tarea que recibe la llave. |
+| `publicar` | Parches y GitHub Release. Es la única con permiso de escritura. |
+
+- Los archivos `*_test.dart` nuevos entran solos en un grupo. Para sumar grupos, cambia `grupo` y `GRUPOS` en `pruebas-app.yml`.
+- `nativas` y `compilar` guardan las descargas de Gradle con claves distintas. Se renuevan al cambiar los `.gradle.kts` o `pubspec.lock`.
+
 ## Publicación web en GitHub Pages
 
 Además de la APK de Android y las pruebas locales en PC, el repositorio publica la versión web en:
@@ -44,7 +59,7 @@ Además de la APK de Android y las pruebas locales en PC, el repositorio publica
 `https://renatolv.github.io/App_Aniversario/`
 
 - El flujo `.github/workflows/web-pages.yml` corre en cada push a `main` que toque `app/**` (excluyendo docs y `.md`) o manualmente desde Actions con `workflow_dispatch`.
-- Antes de compilar corre `flutter analyze` y toda la suite: si algo falla, no publica. Después borra `build/web/canvaskit` (unos 25 MB que el navegador baja de gstatic.com).
+- `flutter analyze` y toda la suite corren mientras compila: si algo falla, no publica. Tras compilar borra `build/web/canvaskit` (unos 25 MB que el navegador baja de gstatic.com).
 - Compila con `flutter build web --release --no-wasm-dry-run --base-href "/App_Aniversario/"` (sin `ANIVERMARU_LOCAL_PREVIEW`, así que conecta con Firebase real) y agrega `.nojekyll` y `404.html`.
 - No comparte contador ni bloquea a `android-release.yml`: republicar solo la web no sube el `build-number` de Android.
 - En el navegador no aparece el actualizador de APK: `web/flutter_bootstrap.js` versiona `main.dart.js` para cargar la versión nueva al recargar.

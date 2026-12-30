@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'app_state.dart';
 import 'cat_character.dart';
+import 'cat_mover.dart';
 import 'coin_badge.dart';
 import 'football_screen.dart';
 import 'house_day_cycle.dart';
@@ -275,53 +276,76 @@ class _PatioScreenState extends State<PatioScreen>
                                   ? width * .05
                                   : width * .53,
                               bottom: cat == CatKind.maru ? 22 : 52,
-                              child: TweenAnimationBuilder<double>(
-                                tween: Tween(begin: 0, end: 1),
-                                duration:
-                                    MediaQuery.disableAnimationsOf(context)
-                                    ? Duration.zero
-                                    : const Duration(milliseconds: 1100),
-                                curve: Curves.easeOutCubic,
-                                builder: (context, t, child) =>
-                                    Transform.translate(
-                                      offset: Offset(
-                                        (1 - t) *
-                                            (cat == CatKind.maru ? -55 : 55),
-                                        (1 - t) * -65,
-                                      ),
-                                      child: Opacity(opacity: t, child: child),
-                                    ),
-                                child: AnimatedBuilder(
-                                  animation: widget.store.catCare,
-                                  // A sleeping cat stays in its bedroom.
-                                  builder: (context, _) =>
-                                      widget.store.catCare.resting(cat)
-                                      ? const SizedBox.shrink()
-                                      : _Hop(
-                                          count: _hops[cat] ?? 0,
-                                          child: _Sheltered(
-                                            cat: cat,
-                                            size: catSize,
-                                            phase: breeze,
-                                            raining: _raining(conditions),
-                                            child: CatActor(
-                                              cat: cat,
-                                              size: catSize,
-                                              showLabel: false,
-                                              active:
-                                                  !MediaQuery.disableAnimationsOf(
-                                                    context,
-                                                  ),
-                                              sleeping: false,
-                                              movable: true,
-                                              outfit: widget.store.catCare
-                                                  .outfit(cat),
-                                              onPet: () =>
-                                                  widget.store.catCare.pet(cat),
+                              child: CatMover(
+                                left: width * (cat == CatKind.maru ? .05 : .53),
+                                right:
+                                    width * (cat == CatKind.maru ? .95 : .47) -
+                                    catSize,
+                                up:
+                                    height -
+                                    catSize -
+                                    (cat == CatKind.maru ? 22 : 52),
+                                shadow: catSize * .68,
+                                builder: (context, held, airborne) =>
+                                    TweenAnimationBuilder<double>(
+                                      tween: Tween(begin: 0, end: 1),
+                                      duration:
+                                          MediaQuery.disableAnimationsOf(
+                                            context,
+                                          )
+                                          ? Duration.zero
+                                          : const Duration(milliseconds: 1100),
+                                      curve: Curves.easeOutCubic,
+                                      builder: (context, t, child) =>
+                                          Transform.translate(
+                                            offset: Offset(
+                                              (1 - t) *
+                                                  (cat == CatKind.maru
+                                                      ? -55
+                                                      : 55),
+                                              (1 - t) * -65,
+                                            ),
+                                            child: Opacity(
+                                              opacity: t,
+                                              child: child,
                                             ),
                                           ),
-                                        ),
-                                ),
+                                      child: AnimatedBuilder(
+                                        animation: widget.store.catCare,
+                                        // A sleeping cat stays in its bedroom.
+                                        builder: (context, _) =>
+                                            widget.store.catCare.resting(cat)
+                                            ? const SizedBox.shrink()
+                                            : _Hop(
+                                                count: _hops[cat] ?? 0,
+                                                child: _Sheltered(
+                                                  cat: cat,
+                                                  size: catSize,
+                                                  phase: breeze,
+                                                  raining: _raining(conditions),
+                                                  child: CatActor(
+                                                    cat: cat,
+                                                    size: catSize,
+                                                    showLabel: false,
+                                                    active:
+                                                        !MediaQuery.disableAnimationsOf(
+                                                          context,
+                                                        ),
+                                                    sleeping: false,
+                                                    movable: true,
+                                                    held: held,
+                                                    showShadow: !airborne,
+                                                    outfit: widget.store.catCare
+                                                        .outfit(cat),
+                                                    onPet: () => widget
+                                                        .store
+                                                        .catCare
+                                                        .pet(cat),
+                                                  ),
+                                                ),
+                                              ),
+                                      ),
+                                    ),
                               ),
                             ),
                           Positioned(

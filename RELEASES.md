@@ -7,6 +7,7 @@ Para publicar cambios:
 1. Confirma y sube cambios de `app/` a `main`. Puedes cambiar el nombre de versión en `app/pubspec.yaml`, por ejemplo `1.1.2+4`.
 2. GitHub Actions asigna un número de compilación creciente (1000 + número de ejecución), prueba y compila el commit, firma la APK y publica APK, `update.json` y checksum en Releases. La etiqueta se crea automáticamente, por ejemplo `v1.1.2-build1004`.
    Además crea parches desde las cinco versiones anteriores para que la app descargue solo los cambios. Uncanny Cat Golf no va en la APK: se descarga una vez desde la release fija `uncanny-original-1.0.3b-mobile1`, que no hay que borrar. Detalle en `app/docs/sistema/pruebas-y-actualizaciones.md`.
+   Las pruebas de la app, las del servidor, las nativas y la compilación corren a la vez; `publicar` espera a las cuatro y no crea nada si una falla.
 3. También se puede ejecutar **Android release** manualmente desde Actions. Cada ejecución nueva genera una versión instalable más reciente; repetir una misma ejecución mantiene su número.
 
 No reinicies el contador de este workflow ni publiques después una APK local con un número inferior al último publicado. Para compilación local posterior usa `--build-number` con un número mayor y pasa ese mismo valor mediante `ANDROID_BUILD_NUMBER` a `prepare_release.cjs`.
@@ -24,7 +25,7 @@ Además de la APK en Releases y los scripts locales de PC (`probar-en-pc.ps1` y 
 `https://renatolv.github.io/App_Aniversario/`
 
 1. Cada push de `app/` a `main` (excepto docs y `.md`) ejecuta `.github/workflows/web-pages.yml` en paralelo a **Android release**.
-2. El workflow valida con `flutter analyze` y `flutter test`, compila `flutter build web --release --no-wasm-dry-run --base-href "/App_Aniversario/"`, borra `build/web/canvaskit` (se sirve desde gstatic.com), añade `.nojekyll` y `404.html` y publica mediante GitHub Actions sin modificar el `build-number` de Android.
+2. El workflow valida con `flutter analyze` y `flutter test` mientras compila `flutter build web --release --no-wasm-dry-run --base-href "/App_Aniversario/"`, borra `build/web/canvaskit` (se sirve desde gstatic.com), añade `.nojekyll` y `404.html` y publica solo si todo pasó, mediante GitHub Actions sin modificar el `build-number` de Android.
 3. También se puede ejecutar **Web release (GitHub Pages)** manualmente desde Actions con `workflow_dispatch`.
 
 ### Configuración única antes de la primera publicación web

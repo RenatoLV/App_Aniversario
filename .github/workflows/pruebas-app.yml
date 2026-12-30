@@ -1,0 +1,41 @@
+name: Pruebas de la app
+# Las usan Android release y Web release: ninguna publica si algo falla aquí.
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  analisis:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.35.6'
+          cache: true
+      - working-directory: app
+        run: |
+          flutter pub get
+          flutter analyze --no-pub
+  pruebas:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # Para sumar un grupo, agrega su número y cambia GRUPOS.
+        grupo: [0, 1]
+    env:
+      GRUPOS: 2
+      GRUPO: ${{ matrix.grupo }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.35.6'
+          cache: true
+      - working-directory: app
+        # Se reparten archivos: --total-shards los compilaría todos en cada grupo.
+        run: |
+          flutter pub get
+          mapfile -t ARCHIVOS < <(find test -name '*_test.dart' | LC_ALL=C sort | awk -v n="$GRUPOS" -v g="$GRUPO" 'NR % n == g')
+          test "${#ARCHIVOS[@]}" -gt 0
+          flutter test --no-pub --concurrency=4 "${ARCHIVOS[@]}"

@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nuestro_rincon/cat_character.dart';
 
 void main() {
-  testWidgets('Maru naps, wakes when petted and can be moved', (tester) async {
+  testWidgets('Maru naps, and wakes when petted', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
@@ -14,7 +14,8 @@ void main() {
       ),
     );
     final sleeping = find.byWidgetPredicate(
-      (widget) => widget is Semantics &&
+      (widget) =>
+          widget is Semantics &&
           (widget.properties.label?.contains('está durmiendo') ?? false),
     );
     expect(sleeping, findsNothing);
@@ -34,23 +35,5 @@ void main() {
     await tester.tap(find.byType(CatActor));
     await tester.pump(const Duration(milliseconds: 400));
     expect(sleeping, findsNothing);
-
-    final gesture = await tester.startGesture(
-      tester.getCenter(find.byType(CatActor)),
-    );
-    await tester.pump(const Duration(milliseconds: 600));
-    await gesture.moveBy(const Offset(18, 12));
-    await tester.pump();
-    await gesture.up();
-    final transform = tester.widget<Transform>(
-      find
-          .descendant(
-            of: find.byType(CatActor),
-            matching: find.byType(Transform),
-          )
-          .first,
-    );
-    expect(transform.transform.getTranslation().x, greaterThan(0));
-    expect(transform.transform.getTranslation().y, greaterThan(0));
   });
 }

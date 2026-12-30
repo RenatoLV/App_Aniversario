@@ -1,6 +1,6 @@
 # Lógica del sistema
 
-Punto de entrada para entender o modificar Anivermaru. Describe el código de la versión 1.19.0. Si un dato cambia, actualiza el documento en el mismo commit.
+Punto de entrada para entender o modificar Anivermaru. Describe el código de la versión 1.20.0. Si un dato cambia, actualiza el documento en el mismo commit.
 
 | Documento | Cuándo leerlo |
 | --- | --- |
@@ -54,6 +54,8 @@ El ranking global acepta ocho juegos; la lista está en [guardado-y-nube.md](gua
 Un push a `main` que toque `app/**` (excluyendo `app/docs/**`, `app/.agents/**` y archivos `.md`) inicia dos flujos en paralelo:
 
 - `.github/workflows/android-release.yml`: pruebas, emuladores Firebase, compilación y firma de la APK ARM64, parches `.patch` y publicación en GitHub Releases.
-- `.github/workflows/web-pages.yml`: `flutter analyze`, `flutter test`, compilación web con `--base-href "/App_Aniversario/"` (sin `canvaskit/` local) y publicación automática en GitHub Pages (`https://renatolv.github.io/App_Aniversario/`).
+- `.github/workflows/web-pages.yml`: las mismas pruebas de la app, compilación web con `--base-href "/App_Aniversario/"` (sin `canvaskit/` local) y publicación automática en GitHub Pages (`https://renatolv.github.io/App_Aniversario/`).
+
+Ambos usan `.github/workflows/pruebas-app.yml` (análisis y suite en dos grupos simultáneos). Cómo se reparte el trabajo está en [pruebas-y-actualizaciones.md](pruebas-y-actualizaciones.md).
 
 Trabaja en una rama y prueba en PC y en un teléfono antes de unirla a `main`. Si cambiaste reglas o `app/functions/`, despliégalas en Firebase antes de publicar (`firebase deploy --only "firestore,storage,database,functions" --project cumplemes`).

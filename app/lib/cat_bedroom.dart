@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'cat_character.dart';
+import 'cat_mover.dart';
 import 'cat_room.dart';
 import 'christmas_decor.dart';
 import 'house_decor_art.dart';
@@ -137,13 +138,19 @@ class CatBedroomScene extends StatelessWidget {
                   Positioned(
                     left: (width - catSize) / 2,
                     bottom: height * .085,
-                    child: RepaintBoundary(
-                      child: CatActor(
+                    child: CatMover(
+                      left: (width - catSize) / 2,
+                      right: (width - catSize) / 2,
+                      up: height * .915 - catSize,
+                      enabled: room.lamp,
+                      shadow: catSize * .68,
+                      builder: (context, held, _) => CatActor(
                         cat: cat,
                         size: catSize,
                         showLabel: false,
                         showShadow: false,
                         movable: true,
+                        held: held,
                         sleeping: !room.lamp,
                         onPet: () => store.catCare.pet(cat),
                       ),

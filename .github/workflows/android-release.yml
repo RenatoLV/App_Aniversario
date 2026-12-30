@@ -2,18 +2,19 @@ name: Android release
 on:
   push:
     branches: [main]
-    paths: ['app/**', '!app/docs/**', '!app/**/*.md', '!app/.agents/**', '.github/workflows/android-release.yml']
+    paths: ['app/**', '!app/docs/**', '!app/**/*.md', '!app/.agents/**', '.github/workflows/android-release.yml', '.github/workflows/pruebas-app.yml']
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: android-release
   cancel-in-progress: false
 jobs:
-  release:
+  # Todo corre a la vez; `publicar` espera a que cada parte termine bien.
+  app:
+    uses: ./.github/workflows/pruebas-app.yml
+  servidor:
     runs-on: ubuntu-latest
-    env:
-      RELEASE_BUILD: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -30,19 +31,79 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Verify Firebase access and multiplayer with disposable users
+        working-directory: app
+        run: npx --yes firebase-tools@15.28.2 emulators:exec --project demo-cumplemes --only auth,firestore,database,storage,functions "node tool/firebase_tests/run_all.cjs"
+  nativas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.35.6'
           cache: true
-      - name: Verify Firebase access and multiplayer with disposable users
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-pruebas-${{ hashFiles('app/android/**/*.gradle.kts', 'app/android/gradle.properties', 'app/android/gradle/wrapper/gradle-wrapper.properties', 'app/pubspec.lock') }}
+          restore-keys: gradle-pruebas-
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Install Android components
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+      - name: Verify Android code
         working-directory: app
-        run: npx --yes firebase-tools@15.28.2 emulators:exec --project demo-cumplemes --only auth,firestore,database,storage,functions "node tool/firebase_tests/run_all.cjs"
+        env:
+          # Con CI=true Gradle exige la llave de firma, y aquí no se publica nada.
+          CI: 'false'
+        run: |
+          flutter pub get
+          # gradlew y local.properties no están en git: los crea Flutter.
+          flutter build apk --config-only --debug --no-pub --target-platform android-arm64
+          cd android
+          ./gradlew :app:testDebugUnitTest -Ptarget-platform=android-arm64
+          ./gradlew --stop
+  compilar:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.numero.outputs.tag }}
+    env:
+      RELEASE_BUILD: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.35.6'
+          cache: true
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-release-${{ hashFiles('app/android/**/*.gradle.kts', 'app/android/gradle.properties', 'app/android/gradle/wrapper/gradle-wrapper.properties', 'app/pubspec.lock') }}
+          restore-keys: gradle-release-
       - name: Assign increasing Android build number
+        id: numero
         run: |
           VERSION=$(sed -n 's/^version: \([^+]*\)+.*/\1/p' app/pubspec.yaml)
           BUILD=$((1000 + RELEASE_BUILD))
           echo "ANDROID_BUILD_NUMBER=$BUILD" >> "$GITHUB_ENV"
-          echo "TAG=v$VERSION-build$BUILD" >> "$GITHUB_ENV"
+          echo "tag=v$VERSION-build$BUILD" >> "$GITHUB_OUTPUT"
       - name: Restore preserved signing key
         env:
           KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -56,7 +117,7 @@ jobs:
           log-accepted-android-sdk-licenses: false
       - name: Install Android components
         run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
-      - name: Verify and compile
+      - name: Compile and verify APK
         working-directory: app
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/distribution.keystore
@@ -65,18 +126,38 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           flutter pub get
-          flutter analyze --no-pub
-          flutter test --concurrency=2
           flutter build apk --release --target-platform android-arm64 --build-number "$ANDROID_BUILD_NUMBER"
           python3 tool/verify_uncanny_apk.py build/app/outputs/flutter-apk/app-release.apk
-          (cd android && ./gradlew :app:testDebugUnitTest -Ptarget-platform=android-arm64)
           node tool/prepare_release.cjs
+          (cd android && ./gradlew --stop)
+      - name: Remove signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/distribution.keystore"
       - name: Guardar APK de Android
         uses: actions/upload-artifact@v7
         with:
-          name: anivermaru-arm64-${{ env.ANDROID_BUILD_NUMBER }}
-          path: app/build/app/outputs/flutter-apk/app-release.apk
+          name: anivermaru-arm64
+          path: app/build/release
+          # La APK ya viene comprimida.
+          compression-level: 0
+          overwrite: true
           if-no-files-found: error
+  publicar:
+    needs: [app, servidor, nativas, compilar]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.compilar.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v8
+        with:
+          name: anivermaru-arm64
+          path: app/build/release
       - name: Prepare small update patches
         # Sin parches la app ofrece la descarga completa: un fallo aquí no frena la publicación.
         continue-on-error: true
@@ -104,6 +185,3 @@ jobs:
             fi
           fi
           gh release upload "$TAG" app/build/release/* --clobber
-      - name: Remove signing key
-        if: always()
-        run: rm -f "$RUNNER_TEMP/distribution.keystore"

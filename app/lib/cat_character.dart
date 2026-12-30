@@ -35,7 +35,12 @@ class CatActor extends StatefulWidget {
   final double focus;
   final bool showLabel;
   final bool showShadow;
+
+  /// It can be picked up; see `CatMover`, which moves it.
   final bool movable;
+
+  /// Being carried right now. Nobody sleeps through that.
+  final bool held;
   final bool feeding;
   final bool munching;
   final double? mealProgress;
@@ -67,6 +72,7 @@ class CatActor extends StatefulWidget {
     this.showLabel = true,
     this.showShadow = true,
     this.movable = false,
+    this.held = false,
     this.feeding = false,
     this.munching = false,
     this.mealProgress,
@@ -96,8 +102,6 @@ class _CatActorState extends State<CatActor> with TickerProviderStateMixin {
   bool _sleeping = false;
   int _tapStreak = 0;
   var _reaction = _CatGesture.chirp;
-  Offset _offset = Offset.zero;
-  Offset _dragOrigin = Offset.zero;
 
   double get _anger => _tapStreak >= 6 ? 1.0 : (_tapStreak >= 4 ? .5 : 0.0);
 
@@ -206,6 +210,11 @@ class _CatActorState extends State<CatActor> with TickerProviderStateMixin {
   @override
   void didUpdateWidget(CatActor oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.held != widget.held) {
+      _wakeTimer?.cancel();
+      _sleeping = false;
+      _scheduleNap();
+    }
     if (oldWidget.action != widget.action ||
         oldWidget.active != widget.active) {
       if (widget.active || widget.action != CatAction.idle) {
@@ -270,105 +279,75 @@ class _CatActorState extends State<CatActor> with TickerProviderStateMixin {
     final angryLabel = widget.cat == CatKind.maru
         ? '$name está enojado por tantos toques. Déjalo descansar'
         : '$name está enojada por tantos toques. Déjala descansar';
-    return Transform.translate(
-      offset: widget.movable ? _offset : Offset.zero,
-      child: Semantics(
-        button: true,
-        label: resting
-            ? '$name descansa con la luz apagada'
-            : widget.tapLabel ??
-                  (_sleeping
-                      ? '$name está durmiendo. Tócalo para despertarlo'
-                      : anger >= .7
-                      ? angryLabel
-                      : 'Acariciar a $name${widget.movable ? ', mantener presionado para mover' : ''}'),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: resting ? null : _wakeAndPet,
-          onLongPressStart: widget.movable && !resting
-              ? (_) {
-                  HapticFeedback.selectionClick();
-                  _dragOrigin = _offset;
-                  _wakeTimer?.cancel();
-                  setState(() => _sleeping = false);
-                  _scheduleNap();
-                }
-              : null,
-          onLongPressMoveUpdate: widget.movable && !resting
-              ? (details) {
-                  final limit = widget.size * .18;
-                  setState(() {
-                    _offset = Offset(
-                      (_dragOrigin.dx + details.offsetFromOrigin.dx).clamp(
-                        -limit,
-                        limit,
-                      ),
-                      (_dragOrigin.dy + details.offsetFromOrigin.dy).clamp(
-                        -limit,
-                        limit,
-                      ),
-                    );
-                  });
-                }
-              : null,
-          onLongPressEnd: widget.movable ? (_) => _scheduleNap() : null,
-          child: AnimatedBuilder(
-            animation: Listenable.merge([_idle, _pet]),
-            builder: (context, _) => Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  width: widget.size,
-                  height: widget.size,
-                  child: RepaintBoundary(
-                    child: CustomPaint(
-                      painter: _CatPainter(
-                        cat: widget.cat,
-                        outfit:
-                            widget.outfit ??
-                            CatCareScope.outfitOf(context, widget.cat),
-                        cleanliness:
-                            widget.cleanliness ??
-                            CatCareScope.cleanlinessOf(context, widget.cat),
-                        action: widget.action,
-                        active: widget.active,
-                        phase:
-                            widget.mealProgress ??
-                            (_idle.value * _idleCycles) % 1,
-                        pet: _pet.value,
-                        focus: widget.focus,
-                        sleeping: resting || _sleeping,
-                        reaction: _reaction,
-                        idleCue:
-                            reduced || resting || _sleeping || _pet.isAnimating
-                            ? null
-                            : _idleCue(),
-                        feeding: widget.feeding,
-                        munching: widget.munching,
-                        mealProgress: widget.mealProgress,
-                        digging: widget.digging,
-                        crying: widget.crying,
-                        packProgress: widget.packProgress,
-                        showShadow: widget.showShadow,
-                        turn: widget.turn,
-                        anger: anger,
-                      ),
+    return Semantics(
+      button: true,
+      label: resting
+          ? '$name descansa con la luz apagada'
+          : widget.tapLabel ??
+                (_sleeping
+                    ? '$name está durmiendo. Tócalo para despertarlo'
+                    : anger >= .7
+                    ? angryLabel
+                    : 'Acariciar a $name${widget.movable ? ', mantener presionado para mover' : ''}'),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: resting ? null : _wakeAndPet,
+        child: AnimatedBuilder(
+          animation: Listenable.merge([_idle, _pet]),
+          builder: (context, _) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: widget.size,
+                height: widget.size,
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _CatPainter(
+                      cat: widget.cat,
+                      outfit:
+                          widget.outfit ??
+                          CatCareScope.outfitOf(context, widget.cat),
+                      cleanliness:
+                          widget.cleanliness ??
+                          CatCareScope.cleanlinessOf(context, widget.cat),
+                      action: widget.action,
+                      active: widget.active,
+                      phase:
+                          widget.mealProgress ??
+                          (_idle.value * _idleCycles) % 1,
+                      pet: _pet.value,
+                      focus: widget.focus,
+                      sleeping: resting || _sleeping,
+                      reaction: _reaction,
+                      idleCue:
+                          reduced || resting || _sleeping || _pet.isAnimating
+                          ? null
+                          : _idleCue(),
+                      feeding: widget.feeding,
+                      munching: widget.munching,
+                      mealProgress: widget.mealProgress,
+                      digging: widget.digging,
+                      crying: widget.crying,
+                      packProgress: widget.packProgress,
+                      showShadow: widget.showShadow,
+                      turn: widget.turn,
+                      anger: anger,
                     ),
                   ),
                 ),
-                if (widget.showLabel)
-                  Text(
-                    name,
-                    style: TextStyle(
-                      fontSize: widget.size < 70 ? 10 : 12,
-                      fontWeight: FontWeight.w800,
-                      color: widget.cat == CatKind.maru
-                          ? const Color(0xff5b493b)
-                          : const Color(0xffa45663),
-                    ),
+              ),
+              if (widget.showLabel)
+                Text(
+                  name,
+                  style: TextStyle(
+                    fontSize: widget.size < 70 ? 10 : 12,
+                    fontWeight: FontWeight.w800,
+                    color: widget.cat == CatKind.maru
+                        ? const Color(0xff5b493b)
+                        : const Color(0xffa45663),
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
         ),
       ),

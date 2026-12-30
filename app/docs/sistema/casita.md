@@ -5,6 +5,7 @@ La sala de Inicio y los cuartos de cuidado son la misma casa: comparten decoraci
 | Archivo | Contenido |
 | --- | --- |
 | `lib/cat_room.dart` | Sala: ventana, cuadro, rincón, puerta al patio y gatos |
+| `lib/cat_mover.dart` | Tomar a un gato y soltarlo: caída, rebote e inercia en sala, patio y dormitorio |
 | `lib/cat_care_screen.dart` | Pestañas Sala, Comida, Baño, Ropa y Dormitorio, y el modo decorar |
 | `lib/house_decor.dart` | Qué se puede cambiar en cada cuarto (`roomSlots`) y los valores por defecto (`RoomDecor`) |
 | `lib/house_items.dart` | Catálogo de 78 objetos sueltos (`houseItems`), su posición y sus límites (`HouseItem`) |
@@ -29,6 +30,12 @@ La sala de Inicio y los cuartos de cuidado son la misma casa: comparten decoraci
 
 - «¡Combinar a ambos!» viste al otro gato con las prendas equipadas que ya son tuyas y permite deshacer.
 - En salas de menos de 300 px, Lady espera al lado de la puerta para no taparla.
+
+## Tomar a los gatos
+
+Se mantiene presionado y se arrastra. Al soltarlo, `CatFall` lo hace caer con el impulso del dedo: rebota, frena en el piso y no sale de la escena. El gato siempre termina en su línea de piso; solo cambia de lugar hacia los lados. Con las animaciones reducidas queda en el piso de inmediato. Un gato dormido con la luz apagada no se puede tomar.
+
+`CatMover` va como lo más externo de su lugar en el `Stack`. Si lo envuelve algo que revisa sus propios bordes (`RepaintBoundary`, `Opacity`), no se podría volver a tomar donde cayó.
 
 ## Objetos sueltos
 
