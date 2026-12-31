@@ -1,9 +1,10 @@
 # Anivermaru
 
-Aplicación Flutter de aniversario con minijuegos, Maru y Lady animados, casita decorable, sobres holográficos con escenas celestiales, colección de cartas y bloc compartido. El mismo proyecto corre en **web (GitHub Pages y PC)** y **Android (APK en GitHub Releases)**.
+Aplicación de aniversario con los gatos Maru y Lady: minijuegos, una casita para decorar, un álbum de cartas y un bloc compartido. Hecha con Flutter para web y Android.
 
-- **Jugar en la web (GitHub Pages):** `https://renatolv.github.io/App_Aniversario/` *(publicado automáticamente con `.github/workflows/web-pages.yml`; detalle en [RELEASES.md](RELEASES.md))*
-- **APK Android y actualizaciones livianas por parche:** GitHub Releases (`.github/workflows/android-release.yml`, detalle en [RELEASES.md](RELEASES.md))
+**[Jugar en el navegador](https://renatolv.github.io/App_Aniversario/)** · **[Descargar para Android](https://github.com/RenatoLV/App_Aniversario/releases)**
+
+- **Cómo se publica:** [RELEASES.md](RELEASES.md)
 - **Documentación del sistema (vigente):** [app/docs/sistema/README.md](app/docs/sistema/README.md)
 - **Configuración de Firebase:** [app/FIREBASE.md](app/FIREBASE.md)
 
@@ -26,6 +27,10 @@ El backend activo es **Firebase**. Android y web conservan datos locales sin int
 - **Música rotativa:** cambia al abrir la app y entre juegos sin repetir la última canción. Detalles: [app/docs/sistema/musica.md](app/docs/sistema/musica.md).
 - **Colección, Nuestro bloc y rankings globales:** álbum por volumen con variantes foil, intercambios de cartas, mural compartido con notas, fotos y dibujos editables ([app/docs/sistema/bloc.md](app/docs/sistema/bloc.md)), búsqueda de jugadores (`PeopleSearch`) y clasificaciones globales en ocho juegos ([app/docs/sistema/guardado-y-nube.md](app/docs/sistema/guardado-y-nube.md)).
 - **Exclusivo de Android:** Uncanny Cat Golf (Godot 4.4.1, descarga opcional de 528 MB), cámara 3D para cartas, inclinación/vibración y actualizador in-app con parches livianos (`.patch`).
+
+## Créditos de Uncanny Cat Golf
+
+Integración Android del juego original con Godot 4.4.1, sus assets y mapas completos y controles táctiles en vertical. Juego original de **SH2K (SlappyHappy2000) y The Canny Crew**: [Uncanny Cat Golf en itch.io](https://slappyhappy2000.itch.io/uncanny-cat-golf). Créditos completos y diferencias frente al proyecto original en [la auditoría](app/docs/uncanny-audit.md); [notas de la versión 1.11.0](app/docs/release-1.11.0.md).
 
 ## Requisitos
 
@@ -52,7 +57,7 @@ La aplicación funciona sin internet. Los cambios se guardan localmente; con una
 
 ### Ejecutar o probar en web (PC y GitHub Pages)
 
-- **Versión publicada en navegador:** `https://renatolv.github.io/App_Aniversario/` (actualizada automáticamente por `.github/workflows/web-pages.yml`).
+- **Versión publicada:** https://renatolv.github.io/App_Aniversario/ (actualizada automáticamente por `.github/workflows/web-pages.yml`).
 - **Prueba local en PC (sin Firebase, con marco de teléfono/tablet):** desde la raíz del repositorio:
 
 ```powershell
@@ -116,10 +121,6 @@ Para añadir imágenes nuevas:
 El importador convierte las imágenes a WebP, evita nombres duplicados y añade las cartas al final del catálogo. Nunca reordena los IDs existentes, por lo que una colección guardada sigue apuntando a las mismas cartas. El nombre del archivo se usa como nombre de la carta.
 
 ## Validación
-
-### Uncanny Cat Golf
-
-Integración Android del juego original con Godot 4.4.1, sus assets y mapas completos y controles táctiles en vertical. Juego original de **SH2K (SlappyHappy2000) y The Canny Crew**: [Uncanny Cat Golf en itch.io](https://slappyhappy2000.itch.io/uncanny-cat-golf). Créditos completos y diferencias frente al proyecto original en [la auditoría](app/docs/uncanny-audit.md); [notas de la versión 1.11.0](app/docs/release-1.11.0.md).
 
 Desde `app`:
 
